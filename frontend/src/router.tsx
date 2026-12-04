@@ -121,6 +121,12 @@ const leadRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/leads/lead-page'), 'LeadPage'),
 });
 
+const dimaPreviewRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/preview/dima',
+  component: lazyRouteComponent(() => import('@/features/persona/dima-preview-page'), 'DimaPreviewPage'),
+});
+
 /** Old addresses of the single-persona dashboard keep working. */
 const oldPersonaRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -159,7 +165,7 @@ export const routeTree = rootRoute.addChildren([
   loginRoute,
   appRoute.addChildren([
     indexRoute, chatsRoute, personasRoute, personaRoute, leadsRoute, leadRoute, oldPersonaRoute, oldClientsRoute,
-    oldClientRoute, fallbackRoute,
+    oldClientRoute, dimaPreviewRoute, fallbackRoute,
   ]),
 ]);
 

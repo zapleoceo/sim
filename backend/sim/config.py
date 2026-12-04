@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     tg_login_bot_username: str = ""
     superadmin_telegram_ids: str = ""
 
+    # Closed comparison is disabled until one existing owner ID and model are configured.
+    dima_preview_owner_telegram_id: int = Field(default=0, ge=0)
+    dima_preview_model: str = ""
+
     # The userbot's api_id / api_hash / StringSession / proxy live encrypted in
     # channel.credentials_enc (JSON), not in the environment.
     tg_min_send_interval_s: float = 1.5
