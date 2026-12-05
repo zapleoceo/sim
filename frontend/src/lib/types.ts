@@ -136,6 +136,8 @@ export interface Client {
   timezone: string | null;
   notes: string;
   ai_enabled: boolean;
+  /** The personal registration link (docs/follow-up.md); "" = not ready yet, she gives no link. */
+  registration_link?: string;
   passport: Passport;
   created_at: string;
   last_seen_at: string | null;
@@ -148,6 +150,8 @@ export interface Lead extends Client {
   messengers: string[];
   chats_count: number;
   messages_count: number;
+  /** Her next touch over all his chats: the earliest planned message, else the latest decision. */
+  follow_up?: FollowUp | null;
 }
 
 export interface ClientPatch {
@@ -156,6 +160,7 @@ export interface ClientPatch {
   notes?: string;
   timezone?: string | null;
   ai_enabled?: boolean;
+  registration_link?: string;
   passport?: PassportPatch;
 }
 
@@ -173,6 +178,21 @@ export interface LastMessage {
   direction: Direction;
   author: Author;
   text: string | null;
+}
+
+/**
+ * Her decision about the next touch (docs/follow-up.md): `write` — she writes first at `due_at`
+ * about `topic`; otherwise she does not, and `why` says why. `by: system` — the first review of a
+ * chat nobody planned yet.
+ */
+export interface FollowUp {
+  write: boolean;
+  due_at: string | null;
+  topic: string;
+  why: string;
+  decided_at: string;
+  by: string;
+  contact_id: number | null;
 }
 
 /** ok — answered or answering now; wait — an intended pause; busy — her life; warn — a person is needed; off — AI off. */
@@ -210,6 +230,8 @@ export interface ChatRow {
   unread_count: number;
   /** What she is doing about this chat now — visible to the team only. */
   persona_status: PersonaStatus;
+  /** Her next touch in this chat: when and about what she writes first, or why not (null = not decided). */
+  follow_up?: FollowUp | null;
   /**
    * Every chat of this client with this persona, itself included, most recent first (the list
    * shows one row per person, docs/frontend.md «Одна лента на клиента»).
@@ -233,6 +255,7 @@ export interface PersonChat {
   last_client_at: string | null;
   ai_enabled: boolean;
   needs_operator: boolean;
+  follow_up?: FollowUp | null;
 }
 
 export interface ClientDetail extends Client {

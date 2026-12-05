@@ -45,6 +45,7 @@ class Profile:
     timezone: str | None = None
     notes: str = ""
     last_seen_at: datetime | None = None
+    registration_link: str = ""
 
 
 def merge_profiles(keep: Profile, other: Profile) -> Profile:
@@ -58,6 +59,7 @@ def merge_profiles(keep: Profile, other: Profile) -> Profile:
         username=keep.username or other.username,
         phone=keep.phone or other.phone,
         timezone=keep.timezone or other.timezone,
+        registration_link=keep.registration_link or other.registration_link,
         notes=NOTES_SEPARATOR.join(dict.fromkeys(notes)),
         last_seen_at=max(seen) if seen else None,
     )

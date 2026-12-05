@@ -30,7 +30,7 @@
 | POST | `/chats/{id}/calls-out` | `{enabled}` — «Звонит сама» в этом чате ([initiative.md](initiative.md)) → `ChatRow` |
 | GET | `/chats/{id}/contacts` | → `{items: [Contact]}` — запланированные сообщения и звонки, новые сверху ([initiative.md](initiative.md)) |
 | POST | `/chats/{id}/contacts` | `{kind: message|call, topic, due_at}` → `Contact` (201); 400 — время прошло, нет темы, звонки недоступны |
-| POST | `/chats/{id}/contacts/{cid}/cancel` | → `Contact`; 409 — уже начался |
+| POST | `/chats/{id}/contacts/{cid}/cancel` | → `Contact`; 409 — уже начался; её касание (`source = persona`) меняет и `follow_up` чата ([follow-up.md](follow-up.md)) |
 | POST | `/chats/{id}/read` | → 204 (обнуляет `unread_count`) |
 | POST | `/chats/{id}/notes` | `{text}` — заметка для агента (`operator_note`) → `TimelineItem` |
 | POST | `/chats/{id}/operator-done` | снимает «нужен оператор»: событие `ai_toggled` `{enabled: true, scope: "operator"}` и, если клиент писал, пока ждали оператора, — проверка телефона персонажа, как после включения ИИ ([reply.md](reply.md)); повторно — ничего → `ChatRow` |
@@ -42,10 +42,12 @@ ChatRow = {id, client: {id, name, username, ai_enabled}, persona: PersonaBrief |
            ai_enabled, attention_instant, no_refusals, needs_operator, unread_count, last_message_at,
            last_message: {kind, direction, author, text} | null,
            persona_status: PersonaStatus,
+           follow_up: FollowUp | null,  // её следующее касание (follow-up.md)
            chats: [PersonChat],   // все чаты клиента с этим персонажем, свежие сначала (с этим)
            unread_total}          // непрочитанные по ним
 PersonChat = {id, channel, unread_count, last_message_at, last_client_at /* когда клиент писал */,
-              ai_enabled, needs_operator}
+              ai_enabled, needs_operator, follow_up}
+FollowUp = {write, due_at, topic, why, decided_at, by: "persona"|"system"|"manager", contact_id}
 PersonaBrief = {id, name, avatar_media_id}     // персонаж, который отвечает в этом чате
 PersonaStatus = {code, tone: "ok" | "wait" | "busy" | "warn" | "off",
                  title,               // «Прочитала, ответит около 20:40»
@@ -239,12 +241,13 @@ Canon = {id, fact, status: "active"|"rejected", chat_id, event_id, created_at}
 | POST | `/clients/{id}/merge` | `{other_id}` — объединить `other_id` с этим клиентом: identities, чаты (с памятью) переходят сюда, профиль и паспорт складываются, `client_merged` в журнал каждого чата, второй клиент удаляется → `ClientDetail`; 409 — тот же клиент или у обоих аккаунт в одном мессенджере; 404 — нет клиента |
 | POST | `/clients/{id}/distinct` | `{other_id}` — «Разные люди»: пара больше не предлагается → 204; 400 — тот же клиент |
 | GET | `/clients/{id}/timeline?before_id=&limit=50` | → `{items: [TimelineItem & {chat_id, channel}]}` — журнал всех чатов клиента одним потоком, от новых к старым |
-| PATCH | `/clients/{id}` | `{name?, phone?, notes?, timezone?, ai_enabled?, passport?: PassportPatch}` → `Client` |
+| PATCH | `/clients/{id}` | `{name?, phone?, notes?, timezone?, ai_enabled?, registration_link?, passport?: PassportPatch}` → `Client`; 400 — ссылка не `http(s)://` или с пробелами |
 
 ```ts
-Client = {id, persona_id, name, username, phone, timezone, notes, ai_enabled,
+Client = {id, persona_id, name, username, phone, timezone, notes, ai_enabled, registration_link,
           passport: Passport, created_at, last_seen_at}
-Lead = Client & {persona: PersonaBrief | null, messengers: [kind], chats_count, messages_count}
+Lead = Client & {persona: PersonaBrief | null, messengers: [kind], chats_count, messages_count,
+                 follow_up: FollowUp | null /* ближайшее запланированное по его чатам */}
 ClientMatch = {clients: [MatchClient, MatchClient] /* меньший id первым */,
                reasons: [{kind: "phone"|"username"|"name"|"mention", text}]}
 MatchClient = {id, name, username, ai_enabled, phone, messengers: [kind], persona, last_seen_at}

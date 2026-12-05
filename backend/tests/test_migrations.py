@@ -60,7 +60,7 @@ def scripts() -> ScriptDirectory:
 def test_two_branches_sim_and_procrastinate(scripts):
     assert len(scripts.get_heads()) == 2        # hence `alembic upgrade heads` everywhere
     sim_head = scripts.get_revision("sim@head")
-    assert sim_head is not None and sim_head.revision == "0013"
+    assert sim_head is not None and sim_head.revision == "0014"
     procrastinate_head = scripts.get_revision("procrastinate@head")
     assert procrastinate_head is not None
     assert procrastinate_head.revision.startswith("procrastinate_")
@@ -288,3 +288,12 @@ def test_client_merge_revision_follows_the_stickers_one(scripts):
     columns = Base.metadata.tables["client_distinct"].columns
     assert {fk.column.table.name for c in ("client_id", "other_id")
             for fk in columns[c].foreign_keys} == {"client"}
+
+
+def test_follow_up_revision_follows_the_client_merge_one(scripts):
+    revision = scripts.get_revision("0014")
+    assert revision is not None and revision.down_revision == "0013"
+    follow_up = Base.metadata.tables["chat"].columns["follow_up"]
+    link = Base.metadata.tables["client"].columns["registration_link"]
+    assert str(follow_up.server_default.arg) == "'{}'::jsonb"
+    assert str(link.server_default.arg) == "''" and not link.nullable

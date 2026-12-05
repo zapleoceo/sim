@@ -52,7 +52,10 @@ describe('LeadsPage', () => {
     fakeApi({
       'GET /api/personas': { items: PERSONAS },
       'GET /api/clients': {
-        items: [lead({}), lead({ id: 2, name: '', username: 'anna', ai_enabled: false, persona: { id: 2, name: 'Оля', avatar_media_id: null } })],
+        items: [lead({}), lead({ id: 2, name: '', username: 'anna', ai_enabled: false, follow_up: {
+          write: true, due_at: '2099-01-05T08:30:00Z', topic: 'спросить про отпуск', why: 'обещал', decided_at: '2026-11-20T18:30:00Z',
+          by: 'persona', contact_id: 3,
+        }, persona: { id: 2, name: 'Оля', avatar_media_id: null } })],
       },
     });
     await renderLeads();
@@ -60,13 +63,15 @@ describe('LeadsPage', () => {
     const table = await screen.findByRole('table');
     expect(await within(table).findAllByText('Киев')).toHaveLength(2); // both leads live there
     expect(within(table).getAllByRole('row')).toHaveLength(3); // header + 2
-    for (const header of ['Персонаж', 'Стадия', 'Город', 'Возраст', 'Последний контакт', 'Сообщений']) {
+    for (const header of ['Персонаж', 'Стадия', 'Город', 'Возраст', 'Последний контакт', 'Следующее касание', 'Сообщений']) {
       expect(within(table).getByRole('columnheader', { name: header })).toBeInTheDocument();
     }
     expect(within(table).getByRole('link', { name: /Дима/ })).toHaveAttribute('href', '/leads/1');
     expect(within(table).getByRole('link', { name: /@anna/ })).toHaveAttribute('href', '/leads/2');
     expect(within(table).getAllByText('Тёплый')).toHaveLength(2);
     expect(within(table).getByText('Оля')).toBeInTheDocument();
+    expect(within(table).getByText('спросить про отпуск')).toBeInTheDocument(); // her next touch
+    expect(within(table).getByText('—')).toBeInTheDocument(); // no plan yet
     expect(screen.getByRole('switch', { name: 'ИИ отвечает клиенту @anna' })).not.toBeChecked();
   });
 
@@ -206,7 +211,8 @@ describe('passport logic', () => {
   });
 
   it('profile patch sends only changed fields, empty phone as null', () => {
-    const initial = { name: 'Дима', phone: '+380', notes: '' };
+    const initial = { name: 'Дима', phone: '+380', notes: '', link: '' };
     expect(profilePatch({ ...initial, phone: ' ', notes: 'любит кофе' }, initial)).toEqual({ phone: null, notes: 'любит кофе' });
+    expect(profilePatch({ ...initial, link: ' https://rcipm.com/r/dima ' }, initial)).toEqual({ registration_link: 'https://rcipm.com/r/dima' });
   });
 });

@@ -10,6 +10,7 @@ import { Page, PageHeader } from '@/components/page';
 import { SearchInput } from '@/components/search-input';
 import { Badge } from '@/components/ui/badge';
 import { NativeSelect } from '@/components/ui/native-select';
+import { followUpCell } from '@/features/chats/follow-up-logic';
 import { PersonaFilter } from '@/features/persona/persona-filter';
 import { usePersonaList } from '@/features/persona/use-persona-list';
 import { formatDateTime, formatShort } from '@/lib/format';
@@ -24,6 +25,19 @@ import { SelectionBar, selectColumn, useLeadSelection } from './lead-selection';
 import { STAGES, isStage, stageInfo } from './passport-logic';
 
 const route = getRouteApi('/_app/leads');
+
+/** «Следующее касание» (docs/follow-up.md): when Марина writes first and about what, or «не пишет». */
+function NextTouchCell({ follow }: { follow: Lead['follow_up'] }) {
+  const cell = followUpCell(follow, new Date());
+  return (
+    <span title={cell.hint} className="flex min-w-0 flex-col">
+      <span className={cell.muted ? 'text-muted-foreground' : 'whitespace-nowrap tabular'}>{cell.text}</span>
+      {follow?.write && follow.topic && (
+        <span className="truncate text-xs text-muted-foreground">{follow.topic}</span>
+      )}
+    </span>
+  );
+}
 
 export const LEAD_COLUMNS: ColumnDef<Lead, unknown>[] = [
   {
@@ -91,6 +105,12 @@ export const LEAD_COLUMNS: ColumnDef<Lead, unknown>[] = [
       </time>
     ),
     meta: { className: 'hidden sm:table-cell whitespace-nowrap text-muted-foreground tabular' },
+  },
+  {
+    id: 'next_touch',
+    header: 'Следующее касание',
+    cell: ({ row }) => <NextTouchCell follow={row.original.follow_up} />,
+    meta: { className: 'hidden md:table-cell max-w-56' },
   },
   {
     id: 'messages',

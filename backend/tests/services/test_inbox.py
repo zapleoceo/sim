@@ -42,8 +42,9 @@ async def the_chat(db: AsyncSession) -> Chat:
     return chat
 
 
-async def test_first_contact_creates_client_with_ai_off(db: AsyncSession, deps: Deps,
-                                                        fakes: Fakes, clock: FixedClock) -> None:
+async def test_first_contact_creates_client_with_ai_on(db: AsyncSession, deps: Deps,
+                                                       fakes: Fakes, clock: FixedClock) -> None:
+    """A new lead is answered at once (the owner, 2026-12-05): she looks at her phone soon."""
     ch = await channel(db)
 
     message_id = await Inbox(deps).ingest(inbound(ch.id, clock))
@@ -51,7 +52,7 @@ async def test_first_contact_creates_client_with_ai_off(db: AsyncSession, deps: 
     assert message_id is not None
     [client] = await all_rows(db, select(Client))
     assert (client.name, client.username, client.phone, client.ai_enabled) == (
-        "Дима", "dima", "+380000000000", False)
+        "Дима", "dima", "+380000000000", True)
     assert client.last_seen_at == clock.now()
     [identity] = await all_rows(db, select(ClientIdentity))
     assert (identity.external_id, identity.access_hash) == ("555", "hash-1")
@@ -64,7 +65,7 @@ async def test_first_contact_creates_client_with_ai_off(db: AsyncSession, deps: 
     [event] = await all_rows(db, select(ChatEvent))
     assert (event.kind, event.message_id, event.in_context) == (EventKind.MESSAGE_IN,
                                                                 message_id, True)
-    assert fakes.tasks.calls == []          # AI is off for a new client
+    assert fakes.tasks.calls == [("phone_check", ch.persona_id, 20.0)]
 
 
 async def test_a_client_of_one_persona_writing_to_another(db: AsyncSession, deps: Deps,
@@ -78,8 +79,7 @@ async def test_a_client_of_one_persona_writing_to_another(db: AsyncSession, deps
     inbox = Inbox(deps)
     await inbox.ingest(inbound(marina_channel.id, clock, external_id="1"))
     [client] = await all_rows(db, select(Client))
-    client.ai_enabled = True
-    await db.flush()
+    fakes.tasks.calls.clear()               # Марина's own phone check for the first message
 
     await inbox.ingest(inbound(olya_channel.id, clock, external_id="2"))
 
@@ -148,10 +148,6 @@ async def test_her_phone_check_is_queued_when_ai_is_on(db: AsyncSession, deps: D
     ch = await channel(db)
     inbox = Inbox(deps)
     await inbox.ingest(inbound(ch.id, clock, external_id="1"))
-    [client] = await all_rows(db, select(Client))
-    client.ai_enabled = True
-    await db.flush()
-
     await inbox.ingest(inbound(ch.id, clock, external_id="2"))
 
     chat = await the_chat(db)
@@ -167,8 +163,7 @@ async def test_a_chat_waiting_for_an_operator_asks_for_no_check(db: AsyncSession
     ch = await channel(db)
     inbox = Inbox(deps)
     await inbox.ingest(inbound(ch.id, clock, external_id="1"))
-    [client] = await all_rows(db, select(Client))
-    client.ai_enabled = True
+    fakes.tasks.calls.clear()               # the first message asked for her look
     chat = await the_chat(db)
     chat.needs_operator = True
     await db.flush()

@@ -26,6 +26,7 @@ import { ChatFlagMenuItem, ChatFlagSwitch } from './chat-flag-switch';
 import { MessengerBadges, UnreadBadge } from './chat-row-parts';
 import { Composer } from './composer';
 import { ContactsSheet } from './contacts-sheet';
+import { FollowUpStrip } from './follow-up-strip';
 import { MessengerChange, messengerChanged } from './messenger-change';
 import { personChats, personMessengers } from './person-logic';
 import { PersonaStatusStrip } from './persona-status';
@@ -346,6 +347,7 @@ export function Conversation({ chatId, onBack, onSelectChat }: {
     <div className="flex h-full min-h-0 flex-col">
       <ChatHeader chat={chat.data} onBack={onBack} />
       <PersonaStatusStrip chatId={chatId} initial={chat.data.persona_status} />
+      <FollowUpStrip chatId={chatId} follow={chat.data.follow_up} />
       <Timeline chatId={chatId} onExplain={setRunId} />
       {onSelectChat && person.length > 1 && <MessengerSwitch chats={person} chatId={chatId} onSelect={onSelectChat} />}
       <Composer chatId={chatId} />

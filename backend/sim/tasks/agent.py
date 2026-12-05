@@ -20,6 +20,7 @@ from sim.ports import PortError
 from sim.services.attention.check import PhoneCheck
 from sim.services.attention.schedule import lost_checks
 from sim.services.deps import get_deps
+from sim.services.follow_up import plan_reviews
 from sim.services.generation import GenerationService
 from sim.services.initiative import queue_started, start_due
 from sim.services.life.planner import LifePlanner
@@ -166,10 +167,12 @@ async def memory_tick(timestamp: int) -> None:
 
 
 async def contacts_tick(timestamp: int) -> None:
-    """Every minute: planned messages and calls whose time has come (docs/initiative.md)."""
+    """Every minute: planned messages and calls whose time has come (docs/initiative.md), and
+    a first review for chats with no plan of her next touch yet (docs/follow-up.md)."""
     deps = get_deps()
     async with transaction(deps.sessions) as session:
         started = await start_due(session, deps.clock.now())
+        await plan_reviews(session, deps.clock.now())
     await queue_started(deps.tasks, started)
 
 

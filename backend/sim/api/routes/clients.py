@@ -30,6 +30,7 @@ from sim.api.schemas import ClientPatchIn, OtherClientIn, check_timezone, sent_f
 from sim.db.models import Chat, Client, Message, Persona
 from sim.domain.client_match import Suggestion
 from sim.domain.enums import EventKind, LeadStage
+from sim.domain.follow_up import client_follow_up, link_error
 from sim.domain.passport import apply_edit, passport_of, stored
 from sim.events import append_event
 from sim.services.ai_switch import plan_wakes, wake
@@ -72,11 +73,16 @@ async def list_clients(db: AsyncSession, q: str | None = None, persona_id: int |
     messages = dict((await db.execute(
         select(Chat.client_id, func.count(Message.id)).join(Message, Message.chat_id == Chat.id)
         .where(Chat.client_id.in_(ids)).group_by(Chat.client_id))).all())
+    decisions: dict[int, list[dict[str, Any]]] = {}
+    for client_id, follow_up in (await db.execute(
+            select(Chat.client_id, Chat.follow_up).where(Chat.client_id.in_(ids)))).all():
+        decisions.setdefault(client_id, []).append(follow_up)
     personas = await by_ids(db, Persona, (c.persona_id for c in clients))
     return {"items": [
         {**views.client_view(c), "persona": views.persona_brief(personas.get(c.persona_id)),
          "messengers": views.messengers(c),
-         "chats_count": chats.get(c.id, 0), "messages_count": messages.get(c.id, 0)}
+         "chats_count": chats.get(c.id, 0), "messages_count": messages.get(c.id, 0),
+         "follow_up": client_follow_up(decisions.get(c.id, []))}
         for c in clients]}
 
 
@@ -155,6 +161,10 @@ async def update_client(client_id: int, data: ClientPatchIn, ctx: ApiContext, db
                         admin: AdminContext) -> Json:
     client = await get_or_404(db, Client, client_id, "Клиент")
     sent = sent_fields(data)
+    if "registration_link" in sent:
+        sent["registration_link"] = sent["registration_link"].strip()
+        if error := link_error(sent["registration_link"]):
+            raise ClientException(detail=error)
     if "timezone" in sent:
         sent["timezone"] = (sent["timezone"] or "").strip() or None
         if sent["timezone"]:
