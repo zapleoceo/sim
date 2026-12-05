@@ -35,7 +35,7 @@ from sim.domain.enums import (
     RunStatus,
     UnderstandingStatus,
 )
-from sim.domain.plan import ReplyPlan
+from sim.domain.plan import reply_plan_schema
 from sim.events import append_event
 from sim.ports import PortError
 from sim.services.deps import Deps
@@ -123,7 +123,7 @@ async def test_text_reply_passes_the_guard_and_is_queued(db: AsyncSession, deps:
     assert (first["key_tier"], first["max_tokens"]) == ("paid", 4096)
     assert fakes.llm.calls_for("guard-model")[0]["max_tokens"] == 400
     assert "Ты Марина" in (first["messages"][0].parts[0].text or "")
-    assert first["json_schema"] == ReplyPlan.model_json_schema()
+    assert first["json_schema"] == reply_plan_schema()
     assert "Твой ход" in (first["messages"][1].parts[0].text or "")
 
 
