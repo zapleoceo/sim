@@ -40,11 +40,14 @@ async def seed_world(db: AsyncSession) -> World:
     wa_chat = Chat(persona_id=persona.id, client_id=client.id, channel_id=whatsapp.id,
                    external_thread_id=WA_JID)
     db.add_all([
-        ClientIdentity(client_id=client.id, channel_kind=ChannelKind.TELEGRAM_USER,
+        ClientIdentity(client_id=client.id, persona_id=persona.id,
+                       channel_kind=ChannelKind.TELEGRAM_USER,
                        external_id="555", access_hash="9"),
-        ClientIdentity(client_id=client.id, channel_kind=ChannelKind.INSTAGRAM,
+        ClientIdentity(client_id=client.id, persona_id=persona.id,
+                       channel_kind=ChannelKind.INSTAGRAM,
                        external_id="1001"),
-        ClientIdentity(client_id=client.id, channel_kind=ChannelKind.WHATSAPP,
+        ClientIdentity(client_id=client.id, persona_id=persona.id,
+                       channel_kind=ChannelKind.WHATSAPP,
                        external_id=WA_JID),
         ig_chat, wa_chat,
     ])

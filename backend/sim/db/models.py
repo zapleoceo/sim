@@ -226,8 +226,9 @@ class PersonaCanon(Base):
 
 class Client(Base):
     """A person the persona talks to (a lead). `passport` is what the agent knows about them
-    (docs/leads.md, docs/context.md). The client belongs to the persona of the channel they
-    first wrote to; every chat is answered by the persona of its own channel."""
+    (docs/leads.md, docs/context.md). Every persona has her own clients: the same person
+    writing to two personas is two clients, so one persona's passport, notes and link never
+    reach another (migration 0015). All chats of a client belong to its persona."""
 
     __tablename__ = "client"
 
@@ -255,13 +256,16 @@ class Client(Base):
 
 
 class ClientIdentity(Base):
-    """The client's id in one messenger. The same person in two messengers = one client."""
+    """The client's id in one messenger, for one persona: the same person in two messengers of
+    one persona = one client; the same person with two personas = two clients."""
 
     __tablename__ = "client_identity"
-    __table_args__ = (UniqueConstraint("channel_kind", "external_id"),)
+    __table_args__ = (UniqueConstraint("persona_id", "channel_kind", "external_id"),)
 
     client_id: Mapped[int] = mapped_column(ForeignKey("client.id", ondelete="CASCADE"),
                                            index=True)
+    # The persona of `client` (kept here for the unique key).
+    persona_id: Mapped[int] = mapped_column(ForeignKey("persona.id", ondelete="CASCADE"))
     channel_kind: Mapped[ChannelKind] = enum_col(ChannelKind)
     external_id: Mapped[str] = mapped_column(String(64))
     # Telegram needs the access hash to write first / call; kept per identity.

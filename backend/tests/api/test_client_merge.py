@@ -16,6 +16,7 @@ from sim.db.models import (
     ClientDistinct,
     ClientIdentity,
     Message,
+    Persona,
 )
 from sim.domain.enums import (
     Author,
@@ -38,24 +39,29 @@ class WhatsApp:
 
 
 async def whatsapp_twin(db: AsyncSession, world: World, *, phone: str = "+380994811889",
-                        text: str = "привет из ватсапа") -> WhatsApp:
+                        text: str = "привет из ватсапа",
+                        persona_id: int | None = None) -> WhatsApp:
     """The world's client (Telegram, «Дима Петров») writes from WhatsApp too: a second client,
-    as Inbox creates it, with a chat, a message and a day of memory."""
+    as Inbox creates it, with a chat, a message and a day of memory — of the world's persona,
+    or of `persona_id`."""
+    persona = persona_id or world.persona_id
     telegram = await db.get(Client, world.client_id)
     assert telegram is not None
     telegram.phone = phone
     telegram.passport = {"text": "Работает в SIM", "city": "Киев", "temperature": 30,
                          "locked_fields": ["city"]}
-    db.add(ClientIdentity(client_id=world.client_id, channel_kind=ChannelKind.TELEGRAM_USER,
+    db.add(ClientIdentity(client_id=world.client_id, persona_id=world.persona_id,
+                          channel_kind=ChannelKind.TELEGRAM_USER,
                           external_id="169510539"))
-    channel = Channel(persona_id=world.persona_id, kind=ChannelKind.WHATSAPP, title="WA")
-    client = Client(persona_id=world.persona_id, name="Zaporozhets Dmitry", notes="из WhatsApp",
+    channel = Channel(persona_id=persona, kind=ChannelKind.WHATSAPP, title="WA")
+    client = Client(persona_id=persona, name="Zaporozhets Dmitry", notes="из WhatsApp",
                     passport={"text": "Есть дочь", "age": 35, "temperature": 70})
     db.add_all([channel, client])
     await db.flush()
-    db.add(ClientIdentity(client_id=client.id, channel_kind=ChannelKind.WHATSAPP,
+    db.add(ClientIdentity(client_id=client.id, persona_id=persona,
+                          channel_kind=ChannelKind.WHATSAPP,
                           external_id="380994811889@s.whatsapp.net"))
-    chat = Chat(persona_id=world.persona_id, client_id=client.id, channel_id=channel.id,
+    chat = Chat(persona_id=persona, client_id=client.id, channel_id=channel.id,
                 external_thread_id="380994811889@s.whatsapp.net")
     db.add(chat)
     await db.flush()
@@ -152,7 +158,8 @@ async def test_merge_is_refused_for_one_messenger_the_same_client_and_unknown_on
     db.add(other_telegram)
     await db.flush()
     other_id = other_telegram.id
-    db.add(ClientIdentity(client_id=other_id, channel_kind=ChannelKind.TELEGRAM_USER,
+    db.add(ClientIdentity(client_id=other_id, persona_id=world.persona_id,
+                          channel_kind=ChannelKind.TELEGRAM_USER,
                           external_id="42"))
     await db.commit()
     refused = await api.post(f"/api/clients/{world.client_id}/merge",
@@ -186,3 +193,20 @@ async def test_client_timeline_is_one_stream_over_every_chat(api: ApiClient, wor
                           params={"before_id": twin.event_id, "limit": 1})).json()["items"]
     assert [i["id"] for i in page] == [world.event_id]
     assert (await api.get("/api/clients/999999/timeline")).status_code == 404
+
+
+async def test_leads_of_two_personas_are_neither_suggested_nor_merged(
+        api: ApiClient, world: World, db: AsyncSession) -> None:
+    """Every persona has her own clients (the owner, 2026-12-05): one phone with another
+    persona is not «один человек», and the merge is refused."""
+    dima = Persona(name="Дмитрий", ai_enabled=False)
+    db.add(dima)
+    await db.flush()
+    twin = await whatsapp_twin(db, world, persona_id=dima.id)
+
+    assert (await api.get("/api/clients/matches")).json()["items"] == []
+    refused = await api.post(f"/api/clients/{world.client_id}/merge",
+                             json={"other_id": twin.client_id})
+    assert refused.status_code == 409 and "разных персонажей" in refused.text
+    db.expire_all()
+    assert await db.get(Client, twin.client_id) is not None

@@ -86,7 +86,8 @@ async def make_chat(db: AsyncSession, persona: Persona | None = None, *, client_
                     passport={})
     db.add(client)
     await db.flush()
-    db.add(ClientIdentity(client_id=client.id, channel_kind=ChannelKind.TELEGRAM_USER,
+    db.add(ClientIdentity(client_id=client.id, persona_id=persona.id,
+                          channel_kind=ChannelKind.TELEGRAM_USER,
                           external_id=external_id or f"10{next(_seq)}"))
     chat = Chat(persona_id=persona.id, client_id=client.id, channel_id=channel.id,
                 ai_enabled=chat_ai, needs_operator=False, unread_count=0, summary="")
