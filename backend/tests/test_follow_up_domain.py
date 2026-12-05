@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from pydantic import ValidationError
 
+from sim.adapters.broker.blocks import response_format
 from sim.domain.follow_up import (
     MAX_HOURS,
     MAX_UNANSWERED,
@@ -23,7 +24,6 @@ from sim.domain.follow_up import (
     link_error,
     own_link,
 )
-from sim.adapters.broker.blocks import response_format
 from sim.domain.plan import ReplyPlan, reply_plan_schema
 
 KYIV = ZoneInfo("Europe/Kyiv")
