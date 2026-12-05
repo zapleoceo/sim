@@ -36,6 +36,7 @@ class MergeResult:
 def _profile(client: Client) -> Profile:
     return Profile(name=client.name, username=client.username, phone=client.phone,
                    timezone=client.timezone, notes=client.notes,
+                   registration_link=client.registration_link,
                    last_seen_at=client.last_seen_at)
 
 

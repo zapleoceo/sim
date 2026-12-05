@@ -87,8 +87,9 @@ WhatsApp — один аккаунт работает только у одног
 ### `client`
 Собеседник (лид): `persona_id` (персонаж канала, куда он написал впервые), `name`, `username`,
 `phone`, `timezone` (старое поле профиля; часовой пояс теперь в паспорте), `notes` (заметки
-оператора, агент их видит), `ai_enabled` (**по умолчанию выключен**: новый клиент
-сохраняется, но персонаж ему не отвечает), `passport` (JSONB, миграция `0004`, `{}` — пусто):
+оператора, агент их видит), `ai_enabled` (по умолчанию **включён**, с 2026-12-05: новый лид получает ответ сразу;
+переключатель выключает ИИ для одного клиента), `registration_link` (личная ссылка
+регистрации, `""` — ещё нет; `0014`, [follow-up.md](follow-up.md)), `passport` (JSONB, миграция `0004`, `{}` — пусто):
 `{text, name, age, gender, city, country, timezone, occupation, stage, temperature,
 next_step, updated_at, locked_fields}` ([leads.md](leads.md)), `last_seen_at`.
 `Inbox` создаёт клиента при первом контакте и обновляет `last_seen_at`; паспорт пишут
@@ -122,7 +123,9 @@ Telegram пусто; `0009`, пишет `Inbox`), `ai_enabled` (переключ
 `attention_instant` («Отвечать сразу» в этом чате, по умолчанию нет; `0006`,
 [attention.md](attention.md)), `no_refusals` («Без отказов», по умолчанию нет; `0008`,
 [writing.md](writing.md)), `calls_out` («Звонит сама», с `0011` по умолчанию да; `0010`,
-[initiative.md](initiative.md)), `needs_operator` (ставится после
+[initiative.md](initiative.md)), `follow_up` (JSONB, её решение о следующем касании: когда и о
+чём напишет первой или почему нет, `{}` — не решала; `0014`, [follow-up.md](follow-up.md)),
+`needs_operator` (ставится после
 второго блока проверки; пока стоит, персонаж молчит), `unread_count`, `last_message_at`,
 `summary` и `summary_until_event_id` — сводка переписки до дневника (с `0007` больше не
 пишется; агент видит её как «Давняя переписка»), `day_notes` (JSONB, `0007`,

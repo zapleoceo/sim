@@ -26,6 +26,7 @@ from sim.db.models import (
     ReplyRun,
 )
 from sim.domain.enums import EventKind
+from sim.domain.follow_up import follow_up_view
 from sim.domain.passport import passport_of, stored
 
 Json = dict[str, Any]
@@ -127,6 +128,7 @@ def client_view(client: Client) -> Json:
         "id": client.id, "persona_id": client.persona_id, "name": client.name,
         "username": client.username, "phone": client.phone, "timezone": client.timezone,
         "notes": client.notes, "ai_enabled": client.ai_enabled,
+        "registration_link": client.registration_link,
         "passport": stored(passport_of(client.passport)),
         "created_at": client.created_at, "last_seen_at": client.last_seen_at,
     }
@@ -153,7 +155,8 @@ def person_chat(chat: Chat, channel: Channel | None, last_client_at: datetime | 
     """One of the client's chats with a persona, as the chat row lists them (`chats`)."""
     return {"id": chat.id, "channel": channel_brief(channel), "unread_count": chat.unread_count,
             "last_message_at": chat.last_message_at, "last_client_at": last_client_at,
-            "ai_enabled": chat.ai_enabled, "needs_operator": chat.needs_operator}
+            "ai_enabled": chat.ai_enabled, "needs_operator": chat.needs_operator,
+            "follow_up": follow_up_view(chat.follow_up)}
 
 
 def chat_row(chat: Chat, client: Client, last: Message | None,
@@ -172,6 +175,7 @@ def chat_row(chat: Chat, client: Client, last: Message | None,
         "calls_out": chat.calls_out,
         "needs_operator": chat.needs_operator, "unread_count": chat.unread_count,
         "persona_status": status,
+        "follow_up": follow_up_view(chat.follow_up),
         "chats": chats,
         "unread_total": sum(c["unread_count"] for c in chats) if chats else chat.unread_count,
         "last_message_at": chat.last_message_at,

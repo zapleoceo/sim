@@ -238,8 +238,12 @@ class Client(Base):
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")            # operator's notes, agent sees
-    # Off by default: a new client is stored but the persona does not answer until enabled.
-    ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # On by default (the owner, 2026-12-05): a new lead is answered at once; the switch turns
+    # the AI off for one client.
+    ai_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # The client's personal registration link (docs/follow-up.md); "" = not ready yet: she
+    # gives no link and says she will send it a little later.
+    registration_link: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
     # The living profile: {text, name, age, gender, city, country, timezone, occupation, stage,
     # temperature, next_step, updated_at, locked_fields} (sim/domain/passport.Passport). Written
     # by the passport task and the operator; fields the operator edited are locked for the model.
@@ -318,6 +322,9 @@ class Chat(Base):
     # «Заметки дня» per persona-local day: {"YYYY-MM-DD": {"notes": [fact], "morning": text,
     # "morning_until": event id}} for the last few days (sim/domain/memory.py, docs/memory.md).
     day_notes: Mapped[dict[str, Any]] = jsonb_dict()
+    # Her decision about the next touch (docs/follow-up.md, sim/domain/follow_up.py): when and
+    # about what she writes first, or that she does not and why; {} = not decided yet.
+    follow_up: Mapped[dict[str, Any]] = jsonb_dict()
 
 
 class DiaryEntry:

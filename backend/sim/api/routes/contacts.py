@@ -16,6 +16,7 @@ from sim.api.queries import get_or_404
 from sim.api.schemas import ContactIn
 from sim.db.models import Chat, PlannedContact
 from sim.domain.enums import ContactKind, ContactSource
+from sim.services.follow_up import contact_cancelled
 from sim.services.initiative import (
     InitiativeError,
     cancel_contact,
@@ -55,6 +56,7 @@ async def cancel(chat_id: int, contact_id: int, db: AsyncSession, ctx: ApiContex
         raise ClientException(detail="Контакт из другого чата")
     try:
         cancel_contact(contact, ctx.deps.clock.now())
+        await contact_cancelled(db, contact, ctx.deps.clock.now())
     except InitiativeError as exc:
         raise ClientException(detail=str(exc), status_code=409) from exc
     return contact_view(contact)

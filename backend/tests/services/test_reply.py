@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
@@ -55,6 +56,22 @@ from tests.services.factories import (
 )
 
 TEXT = {"type": "text", "text": "привет!"}
+
+
+class SteadyHand(random.Random):
+    """A «phone» that never makes a typo nor lower-cases the first letter."""
+
+    def random(self) -> float:
+        return 0.999
+
+
+@pytest.fixture(autouse=True)
+def steady_hand(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests compare her exact words. Her «phone» is seeded by the run id
+    (sim/services/writing.py `message_rng`), and other modules' turns move the id sequence, so a
+    typo would come and go with the test order; typing itself is tested in test_writing.py."""
+    monkeypatch.setattr("sim.services.actions.text.message_rng",
+                        lambda reply_run_id, index: SteadyHand())
 
 
 async def setup_chat(db: AsyncSession, clock: FixedClock, *, ago_s: float = 60,

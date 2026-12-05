@@ -13,11 +13,12 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { followUpText } from '@/features/chats/follow-up-logic';
 import { lastMessagePreview } from '@/features/chats/timeline-logic';
 import { UnsavedChangesProvider, useUnsavedSection } from '@/components/unsaved-changes';
 import { formatDateTime, formatShort } from '@/lib/format';
 import { qk } from '@/lib/query';
-import type { ClientDetail, ClientPatch } from '@/lib/types';
+import type { ClientDetail, ClientPatch, FollowUp } from '@/lib/types';
 import { clientName, positiveInt } from '@/lib/utils';
 import { leadsApi, useUpdateClient } from './api';
 import { ClientAiSwitch } from './client-ai-switch';
@@ -29,16 +30,30 @@ import { PassportEditor } from './passport-editor';
 
 const route = getRouteApi('/_app/leads/$clientId');
 
-/** How the lead is shown in lists, phone, operator notes. What she knows about him is the passport. */
-interface ProfileValues { name: string; phone: string; notes: string }
+/** Her next touch in one chat (docs/follow-up.md): «Напишет: … · пт, 06.12, 10:30» or «Первой не пишет — …». */
+function NextTouchLine({ follow }: { follow: FollowUp | null | undefined }) {
+  const text = followUpText(follow, new Date());
+  return (
+    <span className="text-xs text-foreground/80">
+      {[text.title, text.when].filter(Boolean).join(' · ')}
+      {text.detail && text.tone !== 'none' && <span className="text-muted-foreground"> — {text.detail}</span>}
+    </span>
+  );
+}
 
-const toValues = (c: ClientDetail): ProfileValues => ({ name: c.name, phone: c.phone ?? '', notes: c.notes });
+/** How the lead is shown in lists, phone, operator notes. What she knows about him is the passport. */
+interface ProfileValues { name: string; phone: string; notes: string; link: string }
+
+const toValues = (c: ClientDetail): ProfileValues => ({
+  name: c.name, phone: c.phone ?? '', notes: c.notes, link: c.registration_link ?? '',
+});
 
 export function profilePatch(values: ProfileValues, initial: ProfileValues): ClientPatch {
   const patch: ClientPatch = {};
   if (values.name !== initial.name) patch.name = values.name.trim();
   if (values.phone !== initial.phone) patch.phone = values.phone.trim() || null;
   if (values.notes !== initial.notes) patch.notes = values.notes;
+  if (values.link !== initial.link) patch.registration_link = values.link.trim();
   return patch;
 }
 
@@ -69,6 +84,13 @@ function ProfileForm({ client }: { client: ClientDetail }) {
           <Input id="client-phone" type="tel" autoComplete="off" {...register('phone')} />
         </Field>
       </div>
+      <Field
+        id="client-link"
+        label="Личная ссылка регистрации"
+        hint="Своя у каждого клиента. Пока пусто — Марина ссылку не даёт и говорит, что пришлёт чуть позже."
+      >
+        <Input id="client-link" type="url" inputMode="url" autoComplete="off" placeholder="https://… (заглушка: ссылка скоро будет)" {...register('link')} />
+      </Field>
       <Field id="client-notes" label="Заметки оператора" hint="Агент видит их в карточке клиента.">
         <Textarea id="client-notes" className="max-h-80 min-h-20" {...register('notes')} />
       </Field>
@@ -150,6 +172,7 @@ function LeadCard({ client }: { client: ClientDetail }) {
                               {formatShort(chat.last_message_at) || 'без сообщений'}
                               {!chat.ai_enabled && ' · ИИ в чате выключен'}
                             </span>
+                            <NextTouchLine follow={chat.follow_up} />
                           </span>
                           {chat.needs_operator && <AlertTriangle className="size-4 flex-none text-warning" aria-label="Нужен оператор" />}
                         </Link>

@@ -50,6 +50,7 @@ from sim.services.context.builder import ContextBuilder, ReplyContext, speakers_
 from sim.services.context.facts import to_local
 from sim.services.context.window import local_day
 from sim.services.deps import Deps
+from sim.services.follow_up import apply_next
 from sim.services.guard import Guard
 from sim.services.initiative import plan_her_call
 from sim.services.life.canon import add_canon
@@ -404,6 +405,10 @@ class ReplyService:
             # She dials within a minute (docs/initiative.md): the minute tick places the call.
             await plan_her_call(session, turn.chat_id, decision.plan.call.topic, now,
                                 in_minutes=decision.plan.call.in_minutes)
+        if decision.plan.next is not None:
+            # Her next touch (docs/follow-up.md): replaces the previous decision.
+            await apply_next(session, chat, decision.plan.next, persona_tz=turn.persona.timezone,
+                             now=now)
         await self._journal_blocks(session, turn, decision)
         run.status = RunStatus.SENT
         run.error = "; ".join(result.notes) or None

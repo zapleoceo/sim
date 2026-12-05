@@ -20,7 +20,8 @@ async def test_list_clients_and_search(api: ApiClient, world: World, db: AsyncSe
     assert sorted(names) == ["Дима Петров", "Оля"]
     found = (await api.get("/api/clients", params={"q": "OLY"})).json()["items"]
     assert [c["name"] for c in found] == ["Оля"]
-    assert found[0]["ai_enabled"] is False
+    assert found[0]["ai_enabled"] is True              # a new lead is answered at once
+    assert found[0]["registration_link"] == "" and found[0]["follow_up"] is None
     assert found[0]["passport"]["stage"] == "new" and found[0]["passport"]["text"] == ""
     assert (found[0]["chats_count"], found[0]["messages_count"]) == (0, 0)
     by_name = {c["name"]: c for c in (await api.get("/api/clients")).json()["items"]}
@@ -153,3 +154,27 @@ async def test_leads_are_found_by_phone_and_name_their_messengers(
     assert (await api.get("/api/clients", params={"q": "55555"})).json()["items"] == []
     [lead] = (await api.get("/api/clients")).json()["items"]
     assert lead["messengers"] == []                     # the seeded client has no identity yet
+
+
+async def test_registration_link_and_next_touch(api: ApiClient, world: World,
+                                                db: AsyncSession) -> None:
+    """The personal registration link (docs/follow-up.md) and her next touch in the leads
+    table and in the chat row."""
+    url = f"/api/clients/{world.client_id}"
+    bad = await api.patch(url, json={"registration_link": "rcipm.com/r/dima"})
+    assert bad.status_code == 400 and "https://" in bad.text
+    saved = await api.patch(url, json={"registration_link": " https://rcipm.com/r/dima "})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["registration_link"] == "https://rcipm.com/r/dima"
+
+    chat = await db.get(Chat, world.chat_id)
+    assert chat is not None
+    chat.follow_up = {"write": True, "why": "обещал рассказать", "topic": "собеседование",
+                      "due_at": "2026-11-22T09:00:00+00:00", "contact_id": None,
+                      "decided_at": "2026-11-21T18:30:00+00:00", "by": "persona"}
+    await db.commit()
+    [lead] = [c for c in (await api.get("/api/clients")).json()["items"]
+              if c["id"] == world.client_id]
+    assert lead["follow_up"]["topic"] == "собеседование" and lead["follow_up"]["write"] is True
+    row = (await api.get(f"/api/chats/{world.chat_id}")).json()
+    assert row["follow_up"]["why"] == "обещал рассказать"

@@ -83,6 +83,8 @@ class ClientPatchIn(Struct):
     notes: Annotated[str, Meta(max_length=20_000)] | UnsetType = UNSET
     timezone: Annotated[str, Meta(max_length=64)] | UnsetType | None = UNSET
     ai_enabled: bool | UnsetType = UNSET
+    # The personal registration link (docs/follow-up.md); "" clears it.
+    registration_link: Annotated[str, Meta(max_length=500)] | UnsetType = UNSET
     passport: PassportPatchIn | UnsetType = UNSET
 
 

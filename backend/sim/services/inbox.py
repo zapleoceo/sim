@@ -250,8 +250,9 @@ class Inbox:
                                          ClientIdentity.external_id == peer.external_id)
         )).scalar_one_or_none()
         if identity is None:
+            # A new lead is answered at once (the owner, 2026-12-05).
             client = Client(persona_id=channel.persona_id, name=peer.name or "",
-                            username=peer.username, phone=peer.phone, ai_enabled=False)
+                            username=peer.username, phone=peer.phone, ai_enabled=True)
             session.add(client)
             await session.flush()
             session.add(ClientIdentity(client_id=client.id, channel_kind=channel.kind,

@@ -132,6 +132,28 @@ class CallSpec(_Strict):
                                         "minute), 30 = in half an hour; at most 12 hours.")
 
 
+class NextSpec(_Strict):
+    """Her next touch in this chat (docs/follow-up.md): write first in `in_hours` about `topic`,
+    or not write (`write` false) — and always why."""
+
+    write: bool = Field(description="True = you will write him first later; false = you do not "
+                                    "plan to write first (wait for him, or let him go).")
+    in_hours: float = Field(default=0, ge=0, le=720,
+                            description="In how many hours you write first (2 = in two hours, "
+                                        "24 = tomorrow, 72 = in three days). Only when write.")
+    topic: str = Field(default="", max_length=300,
+                       description="What you will write about, in a few words. Only when "
+                                   "write.")
+    why: str = Field(min_length=1, max_length=300,
+                     description="Why this time and topic, or why you do not write first.")
+
+    @model_validator(mode="after")
+    def _topic(self) -> NextSpec:
+        if self.write and not self.topic.strip():
+            raise ValueError("next.write needs a topic")
+        return self
+
+
 class ReplyPlan(_Strict):
     """`messages` empty = stay silent this turn (allowed, e.g. the client said goodbye).
     `recall` with no messages = «let me remember first»: code looks the days up and asks again
@@ -146,6 +168,8 @@ class ReplyPlan(_Strict):
     canon: list[SelfFact] = Field(default_factory=list, max_length=5)
     recall: RecallSpec | None = None
     call: CallSpec | None = None
+    # Her next touch: when and about what she writes first, or that she does not and why.
+    next: NextSpec | None = None
 
     @property
     def wants_recall(self) -> bool:

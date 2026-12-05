@@ -70,6 +70,7 @@ from sim.services.context.render import (
     render_events,
 )
 from sim.services.context.window import day_start, local_day
+from sim.services.follow_up import lead_block
 from sim.services.generation_state import active_generations
 from sim.services.initiative import her_call_block
 from sim.services.life.render import LifeBlocks, life_blocks
@@ -122,6 +123,8 @@ class Knowledge:
     channel_kind: ChannelKind = ChannelKind.TELEGRAM_USER
     # «Он же в других мессенджерах»: the same client's other chats with her ("" = none).
     other_chats: str = ""
+    # «Как ты ведёшь этого человека»: link, messengers, next touch (docs/follow-up.md).
+    lead: str = ""
 
     @property
     def summary(self) -> str:
@@ -152,9 +155,10 @@ class Knowledge:
         return "\n".join(parts)
 
     def volatile_blocks(self) -> list[str]:
-        """What changes every turn: the notes of the day, the facts of «now», her scene."""
+        """What changes every turn: the notes of the day, the facts of «now», how she leads him,
+        her scene."""
         return [block for block in (self.diary.notes_block(), f"# Факты\n{self.facts.text}",
-                                    self.life.now) if block]
+                                    self.lead, self.life.now) if block]
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -165,7 +169,7 @@ class Knowledge:
             "event_ids": [line.event_id for line in self.lines], "trimmed": self.trimmed,
             "facts": list(self.facts.lines), "facts_values": self.facts.values,
             "now": self.life.now, "writing": asdict(self.writing),
-            "channel": self.channel_kind.value, "other_chats": self.other_chats,
+            "channel": self.channel_kind.value, "other_chats": self.other_chats, "lead": self.lead,
         }
 
 
@@ -365,6 +369,7 @@ class ContextBuilder:
             calls_enabled=self.settings.calls_enabled))
         facts = compute_facts(await self._facts_input(session, chat, persona, client, caps))
         card = client_card(client)
+        lead = await lead_block(session, chat, client, persona, now)
         life = life_blocks(state)
         today = local_day(now, persona.timezone)
         notes = notes_of(chat.day_notes, today)
@@ -379,7 +384,7 @@ class ContextBuilder:
         all_lines = await timeline_lines(session, chat.id, speakers, since=start,
                                          after_id=notes.morning_until)
         fixed = fixed_tokens + estimate_tokens(
-            facts.text + card + notes.morning + others + "\n\n".join(
+            facts.text + card + lead + notes.morning + others + "\n\n".join(
                 [*life.texts(), *diary.stable_blocks(), diary.notes_block()]))
         budget = max(self.settings.context_budget_tokens - fixed, MIN_TIMELINE_TOKENS)
         return Knowledge(
@@ -389,7 +394,7 @@ class ContextBuilder:
             lines=fit_newest(all_lines, budget), timeline_budget=budget,
             writing=writing_mode(state.scene() if state.has_life else None,
                                  to_local(now, persona.timezone)),
-            channel_kind=kind, other_chats=others,
+            channel_kind=kind, other_chats=others, lead=lead,
         )
 
     async def _facts_input(self, session: AsyncSession, chat: Chat, persona: Persona,
