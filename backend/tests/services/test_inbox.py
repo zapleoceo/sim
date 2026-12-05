@@ -192,7 +192,8 @@ async def test_attachment_goes_to_the_library_and_is_understood(db: AsyncSession
         MediaSource.INCOMING, MediaKind.PHOTO, None, UnderstandingStatus.PENDING)
     assert (media.width, media.height) == (800, 600)
     assert fakes.storage.files[media.storage_key] == b"JPEG"
-    assert fakes.tasks.calls == [("understand", media.id)]
+    # Understood, and she looks at her phone: a new lead is answered at once.
+    assert fakes.tasks.calls == [("understand", media.id), ("phone_check", ch.persona_id, 20.0)]
 
 
 async def test_animated_sticker_is_not_understood(db: AsyncSession, deps: Deps, fakes: Fakes,
@@ -204,7 +205,7 @@ async def test_animated_sticker_is_not_understood(db: AsyncSession, deps: Deps, 
     assert message is not None and message.kind == MessageKind.STICKER
     media = await db.get(MediaAsset, message.media_id)
     assert media is not None and media.understanding == UnderstandingStatus.SKIPPED
-    assert fakes.tasks.calls == []
+    assert fakes.tasks.calls == [("phone_check", ch.persona_id, 20.0)]     # nothing to understand
 
 
 async def test_edit_and_delete_are_journaled(db: AsyncSession, deps: Deps,
