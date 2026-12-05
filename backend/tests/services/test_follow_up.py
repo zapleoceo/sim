@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.clock import FixedClock
-from sim.db.models import Channel, Chat, Client, Persona, PlannedContact
+from sim.db.models import Channel, Chat, Client, Persona, PlannedContact, ReplyRun
 from sim.domain.enums import (
     ChannelKind,
     ChannelStatus,
@@ -66,10 +66,20 @@ async def contacts_of(db: AsyncSession, chat: Chat) -> list[PlannedContact]:
                           .order_by(PlannedContact.id))
 
 
-async def touch(db: AsyncSession, chat: Chat, clock: FixedClock) -> None:
-    await add_event(db, chat, EventKind.INITIATIVE, at=clock.now(),
-                    data={"contact_id": None, "kind": "message", "topic": "как дела",
-                          "source": "persona"})
+async def touch(db: AsyncSession, chat: Chat, clock: FixedClock, *, wrote: bool = True) -> None:
+    """Her own touch: the `initiative` event and the turn it started; `wrote` — the turn sent
+    something (else she looked and stayed silent)."""
+    event = await add_event(db, chat, EventKind.INITIATIVE, at=clock.now(),
+                            data={"contact_id": None, "kind": "message", "topic": "как дела",
+                                  "source": "persona"})
+    run = ReplyRun(chat_id=chat.id, trigger_event_id=event.id, status=RunStatus.SENT)
+    db.add(run)
+    await db.flush()
+    if wrote:
+        message, _ = await add_message(db, chat, "как дела?", at=clock.now(),
+                                       direction=Direction.OUT)
+        message.reply_run_id = run.id
+        await db.flush()
 
 
 async def test_a_decision_plans_her_message_and_replaces_the_previous(
@@ -115,6 +125,9 @@ async def test_touches_without_an_answer_are_counted_and_limited(
     chat = await make_chat(db)
     await touch(db, chat, clock)                    # before his message: not counted
     await add_message(db, chat, "привет", at=clock.now())
+    assert await unanswered_touches(db, chat.id) == 0
+    await touch(db, chat, clock, wrote=False)       # she looked and stayed silent: not one
+    await touch(db, chat, clock, wrote=False)
     assert await unanswered_touches(db, chat.id) == 0
     for _ in range(MAX_UNANSWERED):
         await touch(db, chat, clock)
