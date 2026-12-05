@@ -117,6 +117,8 @@ def test_merge_refusal() -> None:
     refusal = merge_refusal(1, 2, [TG, WA], [WA])
     assert refusal is not None and "WhatsApp" in refusal
     assert merge_refusal(1, 2, [TG], [WA, IG]) is None
+    other_persona = merge_refusal(1, 2, [TG], [WA], same_persona=False)
+    assert other_persona is not None and "разных персонажей" in other_persona
 
 
 def test_merge_profiles_keeps_the_kept_and_fills_the_gaps() -> None:

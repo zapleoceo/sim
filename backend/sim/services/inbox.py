@@ -241,12 +241,15 @@ class Inbox:
         )).scalar_one_or_none()
 
     async def resolve_chat(self, session: AsyncSession, channel_id: int, peer: Peer) -> Chat:
-        """Find or create the client (by messenger identity) and the chat on this channel."""
+        """Find or create the client (by messenger identity, among the clients of the
+        channel's persona) and the chat on this channel. A person who already talks to another
+        persona is a new client here: one persona's passport never reaches another."""
         channel = await session.get(Channel, channel_id)
         if channel is None:
             raise ChannelNotFound(f"channel {channel_id} not found")
         identity = (await session.execute(
-            select(ClientIdentity).where(ClientIdentity.channel_kind == channel.kind,
+            select(ClientIdentity).where(ClientIdentity.persona_id == channel.persona_id,
+                                         ClientIdentity.channel_kind == channel.kind,
                                          ClientIdentity.external_id == peer.external_id)
         )).scalar_one_or_none()
         if identity is None:
@@ -255,7 +258,8 @@ class Inbox:
                             username=peer.username, phone=peer.phone, ai_enabled=True)
             session.add(client)
             await session.flush()
-            session.add(ClientIdentity(client_id=client.id, channel_kind=channel.kind,
+            session.add(ClientIdentity(client_id=client.id, persona_id=channel.persona_id,
+                                       channel_kind=channel.kind,
                                        external_id=peer.external_id,
                                        access_hash=peer.access_hash))
             await session.flush()

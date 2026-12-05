@@ -52,7 +52,8 @@ async def merge_clients(session: AsyncSession, keep_id: int, other_id: int, *, a
     if keep is None or other is None:
         raise ClientMissing(f"client {keep_id if keep is None else other_id} not found")
     refusal = merge_refusal(keep.id, other.id, [i.channel_kind for i in keep.identities],
-                            [i.channel_kind for i in other.identities])
+                            [i.channel_kind for i in other.identities],
+                            same_persona=keep.persona_id == other.persona_id)
     if refusal is not None:
         raise MergeRefused(refusal)
 

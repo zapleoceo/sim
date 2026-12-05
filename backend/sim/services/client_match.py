@@ -1,7 +1,7 @@
 """«Возможно, один человек» from the database (docs/leads.md): what every client is known by
 (profile, passport, identities) and what they said (their messages that name a @username or a
-phone, the passport text), compared by sim.domain.client_match. Pairs the operator marked
-«разные люди» (`client_distinct`) are not offered again."""
+phone, the passport text), compared by sim.domain.client_match, only within one persona. Pairs
+the operator marked «разные люди» (`client_distinct`) are not offered again."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -60,8 +60,13 @@ async def distinct_pairs(session: AsyncSession) -> list[tuple[int, int]]:
 
 
 async def suggestions(session: AsyncSession, client_id: int | None = None) -> list[Suggestion]:
-    """Every pair that may be one person; with `client_id` only the pairs of that client."""
-    found = suggest(await load_profiles(session), await distinct_pairs(session))
+    """Every pair that may be one person; with `client_id` only the pairs of that client.
+    Only leads of one persona are paired: every persona has her own clients."""
+    profiles = await load_profiles(session)
+    persona_of = dict((await session.execute(
+        select(Client.id, Client.persona_id).where(Client.id.in_(list(profiles))))).tuples().all())
+    found = [s for s in suggest(profiles, await distinct_pairs(session))
+             if persona_of[s.client_id] == persona_of[s.other_id]]
     if client_id is None:
         return found
     return [s for s in found if client_id in (s.client_id, s.other_id)]

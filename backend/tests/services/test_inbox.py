@@ -71,24 +71,35 @@ async def test_first_contact_creates_client_with_ai_on(db: AsyncSession, deps: D
 async def test_a_client_of_one_persona_writing_to_another(db: AsyncSession, deps: Deps,
                                                          fakes: Fakes,
                                                          clock: FixedClock) -> None:
-    """The client stays the first persona's lead; the new chat is answered by the persona of
-    the channel he wrote to — never by «the first persona»."""
+    """Every persona has her own clients (the owner, 2026-12-05): the same person writing to a
+    second persona is a new client of hers, with an empty passport — what Марина learned about
+    him never reaches Оля. The chat is answered by the persona of its channel."""
     marina_channel = await channel(db)
     olya = await make_persona(db, name="Оля", reply_delay_s=3, attention={"mode": "instant"})
     olya_channel = await make_channel(db, olya)
     inbox = Inbox(deps)
     await inbox.ingest(inbound(marina_channel.id, clock, external_id="1"))
-    [client] = await all_rows(db, select(Client))
+    [marina_client] = await all_rows(db, select(Client))
+    marina_client.passport = {"text": "Хочет инвестировать", "stage": "interested"}
+    marina_client.notes = "заметка Марины"
+    await db.flush()
     fakes.tasks.calls.clear()               # Марина's own phone check for the first message
 
     await inbox.ingest(inbound(olya_channel.id, clock, external_id="2"))
 
-    assert client.persona_id == marina_channel.persona_id
+    clients = {c.persona_id: c for c in await all_rows(db, select(Client))}
+    assert set(clients) == {marina_channel.persona_id, olya.id}
+    olya_client = clients[olya.id]
+    assert olya_client.id != marina_client.id
+    assert (olya_client.name, olya_client.passport, olya_client.notes) == ("Дима", {}, "")
     chats = {c.channel_id: c for c in await all_rows(db, select(Chat))}
     assert chats[olya_channel.id].persona_id == olya.id
-    assert chats[marina_channel.id].persona_id == marina_channel.persona_id
-    assert chats[olya_channel.id].client_id == client.id
+    assert chats[olya_channel.id].client_id == olya_client.id
+    assert chats[marina_channel.id].client_id == marina_client.id
     assert chats[olya_channel.id].peer_access_hash == "hash-1"   # her account's view of him
+    identities = await all_rows(db, select(ClientIdentity).order_by(ClientIdentity.id))
+    assert [(i.persona_id, i.client_id, i.external_id) for i in identities] == [
+        (marina_channel.persona_id, marina_client.id, "555"), (olya.id, olya_client.id, "555")]
     # Оля answers «Всегда сразу»: her own pause decides when.
     assert fakes.tasks.calls == [("reply", chats[olya_channel.id].id, 3.0)]
     olya.is_active = False                              # archived: stored, not answered
@@ -135,10 +146,10 @@ async def test_known_ids_are_the_stored_incoming_ids_of_this_person_and_channel(
 
 
 async def the_chat_of(db: AsyncSession, channel_id: int, peer: Peer) -> Chat:
-    identity = (await db.scalars(select(ClientIdentity).where(
-        ClientIdentity.external_id == peer.external_id))).one()
-    return (await db.scalars(select(Chat).where(Chat.channel_id == channel_id,
-                                                Chat.client_id == identity.client_id))).one()
+    return (await db.scalars(
+        select(Chat).join(ClientIdentity, ClientIdentity.client_id == Chat.client_id)
+        .where(Chat.channel_id == channel_id,
+               ClientIdentity.external_id == peer.external_id))).one()
 
 
 async def test_her_phone_check_is_queued_when_ai_is_on(db: AsyncSession, deps: Deps,

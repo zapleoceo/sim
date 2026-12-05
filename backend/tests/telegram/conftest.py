@@ -34,7 +34,8 @@ async def seed_world(db: AsyncSession, *, client_ai: bool = True, chat_ai: bool 
     client = Client(persona_id=persona.id, name="Дима", ai_enabled=client_ai)
     db.add_all([channel, client])
     await db.flush()
-    identity = ClientIdentity(client_id=client.id, channel_kind=ChannelKind.TELEGRAM_USER,
+    identity = ClientIdentity(client_id=client.id, persona_id=persona.id,
+                              channel_kind=ChannelKind.TELEGRAM_USER,
                               external_id="1001", access_hash="555")
     chat = Chat(persona_id=persona.id, client_id=client.id, channel_id=channel.id,
                 ai_enabled=chat_ai, needs_operator=needs_operator)

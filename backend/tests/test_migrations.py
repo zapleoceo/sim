@@ -11,7 +11,7 @@ from types import ModuleType
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import Enum
+from sqlalchemy import Enum, UniqueConstraint
 from sqlalchemy.engine import make_url
 
 from sim.db.models import FTS_INDEXES, Base
@@ -42,6 +42,8 @@ channels = load("migration_0009", BACKEND / "migrations" / "versions" / "0009_ch
 initiative = load("migration_0010", BACKEND / "migrations" / "versions" / "0010_initiative.py")
 stickers = load("migration_0012", BACKEND / "migrations" / "versions" / "0012_stickers.py")
 client_merge = load("migration_0013", BACKEND / "migrations" / "versions" / "0013_client_merge.py")
+client_per_persona = load("migration_0015",
+                          BACKEND / "migrations" / "versions" / "0015_client_per_persona.py")
 ENUM_CHECKS = {**initial.ENUM_CHECKS, **video_note.ENUM_CHECKS, **life.ENUM_CHECKS,
                **leads.ENUM_CHECKS, **agents.ENUM_CHECKS, **attention.ENUM_CHECKS,
                **day_memory.ENUM_CHECKS, **channels.ENUM_CHECKS, **initiative.ENUM_CHECKS,
@@ -60,7 +62,7 @@ def scripts() -> ScriptDirectory:
 def test_two_branches_sim_and_procrastinate(scripts):
     assert len(scripts.get_heads()) == 2        # hence `alembic upgrade heads` everywhere
     sim_head = scripts.get_revision("sim@head")
-    assert sim_head is not None and sim_head.revision == "0014"
+    assert sim_head is not None and sim_head.revision == "0015"
     procrastinate_head = scripts.get_revision("procrastinate@head")
     assert procrastinate_head is not None
     assert procrastinate_head.revision.startswith("procrastinate_")
@@ -297,3 +299,15 @@ def test_follow_up_revision_follows_the_client_merge_one(scripts):
     link = Base.metadata.tables["client"].columns["registration_link"]
     assert str(follow_up.server_default.arg) == "'{}'::jsonb"
     assert str(link.server_default.arg) == "''" and not link.nullable
+
+
+def test_client_per_persona_revision_follows_the_follow_up_one(scripts):
+    revision = scripts.get_revision("0015")
+    assert revision is not None and revision.down_revision == "0014"
+    table = Base.metadata.tables["client_identity"]
+    persona = table.columns["persona_id"]
+    assert not persona.nullable
+    assert {fk.column.table.name for fk in persona.foreign_keys} == {"persona"}
+    keys = {tuple(c.name for c in constraint.columns) for constraint in table.constraints
+            if isinstance(constraint, UniqueConstraint)}
+    assert keys == {client_per_persona.NEW_KEY}

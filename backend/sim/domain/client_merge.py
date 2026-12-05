@@ -23,10 +23,15 @@ def shared_messengers(keep: Iterable[ChannelKind | str],
 
 
 def merge_refusal(keep_id: int, other_id: int, keep_kinds: Iterable[ChannelKind | str],
-                  other_kinds: Iterable[ChannelKind | str]) -> str | None:
-    """Why these two clients can not be merged, in Russian; None = they can."""
+                  other_kinds: Iterable[ChannelKind | str], *,
+                  same_persona: bool = True) -> str | None:
+    """Why these two clients can not be merged, in Russian; None = they can. Leads of two
+    personas are never merged: every persona has her own clients (migration 0015)."""
     if keep_id == other_id:
         return "Нельзя объединить клиента с самим собой"
+    if not same_persona:
+        return ("Это лиды разных персонажей: у каждого персонажа свой клиент, объединить их "
+                "нельзя")
     if shared := shared_messengers(keep_kinds, other_kinds):
         names = ", ".join(spec_of(kind).label for kind in shared)
         return (f"У обоих клиентов есть аккаунт в {names}: это два разных аккаунта, "
