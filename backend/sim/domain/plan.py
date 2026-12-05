@@ -4,7 +4,7 @@ The JSON schema sent to the Broker (`response_format: json_schema`) is generated
 models, so the prompt, the validation and the executor share one definition."""
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -174,6 +174,20 @@ class ReplyPlan(_Strict):
     @property
     def wants_recall(self) -> bool:
         return self.recall is not None and not self.messages
+
+
+def reply_plan_schema() -> dict[str, Any]:
+    """The schema the reply model answers by (`response_format: json_schema`): `ReplyPlan`
+    with `next` required and never null. Parsing stays lenient (`ReplyPlan.next` may be
+    missing: the previous decision is kept), but the model is told it must decide — with
+    `next` optional, Gemini left it out of all six first reviews on 2026-12-05."""
+    schema = ReplyPlan.model_json_schema()
+    field = schema["properties"]["next"]
+    field.pop("anyOf", None)
+    field.pop("default", None)
+    field["$ref"] = "#/$defs/NextSpec"
+    schema["required"] = [*schema.get("required", []), "next"]
+    return schema
 
 
 def media_choice_errors(plan: ReplyPlan) -> list[str]:

@@ -41,7 +41,7 @@ from sim.domain.agents import AgentKey, agent_config
 from sim.domain.ai_gate import AiBlock, ai_block
 from sim.domain.enums import EventKind, LlmPurpose, RunStatus
 from sim.domain.memory import with_notes
-from sim.domain.plan import ReplyPlan
+from sim.domain.plan import ReplyPlan, reply_plan_schema
 from sim.domain.presence import THINKING
 from sim.events import append_event
 from sim.ports import ChatMessage, ChatPart, PortError
@@ -68,7 +68,7 @@ UNDERSTANDING_WAIT_S = 90.0     # longest wait for attachments before answering 
 UNDERSTANDING_POLL_S = 5.0
 DEBOUNCE_SLACK_S = 0.5
 PLAN_ROUNDS = 2                 # first answer + one retry after a guard block
-PLAN_SCHEMA = ReplyPlan.model_json_schema()
+PLAN_SCHEMA = reply_plan_schema()
 
 REPAIR_NOTE = ("Ответ не подошёл: {errors}. Верни исправленный JSON-план строго по схеме, "
                "без текста вокруг.")

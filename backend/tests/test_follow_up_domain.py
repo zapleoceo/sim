@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from pydantic import ValidationError
 
+from sim.adapters.broker.blocks import response_format
 from sim.domain.follow_up import (
     MAX_HOURS,
     MAX_UNANSWERED,
@@ -23,7 +24,7 @@ from sim.domain.follow_up import (
     link_error,
     own_link,
 )
-from sim.domain.plan import ReplyPlan
+from sim.domain.plan import ReplyPlan, reply_plan_schema
 
 KYIV = ZoneInfo("Europe/Kyiv")
 NOON = datetime(2026, 12, 5, 10, 0, tzinfo=UTC)          # 12:00 in Kyiv
@@ -113,3 +114,16 @@ def test_the_plan_next() -> None:
         ReplyPlan.model_validate({"next": {"write": True, "why": "так"}})
     with pytest.raises(ValidationError):           # and always a why
         ReplyPlan.model_validate({"next": {"write": False}})
+
+
+def test_the_model_must_decide_next() -> None:
+    """With `next` optional the model left it out of every first review (2026-12-05): the
+    schema it answers by requires it, never null; parsing still accepts a plan without it."""
+    schema = reply_plan_schema()
+    assert "next" in schema["required"]
+    assert schema["properties"]["next"]["$ref"] == "#/$defs/NextSpec"
+    sent = response_format(schema, "reply")["json_schema"]["schema"]
+    assert "next" in sent["required"]
+    assert "null" not in str(sent["properties"]["next"])
+    assert set(sent["properties"]["next"]["required"]) == {"write", "why"}
+    assert ReplyPlan.model_json_schema()["properties"]["next"]["anyOf"]   # the model unchanged
