@@ -29,7 +29,7 @@ const render = () => renderWithApp(<PersonaIdProvider id={1}><AgentsSection /></
 const card = (title: string) => screen.getByRole('article', { name: title });
 
 describe('AgentsSection', () => {
-  it('shows the agents by group with filtered models, availability and the default tier', async () => {
+  it('shows the agents by group with filtered models and availability, without a key tier', async () => {
     backend();
     await render();
     expect(await screen.findByRole('heading', { name: 'Ответ' })).toBeInTheDocument();
@@ -41,7 +41,8 @@ describe('AgentsSection', () => {
     expect(reply.getByRole('option', { name: 'cheap-text — недоступна' })).toBeInTheDocument();
     expect(reply.queryByRole('option', { name: 'gemini-tts' })).not.toBeInTheDocument();   // filtered out
     expect(reply.getByText('gpt-text — доступна')).toBeInTheDocument();
-    expect(reply.getByRole('button', { name: /Платный/, pressed: true })).toHaveTextContent('станд.');
+    expect(reply.queryByText('Ключи')).not.toBeInTheDocument();                         // only the model list
+    expect(reply.queryByRole('button', { name: /Платный|Бесплатный|Авто/ })).not.toBeInTheDocument();
     expect(reply.getByText('# Как отвечать')).toBeInTheDocument();                         // read-only rules
 
     // A saved model that left the catalog is kept.
@@ -68,7 +69,6 @@ describe('AgentsSection', () => {
     const guard = within(await screen.findByRole('article', { name: 'Охранник' }));
     expect(screen.getByText('Агенты сохранены')).toBeInTheDocument();
 
-    await userEvent.click(guard.getByRole('button', { name: /Бесплатный/ }));
     await userEvent.selectOptions(guard.getByLabelText('Модель'), 'cheap-text');
     const tokens = guard.getByLabelText('max_tokens');
     await userEvent.clear(tokens);
@@ -81,7 +81,7 @@ describe('AgentsSection', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить агентов' }));
     await waitFor(() => expect(log.filter((r) => r.method === 'PUT')).toHaveLength(1));
     expect(log.find((r) => r.method === 'PUT')?.body).toEqual({
-      agents: { guard: { model: 'cheap-text', key_tier: 'free', prompt: '', max_tokens: 300 } },
+      agents: { guard: { model: 'cheap-text', key_tier: 'paid', prompt: '', max_tokens: 300 } },   // its default tier
       guard_rules: 'Без фамилий',
       attention: SAVED.attention,
     });

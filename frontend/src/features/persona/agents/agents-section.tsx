@@ -87,7 +87,6 @@ export function AgentsEditor({ registry, saved, models }: { registry: AgentRegis
                   settings={draft.agents[key] ?? defaultSettings(spec)}
                   effective={effectiveModel(draft, registry.agents, key)}
                   models={models}
-                  tiers={registry.key_tiers}
                   tokensRange={registry.max_tokens_range}
                   onChange={setAgent(key)}
                   onReset={() => void askReset(key, spec.title)}
