@@ -28,7 +28,6 @@ export interface AgentCardProps {
   /** The model this draft would use (own choice, default or fallback). */
   effective: string;
   models: readonly BrokerModel[];
-  tiers: AgentRegistry['key_tiers'];
   tokensRange: AgentRegistry['max_tokens_range'];
   onChange: (settings: AgentSettings) => void;
   onReset: () => void;
@@ -41,7 +40,7 @@ export interface AgentCardProps {
 function ModelStatus({ effective, models, outsideFilter }: { effective: string; models: readonly BrokerModel[]; outsideFilter: boolean }) {
   if (!effective) return <span className="text-warning">Модель не выбрана — агент не работает</span>;
   if (isSubscriptionModel(effective)) {
-    return <span>{effective} — подписка: ключи Broker не тратятся, уровень ключей не важен</span>;
+    return <span>{effective} — подписка: ключи Broker не тратятся</span>;
   }
   const known = models.find((m) => m.id === effective);
   const available = known ? known.available : null;
@@ -55,9 +54,11 @@ function ModelStatus({ effective, models, outsideFilter }: { effective: string; 
   );
 }
 
-/** One agent: title, what it does, model, key tier, prompt and max_tokens. */
+/** One agent: title, what it does, model, prompt and max_tokens. The key tier is not shown
+ * (the owner, 2026-12-05: «странный кусок, поставь просто список моделей»): each agent keeps
+ * its default tier, or one saved earlier. */
 export function AgentCard({
-  spec, specs, settings, effective, models, tiers, tokensRange, onChange, onReset, resetting, children,
+  spec, specs, settings, effective, models, tokensRange, onChange, onReset, resetting, children,
 }: AgentCardProps) {
   const id = `agent-${spec.key}`;
   const isVideo = spec.key === 'video';
@@ -66,16 +67,6 @@ export function AgentCard({
   const usesHeyGen = isVideo && settings.video_provider === 'heygen';
   const outsideFilter = options.some((o) => o.outsideFilter && o.value === effective);
   const set = (patch: Partial<AgentSettings>) => onChange({ ...settings, ...patch });
-  const tierOptions = tiers.map((t) => ({
-    value: t.value,
-    title: t.value === spec.key_tier ? `${t.label} — по умолчанию для этого агента` : t.label,
-    label: (
-      <>
-        {t.label}
-        {t.value === spec.key_tier && <span className="text-[10px] opacity-70">·&nbsp;станд.</span>}
-      </>
-    ),
-  }));
 
   return (
     <article aria-labelledby={`${id}-title`} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-background p-3 sm:p-4">
@@ -114,17 +105,6 @@ export function AgentCard({
         <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <ModelStatus effective={effective} models={models} outsideFilter={outsideFilter} />
         </p>
-      </div>
-
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <span className="text-sm font-medium">Ключи</span>
-        <Segmented
-          label={`${spec.title}: ключи`}
-          value={settings.key_tier}
-          options={tierOptions}
-          onChange={(key_tier) => set({ key_tier })}
-          className="w-full sm:w-fit"
-        />
       </div>
 
       {spec.max_tokens !== null && (
