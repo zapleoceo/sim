@@ -5,7 +5,8 @@ sim/domain/follow_up.py).
   her pending planned message in this chat is cancelled and a «write» decision becomes a new
   one (`planned_contact`, source `persona`), which the minute tick turns into a turn of its own
   (docs/initiative.md). A plan without `next` keeps the previous decision.
-- `unanswered_touches` — her first messages in a row since his last message.
+- `unanswered_touches` — her first messages in a row since his last message (touches that
+  sent something; a silent look is not one).
 - `lead_block` — what the reply model sees about leading this client: his registration link
   (or that it is not ready), her messengers, the current decision, the unanswered count.
 - `plan_reviews` — the minute tick: a chat with the AI on and no decision yet gets a review
@@ -22,13 +23,24 @@ from datetime import UTC, datetime
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from sim.db.models import Channel, Chat, ChatEvent, Client, Persona, PlannedContact
+from sim.db.models import (
+    Channel,
+    Chat,
+    ChatEvent,
+    Client,
+    Message,
+    Persona,
+    PlannedContact,
+    ReplyRun,
+)
 from sim.domain.enums import (
     ChannelStatus,
     ContactKind,
     ContactSource,
     ContactStatus,
+    Direction,
     EventKind,
+    MessageStatus,
 )
 from sim.domain.follow_up import (
     BY_MANAGER,
@@ -76,14 +88,21 @@ async def her_pending(session: AsyncSession, chat_id: int) -> list[PlannedContac
 
 
 async def unanswered_touches(session: AsyncSession, chat_id: int) -> int:
-    """How many times in a row she wrote first since his last message."""
+    """How many times in a row she wrote first since his last message: her own touches (an
+    `initiative` event) whose turn sent something. A touch where she looked and stayed silent
+    (the first review, a stale occasion) is not one: on 2026-12-05 two silent reviews read as
+    «писала первой 2 раза», and she let five leads go."""
     last_in = select(func.coalesce(func.max(ChatEvent.id), 0)).where(
         ChatEvent.chat_id == chat_id, ChatEvent.kind == EventKind.MESSAGE_IN).scalar_subquery()
+    wrote = exists().where(ReplyRun.trigger_event_id == ChatEvent.id,
+                           Message.reply_run_id == ReplyRun.id,
+                           Message.direction == Direction.OUT,
+                           Message.status != MessageStatus.FAILED)
     count = await session.scalar(
         select(func.count()).select_from(ChatEvent)
         .where(ChatEvent.chat_id == chat_id, ChatEvent.kind == EventKind.INITIATIVE,
                ChatEvent.id > last_in,
-               ChatEvent.data[KIND_KEY].astext == ContactKind.MESSAGE.value))
+               ChatEvent.data[KIND_KEY].astext == ContactKind.MESSAGE.value, wrote))
     return int(count or 0)
 
 
