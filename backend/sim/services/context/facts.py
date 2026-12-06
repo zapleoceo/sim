@@ -106,6 +106,8 @@ class FactsInput:
     active_call: bool = False
     # What is being generated right now, e.g. ("видео «утро у окна»",).
     generations: tuple[str, ...] = ()
+    # How her last new pictures were taken, newest first, e.g. ("селфи с руки, сверху",).
+    recent_shots: tuple[str, ...] = ()
     capabilities: Capabilities | None = None
 
 
@@ -177,6 +179,10 @@ def compute_facts(inp: FactsInput) -> Facts:
         values["generations"] = list(inp.generations)
         lines.append("Уже готовишь: " + ", ".join(inp.generations)
                      + " — не обещай это ещё раз, отправится само.")
+    if inp.recent_shots:
+        values["recent_shots"] = list(inp.recent_shots)
+        lines.append("Твои последние новые кадры: " + "; ".join(inp.recent_shots)
+                     + " — новый снимай другим ракурсом.")
     if inp.capabilities is not None:
         caps = inp.capabilities
         values["capabilities"] = caps.as_dict()

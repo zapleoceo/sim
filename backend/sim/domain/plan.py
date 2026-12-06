@@ -21,11 +21,14 @@ class GenerateSpec(_Strict):
     prompt: str = Field(min_length=3, max_length=2000,
                         description="Only her pose, action, expression and mood. The place, "
                                     "clothes and light come from her current scene.")
-    shot: Literal["", "selfie", "mirror", "by_other", "view"] = Field(
+    shot: Literal["", "selfie", "mirror", "by_other", "timer", "view"] = Field(
         default="", description="How the picture is taken: a front-camera selfie (default), a "
-                                "mirror selfie, taken by someone who is with her now, or a "
-                                "view: what she sees (a screen, food, the view), she is not "
-                                "in it.")
+                                "mirror selfie, taken by someone who is with her now, her "
+                                "phone on a self-timer (nobody near), or a view: what she sees "
+                                "(a screen, food, the view), she is not in it.")
+    framing: Literal["", "close", "half", "full", "back", "far", "above", "side"] = Field(
+        default="", description="The angle: close-up, waist up, full length, from the back, "
+                                "from far, from above, from the side. Empty = as it comes.")
     caption: str = Field(min_length=3, max_length=300,
                          description="One line: what it is, saved to the media library.")
     tags: list[str] = Field(default_factory=list, max_length=12,

@@ -27,10 +27,11 @@ from tests.services.test_wardrobe_photos import HOME_CLOTHES, scene
 TV = "экран телевизора с размытой сценой погони в горах, рядом пульт на диване"
 
 
-def test_a_view_is_asked_for_and_never_spoken() -> None:
+def test_a_view_is_asked_for() -> None:
     assert choose_shot(scene(), "view", spoken=False) == ShotType.VIEW
     assert choose_shot(None, "view", spoken=False) == ShotType.VIEW
-    assert choose_shot(scene(), "view", spoken=True) == ShotType.FRONT_SELFIE
+    # A video note of what he sees (the owner, 2026-12-06): she talks behind the camera.
+    assert choose_shot(scene(), "view", spoken=True) == ShotType.VIEW
     assert GenerateSpec(prompt=TV, caption="кино", shot="view").shot == "view"
 
 

@@ -24,6 +24,51 @@ class ShotType(StrEnum):
     MIRROR_SELFIE = "mirror_selfie"     # the phone is seen only in the mirror
     TAKEN_BY_OTHER = "taken_by_other"   # someone she is with took it
     VIEW = "view"                       # her phone's rear camera on what she sees; not her
+    TIMER = "timer"                     # her phone propped up on a self-timer, nobody near
+
+
+class Framing(StrEnum):
+    """The angle of a new picture, chosen by the reply model (`generate.framing`). The owner,
+    2026-12-06: a live person shoots from the arm, from above, from the side, in the mirror, full
+    length by a friend, from the back, from far; and a view close, far, from above, from the
+    side — and does not repeat the last angle."""
+
+    CLOSE = "close"
+    HALF = "half"
+    FULL = "full"
+    BACK = "back"
+    FAR = "far"
+    ABOVE = "above"
+    SIDE = "side"
+
+
+# Framings a front selfie at arm's length can not give: someone (or a self-timer) shoots them.
+DISTANT_FRAMINGS = frozenset({Framing.FULL, Framing.BACK, Framing.FAR})
+# A view (she is not in it) has no back and no «full length».
+VIEW_FRAMINGS = frozenset({Framing.CLOSE, Framing.FAR, Framing.ABOVE, Framing.SIDE})
+
+SHOT_WORDS: dict[str, str] = {
+    ShotType.FRONT_SELFIE: "селфи с руки",
+    ShotType.MIRROR_SELFIE: "в зеркале",
+    ShotType.TAKEN_BY_OTHER: "снял кто-то рядом",
+    ShotType.TIMER: "на таймере",
+    ShotType.VIEW: "вид без тебя",
+}
+FRAMING_WORDS: dict[str, str] = {
+    Framing.CLOSE: "крупно",
+    Framing.HALF: "по пояс",
+    Framing.FULL: "в полный рост",
+    Framing.BACK: "со спины",
+    Framing.FAR: "издалека",
+    Framing.ABOVE: "сверху",
+    Framing.SIDE: "сбоку",
+}
+
+
+def shot_words(shot: str, framing: str = "") -> str:
+    """«селфи с руки, сверху» — how a past picture was taken, for her facts."""
+    words = (SHOT_WORDS.get(shot, shot), FRAMING_WORDS.get(framing, ""))
+    return ", ".join(word for word in words if word)
 
 
 class CameraHold(StrEnum):

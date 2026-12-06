@@ -28,7 +28,8 @@ describe('what is shown next to the picture', () => {
   it('the scene of a generation, only the keys it keeps, in words', () => {
     expect(sceneRows({
       room: 'кухня', place: 'дом, кухня', activity: 'ужинает', outfit: 'кремовый свитер',
-      light: 'golden_hour', shot: 'front_selfie', day: '2026-11-22', camera_reason: ' ',
+      light: 'golden_hour', shot: 'front_selfie', framing: 'above', day: '2026-11-22',
+      camera_reason: ' ',
     })).toEqual([
       ['Комната', 'кухня'],
       ['Место', 'дом, кухня'],
@@ -36,6 +37,7 @@ describe('what is shown next to the picture', () => {
       ['Одежда', 'кремовый свитер'],
       ['Свет', 'низкое вечернее солнце'],
       ['Кадр', 'селфи на фронтальную камеру'],
+      ['Ракурс', 'сверху'],
       ['День', '2026-11-22'],
     ]);
     // An older generation keeps fewer keys; an unknown value is shown as it is.

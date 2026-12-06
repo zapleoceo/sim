@@ -88,6 +88,8 @@ export interface GenerationScene {
   outfit?: string;
   light?: string;
   shot?: string;
+  /** The angle: close, half, full, back, far, above, side. */
+  framing?: string;
   camera_reason?: string;
   /** The room of her apartment (sim/services/life/home.py). */
   room?: string;

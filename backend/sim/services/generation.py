@@ -64,6 +64,7 @@ from sim.services.visual import (
     ROOM_REFS,
     camera_for,
     choose_shot,
+    fit_framing,
     media_prompt,
 )
 
@@ -177,7 +178,8 @@ async def start_generation(session: AsyncSession, *, persona: Persona, chat_id: 
         prompt=spec.prompt, speech=spec.speech.strip() if kind in VIDEO_KINDS else "",
         caption=spec.caption.strip(), tags=normalize_tags(spec.tags),
         ref_media_ids=await reference_ids(session, persona.id),
-        scene={"shot_hint": spec.shot} if spec.shot else {},
+        scene={**({"shot_hint": spec.shot} if spec.shot else {}),
+               **({"framing_hint": spec.framing} if spec.framing else {})},
         status=GenerationStatus.QUEUED, model=model,
     )
     session.add(generation)
@@ -295,7 +297,9 @@ class GenerationService:
                 session, continuity, scene, room.name if room is not None else None)
             spoken = generation.kind == GenerationKind.VIDEO_NOTE or bool(generation.speech)
             hint = str((generation.scene or {}).get("shot_hint", ""))
-            shot = choose_shot(scene, hint, spoken=spoken)
+            asked = str((generation.scene or {}).get("framing_hint", ""))
+            shot = choose_shot(scene, hint, spoken=spoken, framing=asked)
+            framing = fit_framing(shot, asked)
             if shot == ShotType.VIEW:      # she is not in it: no face, look or earlier photos
                 identity, outfit, continuity = [], [], []
             camera = camera_for(scene)
@@ -303,6 +307,8 @@ class GenerationService:
                 camera = Camera(CameraHold.PROPPED, f"телефон прислонён ({camera.reason})")
             generation.scene = {**(scene.as_json() if scene is not None else {}),
                                 "shot": shot.value, **({"shot_hint": hint} if hint else {}),
+                                **({"framing": framing.value} if framing else {}),
+                                **({"framing_hint": asked} if asked else {}),
                                 **({"camera": camera.hold.value, "camera_reason": camera.reason}
                                    if spoken else {}),
                                 **({"room": room.name} if room is not None else {})}
@@ -310,7 +316,7 @@ class GenerationService:
             refs = await self._references(session, generation.ref_media_ids)
             prompt_args = {"action": generation.prompt, "scene": scene, "shot": shot,
                            "look": life.life.look, "room": room, "home": life.life.home,
-                           "gender": persona.gender}
+                           "gender": persona.gender, "framing": framing}
             video_agent = agent_config(persona, AgentKey.VIDEO)
             if generation.kind in VIDEO_KINDS:
                 # A provider switch affects new jobs, not already queued video jobs.
