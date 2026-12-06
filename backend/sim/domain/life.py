@@ -163,6 +163,10 @@ class Room(_Strict):
     layout: Detail = ""         # where the furniture stands: «the desk by the left window»
     lamps: Detail = ""          # exactly which lamps: «a brass swing-arm desk lamp»
     window_view: Detail = ""    # what is outside its window, always the same
+    # The owner's own photos of this room (his library, private): the image model gets them
+    # first, so a picture at home is this very room (the owner, 2026-12-06: «Это обзор моей
+    # комнаты, очень внимательно её надо тоже использовать»).
+    media_ids: list[int] = Field(default_factory=list, max_length=6)
 
     def fixed(self) -> list[tuple[str, str]]:
         """(field, value) of the filled fixed parts — layout, lamps, window view — one line
@@ -230,6 +234,13 @@ class PersonaLife(_Strict):
     home: Home = Field(default_factory=Home)
     location: Location = Field(default_factory=Location)
     wardrobe: list[Outfit] = Field(default_factory=list, max_length=40)
+
+    def own_photo_ids(self) -> list[int]:
+        """The owner's photos the life points to (wardrobe looks, rooms): private files of
+        this persona's library (sim/services/media_library.make_private)."""
+        looks = [item.media_id for item in self.wardrobe if item.media_id is not None]
+        rooms = [media_id for room in self.home.rooms for media_id in room.media_ids]
+        return list(dict.fromkeys([*looks, *rooms]))
 
     @property
     def empty(self) -> bool:

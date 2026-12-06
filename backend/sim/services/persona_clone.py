@@ -157,8 +157,9 @@ COPIERS: dict[ClonePart, Copier] = {
 def relink_media(job: CloneJob) -> None:
     """After every part: the clone's avatar and wardrobe looks point to the clone's own copies
     of the files, never to the source persona's (an audit, 2026-12-06: a clone of СимДима got
-    the owner's wardrobe photos by the source ids). A file that was not copied (no «Медиатека»
-    part) is dropped from the look; the look itself stays as text."""
+    the owner's wardrobe photos by the source ids). The same for the photos of the rooms of
+    the home. A file that was not copied (no «Медиатека» part) is dropped; the look or the
+    room itself stays as text."""
     copied = job.copied_media
     avatar = job.source.avatar_media_id
     job.target.avatar_media_id = copied.get(avatar) if avatar is not None else None
@@ -166,6 +167,13 @@ def relink_media(job: CloneJob) -> None:
     if life.get("wardrobe"):
         life["wardrobe"] = [{**look, "media_id": copied.get(look.get("media_id"))}
                             for look in life["wardrobe"]]
+    home = dict(life.get("home") or {})
+    if home.get("rooms"):
+        home["rooms"] = [{**room, "media_ids": [copied[i] for i in room.get("media_ids") or []
+                                                if i in copied]}
+                         for room in home["rooms"]]
+        life["home"] = home
+    if life != (job.target.life or {}):
         job.target.life = life
 
 
