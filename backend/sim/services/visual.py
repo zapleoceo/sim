@@ -48,11 +48,10 @@ SHOT_LINES = {
         "the edge of the frame."),
 }
 # «Пришли кадр с телека» (owner, 2026-12-06): the persona refused three times, the generator
-# could only draw her. A view photo shows the place without her; a screen in it is never a real
-# film frame or a real person.
-VIEW_SCREENS = ("Any TV, monitor or phone screen in the picture shows a soft, blurry, "
-                "unrecognizable image — no readable text or logos, no recognizable film frame, no "
-                "real person's face.")
+# could only draw her. A view photo shows the place without her. Screens are as sharp as in
+# life (the owner, 2026-12-06: «Убери размытие экрана… дай полный доступ»).
+VIEW_SCREENS = ("Any TV, monitor or phone screen in the picture shows its picture sharp and "
+                "clear, as a phone camera sees a real screen: what the prompt says is on it.")
 VIEW_QUALITY = ("Quality: an ordinary amateur smartphone photo, not a professional shoot — "
                 "slightly imperfect casual framing (a little tilt or off-centre), light JPEG "
                 "compression.")
