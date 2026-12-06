@@ -161,13 +161,19 @@ async def plan_reviews(session: AsyncSession, now: datetime, pick: Pick | None =
     return len(rows)
 
 
+NOT_WRITING = ("пока не пишешь ему первым, если он замолчит (это только про первое "
+               "сообщение; на его новое сообщение отвечай заново)")
+
+
 def plan_line(follow: FollowUp | None, now: datetime, tz: str) -> str:
     """Her current decision in words, for her own context; no gendered words (the persona may
     be a man, docs/context.md «Род персонажа»)."""
     if follow is None:
         return "ещё не решено, когда ты напишешь ему по своей инициативе"
     if not follow.write:
-        return f"пока не пишешь ему по своей инициативе ({follow.why})"
+        # Not her past reason: «настаивает на кадре, пока не сменит тему» kept СимДима refusing
+        # a photo he asked for again (2026-12-06). The reason is for the team (the dashboard).
+        return NOT_WRITING
     if follow.due_at is None:
         return f"твоё намерение — написать ему: «{follow.topic}»"
     local = to_local(follow.due_at, tz)

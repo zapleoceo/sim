@@ -5,7 +5,7 @@ client, and a reply turn whose plan carries `next`."""
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -28,16 +28,19 @@ from sim.domain.follow_up import (
     BY_SYSTEM,
     MAX_UNANSWERED,
     REVIEW_TOPIC,
+    FollowUp,
     follow_up_of,
 )
 from sim.domain.plan import NextSpec
 from sim.services.deps import Deps
 from sim.services.follow_up import (
     NO_LINK,
+    NOT_WRITING,
     REPLACED,
     apply_next,
     contact_cancelled,
     lead_block,
+    plan_line,
     plan_reviews,
     unanswered_touches,
 )
@@ -253,3 +256,12 @@ async def test_the_team_cancels_her_touch(db: AsyncSession, clock: FixedClock) -
     await contact_cancelled(db, contact, clock.now())
     follow = follow_up_of(chat.follow_up)
     assert follow is not None and not follow.write and follow.by == BY_MANAGER
+
+
+def test_her_past_reason_not_to_write_never_steers_the_next_answer() -> None:
+    """2026-12-06: «пока не пишешь ему (Настаивает на кадре, пока не сменит тему)» kept the
+    persona refusing a photo he asked for again; the reason is for the team only."""
+    now = datetime(2026, 12, 6, 12, tzinfo=UTC)
+    line = plan_line(FollowUp(write=False, why="Настаивает на кадре, пока не сменит тему",
+                              decided_at=now), now, "Europe/Kyiv")
+    assert line == NOT_WRITING and "кадре" not in line
