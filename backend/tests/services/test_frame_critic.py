@@ -118,3 +118,18 @@ def test_the_guard_catches_no_in_words_yes_in_deed() -> None:
     """2026-12-06: «Э не, одного хватит)» and a photo in the same answer."""
     assert "7. Слова и действие не расходятся" in GUARD_PROMPT
     assert "«СЛОВА И ДЕЙСТВИЕ:»" in GUARD_PROMPT
+
+
+async def test_the_critic_answers_in_text_without_a_schema(
+        db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock) -> None:
+    """2026-12-07: the vision model (a subscription one on production) failed a schema answer
+    («did not return JSON»); the verdict is read from the text, fences and words around it."""
+    generation = await queued(db, clock)
+    fakes.llm.script(CRITIC_MODEL, 'Вот: ```json\n{"ok": true, "reason": ""}\n```')
+
+    assert await GenerationService(deps).run(generation.id) == GenerationStatus.DONE
+
+    [call] = fakes.llm.calls_for(CRITIC_MODEL)
+    assert call["json_schema"] is None
+    assert (await fresh(db, generation)).scene["critic"] == [{"ok": True, "reason": "",
+                                                               "attempt": 1}]

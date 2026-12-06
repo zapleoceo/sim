@@ -63,8 +63,10 @@ async def check_frame(deps: Deps, *, agent: AgentConfig, asked: str, task: str,
         deps.sessions, purpose=LlmPurpose.VISION, model=agent.model,
         request={"messages": describe_messages(messages), "task": "frame_critic",
                  "generation_id": generation_id},
+        # No json_schema: the default critic is the vision model, on production a subscription
+        # one, and the Broker fails a schema answer it can not parse (2026-12-07: «did not
+        # return JSON»); the verdict is read from the text, an unreadable one lets it go.
         call=lambda: deps.llm.chat(model=agent.model, messages=messages,
-                                   json_schema=FrameVerdict.model_json_schema(),
                                    max_tokens=agent.max_tokens, label="critic",
                                    key_tier=agent.key_tier),
         chat_id=chat_id, reply_run_id=reply_run_id, key_tier=agent.key_tier,
