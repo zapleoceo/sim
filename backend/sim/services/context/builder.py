@@ -76,7 +76,7 @@ from sim.services.context.render import (
 )
 from sim.services.context.window import day_start, local_day
 from sim.services.follow_up import lead_block
-from sim.services.generation_state import active_generations
+from sim.services.generation_state import active_generations, recent_shots
 from sim.services.initiative import her_call_block
 from sim.services.life.render import LifeBlocks, life_blocks
 from sim.services.life.store import load_life
@@ -435,6 +435,7 @@ class ContextBuilder:
             calls_count=calls[0], active_call=active_call,
             generations=tuple(f"{GENERATION_LABELS.get(g.kind, 'медиа')} «{one_line(g.caption)}»"
                               for g in running),
+            recent_shots=await recent_shots(session, persona.id),
             capabilities=caps,
         )
 

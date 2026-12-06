@@ -133,8 +133,8 @@ def test_shot_type() -> None:
     assert choose_shot(scene(), "", spoken=False) == ShotType.FRONT_SELFIE
     assert choose_shot(scene(), "mirror", spoken=False) == ShotType.MIRROR_SELFIE
     assert choose_shot(scene(), "by_other", spoken=False) == ShotType.TAKEN_BY_OTHER
-    assert choose_shot(scene(with_whom=()), "by_other", spoken=False) == ShotType.FRONT_SELFIE
-    assert choose_shot(None, "by_other", spoken=False) == ShotType.FRONT_SELFIE
+    assert choose_shot(scene(with_whom=()), "by_other", spoken=False) == ShotType.TIMER
+    assert choose_shot(None, "by_other", spoken=False) == ShotType.TIMER
     assert choose_shot(scene(), "mirror", spoken=True) == ShotType.FRONT_SELFIE
 
 

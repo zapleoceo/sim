@@ -37,6 +37,19 @@ const SHOT: Record<string, string> = {
   front_selfie: 'селфи на фронтальную камеру',
   mirror_selfie: 'селфи в зеркале',
   taken_by_other: 'снимает кто-то рядом',
+  timer: 'телефон на таймере',
+  view: 'то, что видит (без персонажа)',
+};
+
+/** The angle the reply model chose (`generate.framing`, docs/persona-life.md «Ракурс»). */
+const FRAMING: Record<string, string> = {
+  close: 'крупно',
+  half: 'по пояс',
+  full: 'в полный рост',
+  back: 'со спины',
+  far: 'издалека',
+  above: 'сверху',
+  side: 'сбоку',
 };
 
 /** The scene of a generated picture as «label — value» rows, only what it keeps. */
@@ -49,6 +62,7 @@ export function sceneRows(scene: GenerationScene | null | undefined): [string, s
     ['Одежда', scene.outfit],
     ['Свет', scene.light ? (LIGHT[scene.light] ?? scene.light) : undefined],
     ['Кадр', scene.shot ? (SHOT[scene.shot] ?? scene.shot) : undefined],
+    ['Ракурс', scene.framing ? (FRAMING[scene.framing] ?? scene.framing) : undefined],
     ['Камера', scene.camera_reason],
     ['День', scene.day],
   ];

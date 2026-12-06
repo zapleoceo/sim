@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.db.models import Generation
 from sim.domain.enums import GenerationKind, GenerationStatus
+from sim.domain.scene import shot_words
 
 # One Broker media job may poll this long (`SIM_BROKER_VIDEO_BUDGET_S`, 900 s by default; the
 # image model uses the same budget, sim/adapters/broker/image.py).
@@ -34,6 +35,8 @@ RUN_BUDGET: dict[GenerationKind, timedelta] = {
 # Longer than every run budget: the reaper fails a stuck row before the window hides it.
 GENERATION_FRESH = max(RUN_BUDGET.values()) + SLACK
 IN_PROGRESS = (GenerationStatus.QUEUED, GenerationStatus.RUNNING)
+# Her last new pictures in her facts, so the next one takes another angle.
+RECENT_SHOTS = 3
 
 
 def run_budget(kind: GenerationKind) -> timedelta:
@@ -56,3 +59,16 @@ async def active_generations(session: AsyncSession, chat_ids: Iterable[int],
         if generation.chat_id is not None:
             active.setdefault(generation.chat_id, []).append(generation)
     return active
+
+
+async def recent_shots(session: AsyncSession, persona_id: int,
+                       limit: int = RECENT_SHOTS) -> tuple[str, ...]:
+    """How her last new pictures were taken («селфи с руки, сверху»), newest first, in every
+    chat: the owner, 2026-12-06 — the model picks the angle itself and does not repeat it."""
+    scenes = await session.scalars(
+        select(Generation.scene)
+        .where(Generation.persona_id == persona_id, Generation.status == GenerationStatus.DONE,
+               Generation.scene["shot"].astext != "")
+        .order_by(Generation.id.desc()).limit(limit))
+    return tuple(shot_words(str(scene.get("shot", "")), str(scene.get("framing", "")))
+                 for scene in scenes if scene)
