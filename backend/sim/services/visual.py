@@ -83,7 +83,15 @@ VIEW_FRAMING = {
 # could only draw her. A view photo shows the place without her. Screens are as sharp as in
 # life (the owner, 2026-12-06: «Убери размытие экрана… дай полный доступ»).
 VIEW_SCREENS = ("Any TV, monitor or phone screen in the picture shows its picture sharp and "
-                "clear, as a phone camera sees a real screen: what the prompt says is on it.")
+                "clear, as a phone camera sees a real screen: what the prompt says is on it. A "
+                "named film is shown by a scene in its spirit — its setting, characters, genre "
+                "and mood — without real actors' likenesses, a new scene each time.")
+# The film she «saw the other day» (sim/services/life/films.py): one truth per turn, the screen
+# shows the film she names (the owner, 2026-12-07: «Джентльмены» in words, a romcom on the TV).
+SCREEN_FILM = "If a TV or another screen in the picture shows a film, it is {film}."
+# The owner, 2026-12-07: sunglasses on at night in his room. The look lists them for the street.
+INDOORS_NIGHT = ("Indoors or at night: no sunglasses on the eyes and no bag or backpack on "
+                 "⟨her|him⟩, whatever the constant details or the outfit say.")
 # The owner, 2026-12-06: «Кто так смотрит фильмы издалека?» — a film is shot from where one
 # watches it, close.
 VIEW_SCREEN_SPOT = ("A film or show on a screen is shot from where ⟨she|he⟩ watches it (the bed, "
@@ -234,7 +242,8 @@ ROOM_REFS_LINE = (
     "them, textiles and decor exactly as there; take only the room from them, not ⟨her|his⟩ "
     "clothes or pose. Show only what these photos show: never add walls, windows, doors "
     "or furniture that are not in them; if the asked part of the room is not in them, take "
-    "the picture from the viewpoint of the closest reference photo.")
+    "the picture from the viewpoint of the closest reference photo. Whatever a screen shows "
+    "in them is not copied.")
 FIXED_SCENE = ("The place, the clothes and the light above are fixed; ignore any other place "
                "or clothes mentioned in the pose line.")
 NEGATIVE = ("Avoid: a second phone, a phone in the other hand, extra hands or fingers, a "
@@ -262,6 +271,12 @@ def camera_for(scene: SceneCard | None) -> Camera:
         return Camera(CameraHold.PROPPED,
                       f"телефон прислонён, руки заняты: {scene.activity}")
     return Camera(CameraHold.HANDHELD, f"кружок с руки: {scene.activity}")
+
+
+def indoors_or_night(scene: SceneCard | None) -> bool:
+    """Sunglasses and a bag stay off: at home, indoors, after sunset."""
+    return scene is not None and (scene.indoors or scene.light in (Light.EVENING_LAMP,
+                                                                   Light.NIGHT))
 
 
 def choose_shot(scene: SceneCard | None, hint: str, *, spoken: bool,
@@ -341,18 +356,19 @@ def media_prompt(*, stage: Stage, action: str, scene: SceneCard | None, shot: Sh
                  camera: Camera | None = None, continuity_same_place: bool = True,
                  look: Look | None = None, room: Room | None = None, home: Home | None = None,
                  room_refs: int = 0, outfit_refs: int = 0, gender: str = "",
-                 framing: Framing | None = None) -> str:
+                 framing: Framing | None = None, film: str = "") -> str:
     """The Broker prompt: `image` = the photo (also the first frame of a video), `video` = the
     clip made from that photo. References go in this order: identity, the wardrobe look's photo
     (`outfit_refs`), continuity, the room of her apartment (home.home_room, `room_refs`).
     `gender` = persona.gender: «he» or «she» in the prompt (sim/domain/grammar.py). `framing` =
-    the angle (`fit_framing`); a video keeps the angle of its first frame."""
+    the angle (`fit_framing`); a video keeps the angle of its first frame. `film` — the film
+    she saw the other day («Брат» (1997)), what a screen in the picture shows."""
     return gendered(_media_prompt(
         stage=stage, action=action, scene=scene, shot=shot, appearance=appearance,
         identity_refs=identity_refs, continuity_refs=continuity_refs, speech=speech,
         language=language, round_note=round_note, camera=camera,
         continuity_same_place=continuity_same_place, look=look, room=room, home=home,
-        room_refs=room_refs, outfit_refs=outfit_refs, framing=framing), gender)
+        room_refs=room_refs, outfit_refs=outfit_refs, framing=framing, film=film), gender)
 
 
 def _media_prompt(*, stage: Stage, action: str, scene: SceneCard | None, shot: ShotType,
@@ -360,7 +376,7 @@ def _media_prompt(*, stage: Stage, action: str, scene: SceneCard | None, shot: S
                   language: str, round_note: bool, camera: Camera | None,
                   continuity_same_place: bool, look: Look | None, room: Room | None,
                   home: Home | None, room_refs: int, outfit_refs: int,
-                  framing: Framing | None) -> str:
+                  framing: Framing | None, film: str) -> str:
     action = " ".join(action.split())
     details = look_text(look)
     if stage == "video":
@@ -369,18 +385,22 @@ def _media_prompt(*, stage: Stage, action: str, scene: SceneCard | None, shot: S
                       details=details, room=room, home=home)
     if shot == ShotType.VIEW:
         return _view_photo(action, scene, room=room, home=home, room_refs=room_refs,
-                           framing=framing)
+                           framing=framing, film=film)
     lines = [IDENTITY.format(n=identity_refs) if identity_refs
              else "A photo of ⟨a young woman|a man⟩."]
     if appearance.strip():
         lines.append(f"⟨Her|His⟩ appearance (keep exactly): {' '.join(appearance.split())}")
     lines.append(LOOK_LINE.format(details=details) if details else LOOK_SAME)
+    if indoors_or_night(scene):
+        lines.append(INDOORS_NIGHT)
     who = ", ".join(scene.with_whom) if scene is not None and scene.with_whom else "a friend"
     lines.append(SHOT_LINES[shot].format(who=who))
     if framing is not None and framing in PERSON_FRAMING:
         lines.append(PERSON_FRAMING[framing])
     if scene is not None:
         lines += _scene_lines(scene, shot, video=False, room=room, home=home)
+    if film:
+        lines.append(SCREEN_FILM.format(film=film))
     if outfit_refs:
         lines.append(OUTFIT_REFS_LINE.format(first=identity_refs + 1,
                                              last=identity_refs + outfit_refs))
@@ -400,7 +420,7 @@ def _media_prompt(*, stage: Stage, action: str, scene: SceneCard | None, shot: S
 
 
 def _view_photo(action: str, scene: SceneCard | None, *, room: Room | None, home: Home | None,
-                room_refs: int, framing: Framing | None = None) -> str:
+                room_refs: int, framing: Framing | None = None, film: str = "") -> str:
     """What she sees, she is not in it: the place and light of her scene, no face or clothes
     references (generation.py drops them for a view)."""
     lines = [SHOT_LINES[ShotType.VIEW]]
@@ -411,8 +431,10 @@ def _view_photo(action: str, scene: SceneCard | None, *, room: Room | None, home
         lines.append(f"Light quality: {LIGHT_QUALITY[scene.light]}.")
     if room is not None and room_refs:
         lines.append(ROOM_REFS_LINE.format(first=1, last=room_refs))
-    lines += [f"What is in the picture: {action}", VIEW_SCREENS, VIEW_SCREEN_SPOT, VIEW_QUALITY,
-              VIEW_NEGATIVE]
+    lines += [f"What is in the picture: {action}", VIEW_SCREENS, VIEW_SCREEN_SPOT]
+    if film:
+        lines.append(SCREEN_FILM.format(film=film))
+    lines += [VIEW_QUALITY, VIEW_NEGATIVE]
     return "\n".join(lines)
 
 

@@ -55,6 +55,7 @@ from sim.ports import MediaResult, PortError
 from sim.services.deps import Deps
 from sim.services.frame_critic import FIX_LINE, check_frame
 from sim.services.generation_state import IN_PROGRESS
+from sim.services.life.films import film_shelf, film_words
 from sim.services.life.home import home_room
 from sim.services.life.store import load_life
 from sim.services.llm_log import logged_call
@@ -255,6 +256,7 @@ class _Job:
     asked: str                      # his last message before the generation
     task: str                       # what the picture must show, in words
     room_refs: int                  # the last references are the photos of her room
+    film: str = ""                  # the film she saw the other day: what a screen shows
 
     def rooms(self) -> list[tuple[bytes, str]]:
         return self.references[len(self.references) - self.room_refs:]
@@ -329,6 +331,7 @@ class GenerationService:
             try:
                 verdict = await check_frame(
                     self.deps, agent=job.critic_agent, asked=job.asked, task=job.task,
+                    film=job.film,
                     frame=await self.deps.tools.image_for_model(photo.data, photo.mime),
                     rooms=job.rooms(), chat_id=job.chat_id, reply_run_id=job.reply_run_id,
                     generation_id=job.id)
@@ -360,6 +363,8 @@ class GenerationService:
                 return None
             generation.status = GenerationStatus.RUNNING
             life = await load_life(session, persona, self.deps.clock.now())
+            shelf = await film_shelf(session, persona.id, life.today)
+            film = film_words(shelf.last) if shelf.last is not None else ""
             scene = life.scene() if life.has_life else None
             identity = list(generation.ref_media_ids or [])
             room = home_room(life.life.home, scene, generation.prompt)
@@ -393,7 +398,7 @@ class GenerationService:
             refs = await self._references(session, generation.ref_media_ids)
             prompt_args = {"action": generation.prompt, "scene": scene, "shot": shot,
                            "look": life.life.look, "room": room, "home": life.life.home,
-                           "gender": persona.gender, "framing": framing}
+                           "gender": persona.gender, "framing": framing, "film": film}
             video_agent = agent_config(persona, AgentKey.VIDEO)
             critic = agent_config(persona, AgentKey.CRITIC)
             if generation.kind in VIDEO_KINDS:
@@ -419,7 +424,7 @@ class GenerationService:
                     critic.prompt, name=persona.name, gender=persona.gender)),
                 asked=await last_asked(session, generation),
                 task=f"{generation.prompt} (кадр: {shot_words(shot.value, framing or '')})",
-                room_refs=len(rooms),
+                room_refs=len(rooms), film=film,
             )
 
     async def _references(self, session: AsyncSession,

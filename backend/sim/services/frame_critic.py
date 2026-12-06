@@ -32,10 +32,11 @@ class FrameVerdict(BaseModel):
 
 
 def critic_messages(prompt: str, *, asked: str, task: str, frame: tuple[bytes, str],
-                    rooms: Sequence[tuple[bytes, str]]) -> list[ChatMessage]:
+                    rooms: Sequence[tuple[bytes, str]], film: str = "") -> list[ChatMessage]:
     text = "\n\n".join([
         f"# Последнее сообщение собеседника\n{asked or '(нет)'}",
         f"# Задание кадра\n{task}",
+        *([f"# Фильм, который персонаж сейчас смотрит\n{film}"] if film else []),
         f"# Изображения\n1 — кадр; эталоны комнаты: {len(rooms) or 'нет'}",
     ])
     parts = [ChatPart(text=text), ChatPart(data=frame[0], mime=frame[1])]
@@ -54,11 +55,12 @@ def parse_frame_verdict(text: str) -> FrameVerdict:
 async def check_frame(deps: Deps, *, agent: AgentConfig, asked: str, task: str,
                       frame: tuple[bytes, str], rooms: Sequence[tuple[bytes, str]],
                       chat_id: int | None, reply_run_id: int | None,
-                      generation_id: int) -> FrameVerdict | None:
+                      generation_id: int, film: str = "") -> FrameVerdict | None:
     """None when the critic has no model (the owner turned it off) — the picture just goes."""
     if not agent.model:
         return None
-    messages = critic_messages(agent.prompt, asked=asked, task=task, frame=frame, rooms=rooms)
+    messages = critic_messages(agent.prompt, asked=asked, task=task, frame=frame, rooms=rooms,
+                               film=film)
     result = await logged_call(
         deps.sessions, purpose=LlmPurpose.VISION, model=agent.model,
         request={"messages": describe_messages(messages), "task": "frame_critic",
