@@ -217,6 +217,7 @@ class CallContext:
     key_tier: str = AUTO_TIER       # «Звонок» (docs/agents.md)
     speed: float = 1.0              # persona.voice_speed: her speech is stretched in the call
     record: bool = False            # persona.call_recording: the talk is recorded
+    phone_sound: bool = False       # persona.call_phone_sound: her voice sounds like a phone
 
 
 def _text_message(role: str, text: str) -> ChatMessage:
@@ -507,4 +508,5 @@ class ContextBuilder:
             language=persona.language, voice=persona.voice_id, model=live.model,
             max_seconds=self.settings.call_max_seconds, key_tier=live.key_tier,
             speed=float(persona.voice_speed or 1.0), record=bool(persona.call_recording),
+            phone_sound=bool(persona.call_phone_sound),
         )

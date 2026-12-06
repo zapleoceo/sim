@@ -291,14 +291,15 @@ async def test_her_speed_goes_through_the_tempo_of_the_call(db, sessions, clock)
     tempo = FakeTempoFactory()
     service = CallService(
         sessions=sessions, settings=settings(), clock=clock, live=FakeLive(session),
-        inbox=FakeChatResolver(), context=FakeContextBuilder(context=FakeCallContext(speed=1.3)),
+        inbox=FakeChatResolver(),
+        context=FakeContextBuilder(context=FakeCallContext(speed=1.3, phone_sound=True)),
         tasks=FakeTasks(), sleep=RecordingSleep(), uniform=lambda low, high: (low + high) / 2,
         tempo=tempo)
 
     assert await service.handle(world.channel.id, call) == CallStatus.ENDED
 
     [made] = tempo.made
-    assert made.args == (1.3, 24_000, 48_000)
+    assert made.args == (1.3, 24_000, 48_000) and made.phone        # «Живой звук» reaches it
     assert made.log[:2] == ["feed", "flush"] and made.log[-1] == "reset"
 
 

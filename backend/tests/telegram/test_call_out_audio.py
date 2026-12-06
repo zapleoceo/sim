@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from sim.adapters.ambience import PHONE_CALL, PHONE_MIC
 from sim.ports import LiveEvent, Peer
 from sim.telegram.calls import CallsAttacher
 from sim.telegram.calls.backend import NoAnswer
@@ -35,6 +36,20 @@ def test_tempo_args_stretch_raw_pcm_between_the_rates() -> None:
     # The form's range holds whatever is stored.
     assert "atempo=1.50" in tempo_args(3.0, 24_000, 48_000)
     assert "atempo=0.80" in tempo_args(0.5, 24_000, 48_000)
+
+
+def test_the_phone_sound_joins_the_same_process() -> None:
+    """docs/calls.md «Живой звук»: a small room and the phone mic of the voice notes, after
+    the stretch; at the model's own pace without `atempo`, but still one process."""
+    both = tempo_args(1.3, 24_000, 48_000, phone=True)
+    assert both[both.index("-af") + 1] == f"atempo=1.30,{PHONE_CALL}"
+    phone_only = tempo_args(1.0, 24_000, 48_000, phone=True)
+    assert phone_only[phone_only.index("-af") + 1] == PHONE_CALL
+    assert PHONE_MIC in PHONE_CALL and "highpass" in PHONE_CALL and "aecho" in PHONE_CALL
+    assert PHONE_CALL not in tempo_args(1.3, 24_000, 48_000)          # off by default
+    sink: list[bytes] = []
+    tempo = ffmpeg_tempo(1.0, 24_000, 48_000, sink.append, phone=True)
+    assert isinstance(tempo, FfmpegTempo) and PHONE_CALL in tempo.args
 
 
 def test_the_models_own_pace_needs_no_process() -> None:
@@ -196,6 +211,8 @@ async def test_without_a_tempo_the_bridge_resamples_itself() -> None:
     assert AudioBridge(call, session, max_seconds=5).tempo is None
     assert AudioBridge(call, session, max_seconds=5, speed=1.0, tempo=ffmpeg_tempo).tempo is None
     stretched = AudioBridge(call, session, max_seconds=5, speed=1.3, tempo=ffmpeg_tempo)
+    phone = AudioBridge(call, session, max_seconds=5, phone=True, tempo=ffmpeg_tempo)
+    assert isinstance(phone.tempo, FfmpegTempo) and PHONE_CALL in phone.tempo.args
     assert isinstance(stretched.tempo, FfmpegTempo)
 
 

@@ -455,6 +455,8 @@ export interface Persona {
   /** Keep a stereo recording of each call; recordings older than `call_recording_days` are purged. */
   call_recording: boolean;
   call_recording_days: number;
+  /** Her voice in a call sounds like a phone, not a studio (docs/calls.md, «Живой звук»). */
+  call_phone_sound: boolean;
   reply_delay_s: number;
 }
 

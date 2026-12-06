@@ -95,3 +95,14 @@ async def test_the_recording_settings_of_a_persona(api: ApiClient, world: World,
     assert persona is not None and persona.call_recording_days == 30
     for days in (0, 3651):
         assert (await api.put(pp(world), json={"call_recording_days": days})).status_code == 400
+
+
+async def test_the_phone_sound_of_her_calls(api: ApiClient, world: World,
+                                            db: AsyncSession) -> None:
+    """«Живой звук в звонке» (docs/calls.md): off by default, saved like the other settings."""
+    assert (await api.get(pp(world))).json()["call_phone_sound"] is False
+    saved = await api.put(pp(world), json={"call_phone_sound": True})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["call_phone_sound"] is True
+    persona = await db.get(Persona, world.persona_id)
+    assert persona is not None and persona.call_phone_sound
