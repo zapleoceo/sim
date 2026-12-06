@@ -52,18 +52,20 @@ async def test_a_look_photo_must_be_hers_and_becomes_private(api: ApiClient, wor
     theirs = MediaAsset(persona_id=other.id, source=MediaSource.LIBRARY, kind=MediaKind.PHOTO,
                         storage_key="t/theirs", mime="image/png", sha256="y")
     db.add_all([mine, theirs])
+    await db.flush()
+    mine_id, theirs_id = mine.id, theirs.id
     await db.commit()
     look = {"name": "Гавайская", "outfit": "гавайская рубашка", "occasions": "кафе"}
 
     refused = await api.put(pp(world, "/life"),
-                            json={"wardrobe": [{**look, "media_id": theirs.id}]})
-    saved = await api.put(pp(world, "/life"), json={"wardrobe": [{**look, "media_id": mine.id}]})
+                            json={"wardrobe": [{**look, "media_id": theirs_id}]})
+    saved = await api.put(pp(world, "/life"), json={"wardrobe": [{**look, "media_id": mine_id}]})
 
     assert refused.status_code == 400 and "Гардероб" in refused.json()["error"]
     assert saved.status_code == 200, saved.text
-    await db.refresh(mine)
-    await db.refresh(theirs)
-    assert mine.private and not theirs.private
+    flags = dict((await db.execute(select(MediaAsset.id, MediaAsset.private).where(
+        MediaAsset.id.in_([mine_id, theirs_id])))).tuples().all())
+    assert flags == {mine_id: True, theirs_id: False}
 
 
 async def test_arcs_crud(api: ApiClient, world: World) -> None:
