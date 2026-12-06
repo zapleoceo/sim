@@ -8,6 +8,7 @@ export const MESSAGE_KIND_LABEL: Record<MessageKind, string> = {
   video_note: 'Видеосообщение',
   file: 'Файл',
   sticker: 'Стикер',
+  reaction: 'Реакция',
   call: 'Звонок',
 };
 

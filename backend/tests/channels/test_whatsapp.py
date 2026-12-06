@@ -291,3 +291,14 @@ async def test_typing_and_read_receipts() -> None:
     _, path, body = api.requests[-1]
     assert path == "/chat/markMessageAsRead/sim-5"
     assert body == {"readMessages": [{"remoteJid": JID, "fromMe": False, "id": "M1"}]}
+
+
+async def test_a_reaction_goes_on_his_message():
+    """docs/reply.md «Реакция»: Evolution's sendReaction with the key of his message."""
+    api = FakeEvolution({("POST", "/message/"): {"key": {"id": "WA9"}}})
+    peer = Peer(external_id=JID, thread_id=JID)
+    await whatsapp(api).send(5, OutboundMessage(peer=peer, kind="reaction", text="🔥",
+                                                target="ABC"))
+    [(_, path, body)] = api.requests
+    assert path == "/message/sendReaction/sim-5"
+    assert body == {"key": {"remoteJid": JID, "fromMe": False, "id": "ABC"}, "reaction": "🔥"}

@@ -40,6 +40,7 @@ class MessageKind(StrEnum):
     VIDEO_NOTE = "video_note"
     FILE = "file"
     STICKER = "sticker"
+    REACTION = "reaction"     # her emoji on his message (text = the emoji, migration 0020)
 
 
 class MessageStatus(StrEnum):

@@ -342,3 +342,16 @@ async def test_a_sticker_retry_after_a_lost_answer_is_not_delivered_twice():
     assert await messenger.send(3, message) is None
     [sent] = client.sent
     assert sent["random_id"] == random_id(3, 42)
+
+
+async def test_a_reaction_goes_on_his_message_and_is_not_a_message():
+    """docs/reply.md «Реакция»: her emoji on his message, no message of its own."""
+    from telethon import functions
+
+    messenger, client, _, _ = await make()
+    external_id = await messenger.send(3, OutboundMessage(peer=PEER, kind="reaction", text="👍",
+                                                          key=7, target="555"))
+    assert external_id is None and client.sent == []
+    [request] = [r for r in client.requests
+                 if isinstance(r, functions.messages.SendReactionRequest)]
+    assert request.msg_id == 555 and request.reaction[0].emoticon == "👍"

@@ -28,6 +28,8 @@ class Capabilities:
     # She may call him herself now (docs/initiative.md); `call_block` says why not.
     call_out: bool = False
     call_block: str = ""
+    # An emoji on his message (docs/reply.md, «Реакция»): Telegram and WhatsApp, not Instagram.
+    reaction: bool = True
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -48,6 +50,7 @@ def capabilities_of(persona: Persona,
         video=video,
         video_generate=video and bool(clip and image),
         video_note=spec.can_send(MessageKind.VIDEO_NOTE),
+        reaction=spec.can_send(MessageKind.REACTION),
     )
 
 

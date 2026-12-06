@@ -224,6 +224,7 @@ SENDING = {
     MessageKind.VIDEO: "Отправляет видео",
     MessageKind.FILE: "Отправляет файл",
     MessageKind.STICKER: "Отправляет стикер",
+    MessageKind.REACTION: "Ставит реакцию",
 }
 
 

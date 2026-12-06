@@ -187,7 +187,8 @@ class StickerRef:
 @dataclass(frozen=True)
 class OutboundMessage:
     peer: Peer
-    kind: str                       # text | photo | video | voice | video_note | file | sticker
+    # text | photo | video | voice | video_note | file | sticker | reaction
+    kind: str
     text: str = ""
     data: bytes | None = None
     mime: str | None = None
@@ -195,6 +196,7 @@ class OutboundMessage:
     duration_s: float | None = None
     key: int | None = None          # our message id: a retry of it is not delivered twice
     sticker: StickerRef | None = None   # kind sticker
+    target: str = ""                    # kind reaction: the messenger id of his message
 
 
 class MessengerPort(Protocol):

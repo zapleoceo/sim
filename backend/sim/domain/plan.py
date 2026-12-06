@@ -87,10 +87,23 @@ class StickerAction(_Strict):
     sticker_id: int
 
 
+# Reactions Telegram lets anyone put (WhatsApp takes any emoji): her short answer to his message
+# without words, like a person taps one (docs/reply.md, «Реакция»).
+REACTIONS = ("👍", "❤", "🔥", "🤣", "😁", "🥰", "👏", "🤔", "😢", "🙏", "👌", "😍", "💯", "🤝",
+             "😎", "😱", "🎉")
+
+
+class ReactionAction(_Strict):
+    """Her emoji on his last message (docs/reply.md, «Реакция»): not a message of its own."""
+
+    type: Literal["reaction"]
+    emoji: Literal[REACTIONS]  # type: ignore[valid-type]
+
+
 MediaAction = PhotoAction | VideoAction | VideoNoteAction
 
 Action = Annotated[TextAction | VoiceAction | PhotoAction | VideoAction | VideoNoteAction
-                   | StickerAction, Field(discriminator="type")]
+                   | StickerAction | ReactionAction, Field(discriminator="type")]
 
 
 class ClientFact(_Strict):

@@ -22,7 +22,7 @@ export type EventKind =
 
 export type Direction = 'in' | 'out';
 export type Author = 'client' | 'persona' | 'operator';
-export type MessageKind = 'text' | 'photo' | 'video' | 'voice' | 'video_note' | 'file' | 'sticker' | 'call';
+export type MessageKind = 'text' | 'photo' | 'video' | 'voice' | 'video_note' | 'file' | 'sticker' | 'reaction' | 'call';
 export type MessageStatus = 'pending' | 'sent' | 'failed' | 'received';
 export type MediaKind = 'photo' | 'video' | 'audio' | 'file';
 export type MediaSource = 'library' | 'generated' | 'incoming';

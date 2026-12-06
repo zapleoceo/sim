@@ -182,6 +182,10 @@ class TelegramMessenger:
             sent_id = await self.throttled(
                 channel_id, lambda: self.send_sticker(client, entity, ref, rid))
             return None if sent_id is None else str(sent_id)
+        if message.kind == "reaction":
+            await self.throttled(
+                channel_id, lambda: self.send_reaction(client, entity, message))
+            return None
         if not message.data:
             raise PortError(f"{message.kind} has no file to send")
         rid = random_id(channel_id, message.key)
@@ -240,6 +244,16 @@ class TelegramMessenger:
             if index == 0:
                 first = sent_id
         return None if first is None else str(first)
+
+    @staticmethod
+    async def send_reaction(client: Any, entity: Any, message: OutboundMessage) -> None:
+        """Her emoji on his message (docs/reply.md, «Реакция»): not a message of its own."""
+        from telethon import functions, types
+
+        request = functions.messages.SendReactionRequest(
+            peer=entity, msg_id=int(message.target),
+            reaction=[types.ReactionEmoji(emoticon=message.text)])
+        await client(request)          # no random id: a repeat just sets the same reaction
 
     @staticmethod
     async def send_sticker(client: Any, entity: Any, ref: StickerRef, rid: int) -> int | None:

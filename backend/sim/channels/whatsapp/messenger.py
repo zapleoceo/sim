@@ -56,6 +56,11 @@ class WhatsAppMessenger:
         number = number_of(message.peer)
         if message.kind == "text":
             path, body = "sendText", {"number": number, "text": message.text}
+        elif message.kind == "reaction":
+            # Her emoji on his message (docs/reply.md, «Реакция»).
+            path, body = "sendReaction", {
+                "key": {"remoteJid": number, "fromMe": False, "id": message.target},
+                "reaction": message.text}
         elif message.kind == "video_note":
             path, body = "sendPtv", {"number": number, "video": _b64(message)}
         elif message.kind == "voice":

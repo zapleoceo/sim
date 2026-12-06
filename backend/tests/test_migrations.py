@@ -44,10 +44,12 @@ stickers = load("migration_0012", BACKEND / "migrations" / "versions" / "0012_st
 client_merge = load("migration_0013", BACKEND / "migrations" / "versions" / "0013_client_merge.py")
 client_per_persona = load("migration_0015",
                           BACKEND / "migrations" / "versions" / "0015_client_per_persona.py")
+reaction_kind = load("migration_0020",
+                     BACKEND / "migrations" / "versions" / "0020_reaction_kind.py")
 ENUM_CHECKS = {**initial.ENUM_CHECKS, **video_note.ENUM_CHECKS, **life.ENUM_CHECKS,
                **leads.ENUM_CHECKS, **agents.ENUM_CHECKS, **attention.ENUM_CHECKS,
                **day_memory.ENUM_CHECKS, **channels.ENUM_CHECKS, **initiative.ENUM_CHECKS,
-               **client_merge.ENUM_CHECKS}
+               **client_merge.ENUM_CHECKS, **reaction_kind.ENUM_CHECKS}
 # Tables in creation order over all revisions.
 TABLES = (*initial.TABLES, *life.TABLES, *day_memory.TABLES, *initiative.TABLES,
           *stickers.TABLES, *client_merge.TABLES)
@@ -62,7 +64,7 @@ def scripts() -> ScriptDirectory:
 def test_two_branches_sim_and_procrastinate(scripts):
     assert len(scripts.get_heads()) == 2        # hence `alembic upgrade heads` everywhere
     sim_head = scripts.get_revision("sim@head")
-    assert sim_head is not None and sim_head.revision == "0019"
+    assert sim_head is not None and sim_head.revision == "0020"
     procrastinate_head = scripts.get_revision("procrastinate@head")
     assert procrastinate_head is not None
     assert procrastinate_head.revision.startswith("procrastinate_")
@@ -348,3 +350,10 @@ def test_media_private_marks_the_wardrobe_photos(scripts):
     assert "life->'wardrobe'" in revision.module.MARK_WARDROBE
     column = Base.metadata.tables["media_asset"].columns["private"]
     assert not column.nullable and str(column.server_default.arg) == "false"
+
+
+def test_reaction_kind_follows_private_media(scripts):
+    """docs/reply.md «Реакция»: `message.kind` allows `reaction`, the rows before stay."""
+    revision = scripts.get_revision("0020")
+    assert revision is not None and revision.down_revision == "0019"
+    assert reaction_kind.ENUM_CHECKS[("message", "kind")][1][-1] == "reaction"
