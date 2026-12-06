@@ -44,7 +44,10 @@ class Settings(BaseSettings):
     vera_search_url: str = ""
     vera_internal_secret: str = ""
     vera_memory: dict[int, int] = Field(default_factory=dict)
-    vera_timeout_s: float = Field(default=10.0, gt=0, le=60)
+    vera_timeout_s: float = Field(default=10.0, gt=0, le=300)
+    # Vera thinks (search + her answer + agent steps), not retrieval only: text chats only, a
+    # call never asks Vera (the owner, 2026-12-06: «Дай Вере думать в переписках без лимита»).
+    vera_think: bool = False
     # Voices cloned from a real person (sim/services/voices.py CLONED_VOICES) and the personas
     # that may speak with them, JSON in SIM_CLONED_VOICE_PERSONAS ({"voice_…": [2]}). Not listed =
     # no persona: an audit (2026-12-06) found the owner's cloned voice open to every persona.

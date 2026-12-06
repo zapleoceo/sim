@@ -76,3 +76,25 @@ async def test_an_unreachable_vera_is_a_port_error() -> None:
     with pytest.raises(PortError):
         await vera.own_messages("еда", author_id=18, limit=8)
     await vera.aclose()
+
+
+async def test_the_full_mode_lets_vera_think_and_keeps_his_messages_only() -> None:
+    """SIM_VERA_THINK (the owner, 2026-12-06): search, her answer and agent steps — still only
+    over what he wrote himself."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"answer": "  Чаще всего — старые боевики.  ",
+                                         "results": [{"event_id": 5, "occurred_at": "2026-06-28",
+                                                      "content_preview": PREVIEW}]})
+
+    vera = memory(handler)
+    answer = await vera.think("какой фильм смотрел", author_id=18, limit=8)
+    await vera.aclose()
+
+    assert answer.summary == "Чаще всего — старые боевики."
+    assert [m.event_id for m in answer.messages] == [5]
+    assert json.loads(seen[0].content) == {"q": "какой фильм смотрел", "limit": 8,
+                                           "use_agent": True,
+                                           "filters": {"author_ids": [18]}}

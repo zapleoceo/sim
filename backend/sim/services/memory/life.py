@@ -9,12 +9,13 @@ and the rules do not mention it."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from typing import Any
 
 from sim.config import Settings
 from sim.domain.grammar import gendered
-from sim.ports import LifeMemoryPort, OwnMessage, PortError
+from sim.ports import LifeAnswer, LifeMemoryPort, OwnMessage, PortError
 from sim.services.context.render import one_line
 
 LIFE_LIMIT = 8                  # own messages shown for one recall
@@ -30,6 +31,9 @@ LIFE_NOTE = (
     "ответить так же. В canon помечай источник: факт прямо из этих сообщений — source \"vera\" и "
     "их номера [событие N] в vera_events; додуманное — source \"invented\".")
 LIFE_NOTHING = "Твоих сообщений об этом не нашлось."
+LIFE_SUMMARY_CHARS = 1200
+# Vera's full mode (SIM_VERA_THINK): her summary over his own messages, data, not his words.
+SUMMARY_LINE = "Что подсказывает твоя память (сводка, не твои слова): {summary}"
 # Added to the reply rules of such a persona (sim/services/context/builder.py).
 LIFE_RULE = """
 ## Твоя настоящая жизнь
@@ -72,17 +76,25 @@ async def recall_life(memory: LifeMemoryPort | None, settings: Settings, persona
     author = life_author(settings, persona_id)
     if author is None or memory is None or not query.strip():
         return LifeRecall()
-    request: dict[str, Any] = {"query": query.strip()}
-    found: list[OwnMessage] = []
+    request: dict[str, Any] = {"query": query.strip(), "think": settings.vera_think}
+    answer = LifeAnswer(summary="", messages=[])
     try:
-        found = await asyncio.wait_for(
-            memory.own_messages(query.strip(), author_id=author, limit=LIFE_LIMIT),
-            settings.vera_timeout_s)
+        asked = (memory.think(query.strip(), author_id=author, limit=LIFE_LIMIT)
+                 if settings.vera_think else
+                 _retrieved(memory.own_messages(query.strip(), author_id=author,
+                                                limit=LIFE_LIMIT)))
+        answer = await asyncio.wait_for(asked, settings.vera_timeout_s)
     except (PortError, TimeoutError) as exc:
         request["error"] = str(exc) or type(exc).__name__
-    shown = found[:LIFE_LIMIT]
+    shown = answer.messages[:LIFE_LIMIT]
     request["found"] = len(shown)
     request["events"] = [item.event_id for item in shown if item.event_id is not None]
-    body = _lines(shown) or [LIFE_NOTHING]
+    summary = one_line(answer.summary)[:LIFE_SUMMARY_CHARS]
+    body = ([SUMMARY_LINE.format(summary=summary)] if summary else []) + (
+        _lines(shown) or [LIFE_NOTHING])
     return LifeRecall(text="\n".join([LIFE_HEADING, *body, gendered(LIFE_NOTE, gender)]),
                       request=request)
+
+
+async def _retrieved(found: Awaitable[list[OwnMessage]]) -> LifeAnswer:
+    return LifeAnswer(summary="", messages=await found)

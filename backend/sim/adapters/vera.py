@@ -9,7 +9,7 @@ import re
 
 import httpx
 
-from sim.ports import OwnMessage, PortError
+from sim.ports import LifeAnswer, OwnMessage, PortError
 
 # Vera's preview: header lines («Author: Я [self]», «From: …», «Chat: …», «Date: …»,
 # «Direction: sent»), a «---» line, then the text; a voice note adds «[voice]» and one more «---».
@@ -36,19 +36,32 @@ class VeraMemory:
 
     async def own_messages(self, query: str, *, author_id: int,
                            limit: int) -> list[OwnMessage]:
-        body = {"q": query, "limit": limit, "use_agent": False, "retrieve_only": True,
-                "filters": {"author_ids": [author_id]}}
+        """Retrieval only: his messages, no answer of Vera's (seconds)."""
+        return (await self._search(query, author_id, limit, think=False)).messages
+
+    async def think(self, query: str, *, author_id: int, limit: int) -> LifeAnswer:
+        """Vera's full mode (the owner, 2026-12-06: «Дай Вере думать в переписках без
+        лимита»): search, her answer and agent steps over his own messages; may take a minute."""
+        return await self._search(query, author_id, limit, think=True)
+
+    async def _search(self, query: str, author_id: int, limit: int, *,
+                      think: bool) -> LifeAnswer:
+        body: dict[str, object] = {"q": query, "limit": limit, "use_agent": think,
+                                   "filters": {"author_ids": [author_id]}}
+        if not think:
+            body["retrieve_only"] = True
         try:
             response = await self._client.post("/search", json=body)
             response.raise_for_status()
-            results = response.json()["results"]
+            data = response.json()
             found = [OwnMessage(day=str(item.get("occurred_at") or "")[:10],
                                 text=message_text(str(item.get("content_preview") or "")),
                                 event_id=_event_id(item.get("event_id")))
-                     for item in results]
+                     for item in data["results"]]
+            summary = " ".join(str(data.get("answer") or "").split()) if think else ""
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise PortError(f"Вера не ответила: {type(exc).__name__}") from exc
-        return [item for item in found if item.text]
+        return LifeAnswer(summary=summary, messages=[item for item in found if item.text])
 
     async def aclose(self) -> None:
         await self._client.aclose()

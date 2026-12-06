@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.clock import FixedClock
 from sim.config import Settings
 from sim.domain.enums import RunStatus
-from sim.ports import OwnMessage, PortError
+from sim.ports import LifeAnswer, OwnMessage, PortError
 from sim.services.context.builder import ContextBuilder
 from sim.services.deps import Deps
 from sim.services.memory.life import (
@@ -37,6 +37,8 @@ class FakeLifeMemory:
     error: Exception | None = None
     delay_s: float = 0.0
     asked: list[tuple[str, int, int]] = field(default_factory=list)
+    summary: str = ""
+    thought: list[str] = field(default_factory=list)       # queries of the full mode
 
     async def own_messages(self, query: str, *, author_id: int,
                            limit: int) -> list[OwnMessage]:
@@ -46,6 +48,12 @@ class FakeLifeMemory:
         if self.error is not None:
             raise self.error
         return self.found
+
+    async def think(self, query: str, *, author_id: int, limit: int) -> LifeAnswer:
+        self.thought.append(query)
+        return LifeAnswer(summary=self.summary,
+                          messages=await self.own_messages(query, author_id=author_id,
+                                                           limit=limit))
 
 
 def vera_settings(settings: Settings, persona_id: int, **extra: object) -> Settings:
@@ -75,7 +83,7 @@ async def test_his_own_messages_and_how_to_answer(settings: Settings) -> None:
     assert "- 2026-06-28: вчера смотрели Дюну, огонь )" in life.text
     assert "Это ты сам писал" in life.text and "⟨" not in life.text
     assert "не говори, что не помнишь" in life.text and "запиши придуманное в canon" in life.text
-    assert life.request == {"query": "фильм", "found": 1, "events": []}
+    assert life.request == {"query": "фильм", "think": False, "found": 1, "events": []}
 
 
 async def test_vera_down_or_slow_still_answers_from_his_life(settings: Settings) -> None:
@@ -151,3 +159,19 @@ async def test_another_persona_recalls_without_vera(db: AsyncSession, deps: Deps
     second = fakes.llm.calls_for("reply-model")[1]["messages"][-1].parts[0].text or ""
     assert LIFE_HEADING not in second and second.endswith(ANSWER_NOW)
     assert "Ты вспоминала" in second
+
+
+async def test_vera_thinks_when_the_server_says_so(settings: Settings) -> None:
+    """The owner (2026-12-06): «Дай Вере думать в переписках без лимита» — SIM_VERA_THINK asks
+    Vera's full mode (search, her answer, agent steps); her summary is data, not his words."""
+    memory = FakeLifeMemory(summary="Дима часто пересматривает старые боевики со Сталлоне.")
+    thinking = vera_settings(settings, 2, vera_think=True, vera_timeout_s=90)
+
+    life = await recall_life(memory, thinking, 2, "фильм", "male")
+
+    assert memory.thought == ["фильм"]
+    assert "Что подсказывает твоя память (сводка, не твои слова): Дима часто" in life.text
+    assert "- 2026-06-28: вчера смотрели Дюну, огонь )" in life.text
+    assert life.request["think"] is True and life.request["found"] == 1
+    quick = await recall_life(FakeLifeMemory(), vera_settings(settings, 2), 2, "фильм", "male")
+    assert "Что подсказывает" not in quick.text and quick.request["think"] is False

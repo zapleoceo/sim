@@ -66,7 +66,7 @@ async def test_empty_vera_answer_shows_nothing_and_cites_nothing(settings) -> No
                              "male")
 
     assert LIFE_NOTHING in life.text and re.search(r"\[событие \d", life.text) is None
-    assert life.request == {"query": "фильм", "found": 0, "events": []}
+    assert life.request == {"query": "фильм", "think": False, "found": 0, "events": []}
 
 
 def test_the_canon_block_never_shows_the_source() -> None:
