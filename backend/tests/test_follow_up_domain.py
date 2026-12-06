@@ -127,3 +127,18 @@ def test_the_model_must_decide_next() -> None:
     assert "null" not in str(sent["properties"]["next"])
     assert set(sent["properties"]["next"]["required"]) == {"write", "why"}
     assert ReplyPlan.model_json_schema()["properties"]["next"]["anyOf"]   # the model unchanged
+
+
+def test_the_model_must_write_every_field() -> None:
+    """With only `next` required Gemini left `messages` out of 9 of 11 turns (2026-12-05): she
+    «answered» in `next.why` and sent nothing. Every field is required; lists may be empty,
+    `recall` and `call` null; parsing still fills a missing field with its default."""
+    sent = response_format(reply_plan_schema(), "reply")["json_schema"]["schema"]
+    assert sent["required"] == ["messages", "remember", "canon", "recall", "call", "next"]
+    assert sent["properties"]["messages"]["type"] == "array"
+    assert all("default" not in field for field in sent["properties"].values())
+    for nullable in ("recall", "call"):
+        assert "null" in str(sent["properties"][nullable])
+    plan = ReplyPlan.model_validate({"next": {"write": False, "why": "молчит"}})
+    assert (plan.messages, plan.remember, plan.canon) == ([], [], [])
+    assert plan.recall is None and plan.call is None
