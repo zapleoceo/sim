@@ -79,7 +79,7 @@ function MessageBubble({ item, message, onExplain, channel }: {
         {message.kind === 'reaction' ? (
           // Her emoji on his message (docs/reply.md, «Реакция»): not a message of its own.
           <p className="text-muted-foreground">
-            <span role="img" aria-label={`Реакция `} className="text-lg">{text}</span> реакция на его сообщение
+            <span role="img" aria-label={`Реакция ${text}`} className="text-lg">{text}</span> реакция на его сообщение
           </p>
         ) : message.kind === 'sticker' ? (
           <StickerLine emoji={text} large={!message.media} />
