@@ -45,3 +45,10 @@ def test_stickers_are_explained_only_from_her_list() -> None:
     assert "не два хода подряд" in FORMAT_RULES
     schema = str(ReplyPlan.model_json_schema())
     assert "sticker" in schema and "sticker_id" in schema
+
+
+def test_a_direct_question_never_gets_i_dont_remember() -> None:
+    """The owner (2026-12-06): СимДима said «название толком не помню» about the film he
+    watches; a direct question about his life gets a concrete, consistent answer, kept in
+    the canon."""
+    assert "«Не помню название», «не знаю»" in FORMAT_RULES and "запиши в canon" in FORMAT_RULES
