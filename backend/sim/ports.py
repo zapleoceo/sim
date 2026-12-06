@@ -277,11 +277,23 @@ class OwnMessage:
     event_id: int | None = None     # Vera's event: the canon cites it (docs/memory.md)
 
 
+@dataclass(frozen=True)
+class LifeAnswer:
+    """The memory's thought over his own messages: its summary and the messages it used."""
+
+    summary: str
+    messages: list[OwnMessage]
+
+
 class LifeMemoryPort(Protocol):
     async def own_messages(self, query: str, *, author_id: int,
                            limit: int) -> list[OwnMessage]:
         """`author_id`'s own messages that match `query` best, only what he wrote himself;
         PortError when the memory can not answer."""
+        ...
+
+    async def think(self, query: str, *, author_id: int, limit: int) -> LifeAnswer:
+        """The same, and the memory thinks it over (slow): a summary of what it found."""
         ...
 
 
