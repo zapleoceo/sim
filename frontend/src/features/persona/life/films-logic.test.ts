@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { filmLabel, filmLines } from './films-logic';
+import { filmLabel, filmLines, isGuess } from './films-logic';
 
 describe('her film shelf', () => {
   it('names a film as her context does', () => {
     expect(filmLabel({ title: 'Брат 2', year: 2000, genres: 'криминал' })).toBe('«Брат 2» (2000, криминал)');
     expect(filmLabel({ title: 'Given', year: null, genres: '' })).toBe('«Given»');
+  });
+
+  it('tells a guess from a film she has seen', () => {
+    expect(isGuess({ source: 'vera_inferred' })).toBe(true);
+    expect(isGuess({ source: 'vera' })).toBe(false);
   });
 
   it('counts the films of a pasted list', () => {

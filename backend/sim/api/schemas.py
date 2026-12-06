@@ -214,13 +214,16 @@ class FilmsIn(Struct, forbid_unknown_fields=True):
     """Her films to add (docs/persona-life.md «Фильмотека»): `text` — one per line
     («Название (2010) — драма»), and/or `items`; `source` — where the list came from."""
 
-    source: Literal["nas", "vera", "owner"] = "owner"
+    source: Literal["nas", "vera", "vera_inferred", "owner"] = "owner"
     text: Annotated[str, Meta(max_length=500_000)] = ""
     items: list[FilmItemIn] = field(default_factory=list)
 
 
 class FilmPatchIn(Struct, forbid_unknown_fields=True):
-    favorite: bool
+    """`source: owner` — the owner confirms a guessed film (`vera_inferred`): she has seen it."""
+
+    favorite: bool | UnsetType = UNSET
+    source: Literal["nas", "vera", "vera_inferred", "owner"] | UnsetType = UNSET
 
 
 class AgentIn(Struct, forbid_unknown_fields=True):

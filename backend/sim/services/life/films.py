@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.db.models import PersonaFilm
@@ -24,6 +24,9 @@ from sim.domain.grammar import gendered
 from sim.services.context.facts import plural_ru
 
 LAST_DAYS = 3                   # «the last film» changes this often
+# A film only guessed from his messages (a list he shared, not his words): kept for the owner to
+# confirm, never «seen» by the persona (Главный, 2026-12-07: the top-250 banner is a guess).
+INFERRED = "vera_inferred"
 FAVORITES = 5
 SEARCH_LIMIT = 10
 SEARCH_ROWS = 200
@@ -110,17 +113,22 @@ async def import_films(session: AsyncSession, persona_id: int, items: Iterable[F
     return added
 
 
+def seen(persona_id: int) -> tuple[ColumnElement[bool], ...]:
+    """Her films, the guessed ones left out."""
+    return PersonaFilm.persona_id == persona_id, PersonaFilm.source != INFERRED
+
+
 async def film_shelf(session: AsyncSession, persona_id: int, today: date) -> FilmShelf:
     count = await session.scalar(
-        select(func.count()).select_from(PersonaFilm).where(PersonaFilm.persona_id == persona_id))
+        select(func.count()).select_from(PersonaFilm).where(*seen(persona_id)))
     if not count:
         return FilmShelf()
     period = today.toordinal() // LAST_DAYS
     offset = zlib.crc32(f"{persona_id}:{period}".encode()) % count
-    last = await session.scalar(select(PersonaFilm).where(PersonaFilm.persona_id == persona_id)
+    last = await session.scalar(select(PersonaFilm).where(*seen(persona_id))
                                 .order_by(PersonaFilm.id).offset(offset).limit(1))
     favorites = list(await session.scalars(
-        select(PersonaFilm).where(PersonaFilm.persona_id == persona_id, PersonaFilm.favorite)
+        select(PersonaFilm).where(*seen(persona_id), PersonaFilm.favorite)
         .order_by(PersonaFilm.id).limit(FAVORITES)))
     return FilmShelf(count=count, last=last, favorites=favorites)
 
@@ -150,7 +158,7 @@ async def search_films(session: AsyncSession, persona_id: int, query: str) -> li
     conditions += [func.lower(PersonaFilm.genres).contains(w) for w in words]
     conditions += [PersonaFilm.year == year for year in years]
     rows = list(await session.scalars(
-        select(PersonaFilm).where(PersonaFilm.persona_id == persona_id, or_(*conditions))
+        select(PersonaFilm).where(*seen(persona_id), or_(*conditions))
         .order_by(PersonaFilm.id).limit(SEARCH_ROWS)))
 
     def score(film: PersonaFilm) -> int:

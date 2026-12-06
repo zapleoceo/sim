@@ -85,7 +85,8 @@ VIEW_FRAMING = {
 VIEW_SCREENS = ("Any TV, monitor or phone screen in the picture shows its picture sharp and "
                 "clear, as a phone camera sees a real screen: what the prompt says is on it. A "
                 "named film is shown by a scene in its spirit — its setting, characters, genre "
-                "and mood — without real actors' likenesses, a new scene each time.")
+                "and mood — a new scene each time. Every face on a screen is invented and "
+                "clearly unlike the film's real actors or any real person.")
 # The film she «saw the other day» (sim/services/life/films.py): one truth per turn, the screen
 # shows the film she names (the owner, 2026-12-07: «Джентльмены» in words, a romcom on the TV).
 SCREEN_FILM = "If a TV or another screen in the picture shows a film, it is {film}."

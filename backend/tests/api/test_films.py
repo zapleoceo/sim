@@ -26,3 +26,15 @@ async def test_films_are_added_found_starred_and_deleted(api: ApiClient, world: 
     assert (await api.patch(pp(world, "/films/999999"), json={"favorite": True})).status_code \
         == 404
     assert (await api.put(pp(world, "/films"), json={"text": "  \n"})).status_code == 400
+
+
+async def test_the_owner_confirms_a_guessed_film(api: ApiClient, world: World) -> None:
+    await api.put(pp(world, "/films"),
+                  json={"source": "vera_inferred", "text": "Форрест Гамп (1994)"})
+    shelf = (await api.get(pp(world, "/films"))).json()
+    assert shelf["count"] == 0 and shelf["last"] is None
+    [guess] = shelf["items"]
+    assert guess["source"] == "vera_inferred"
+    confirmed = await api.patch(pp(world, f"/films/{guess['id']}"), json={"source": "owner"})
+    assert confirmed.json()["source"] == "owner"
+    assert (await api.get(pp(world, "/films"))).json()["count"] == 1

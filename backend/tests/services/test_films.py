@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.services.life.films import (
+    INFERRED,
     LAST_DAYS,
     FilmItem,
     film_shelf,
@@ -71,3 +72,17 @@ async def test_no_films_no_block(db: AsyncSession) -> None:
     marina = await make_persona(db)
     assert films_block(await film_shelf(db, marina.id, DAY), "female") == ""
     assert films_section([], "female") == ""
+
+
+async def test_a_guessed_film_is_never_seen_until_confirmed(db: AsyncSession) -> None:
+    """Главный, 2026-12-07: the top-250 titles came from a banner he shared, not from his words —
+    a guess (`vera_inferred`) is kept for the owner, never «the last film» or a recall hit."""
+    dima = await make_persona(db, name="Дима", gender="male")
+    await import_films(db, dima.id, [FilmItem(title="Остров проклятых", year=2010,
+                                              genres="триллер", favorite=True)], INFERRED)
+    await import_films(db, dima.id, [FilmItem(title="Джентльмены", year=2019)], "vera")
+    for day in range(LAST_DAYS * 4):
+        shelf = await film_shelf(db, dima.id, DAY + timedelta(days=day))
+        assert shelf.count == 1 and shelf.last is not None and shelf.last.title == "Джентльмены"
+        assert shelf.favorites == []
+    assert await search_films(db, dima.id, "триллер остров") == []

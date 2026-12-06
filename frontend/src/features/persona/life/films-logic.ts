@@ -12,6 +12,11 @@ export const FILM_SOURCES: { value: Film['source']; label: string }[] = [
   { value: 'vera', label: 'Из Веры' },
 ];
 
+/** A film guessed from a list he shared: the persona does not «see» it until the owner confirms. */
+export function isGuess(film: Pick<Film, 'source'>): boolean {
+  return film.source === 'vera_inferred';
+}
+
 /** How many lines of the pasted list are films (non-empty lines). */
 export function filmLines(text: string): number {
   return text.split('\n').filter((line) => line.trim()).length;
