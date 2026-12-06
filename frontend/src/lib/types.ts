@@ -740,8 +740,9 @@ export interface Film {
   title: string;
   year: number | null;
   genres: string;
-  /** nas — his film shelf; vera — from his messages; owner — added by hand. */
-  source: 'nas' | 'vera' | 'owner';
+  /** nas — his film shelf; vera — from his messages; vera_inferred — guessed from a list he shared,
+   * not seen by the persona until the owner confirms it; owner — added by hand. */
+  source: 'nas' | 'vera' | 'vera_inferred' | 'owner';
   favorite: boolean;
 }
 

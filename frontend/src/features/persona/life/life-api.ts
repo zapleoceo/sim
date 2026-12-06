@@ -43,8 +43,8 @@ export const lifeApi = {
     api.get<FilmsResponse>(personaPath(id, `/films${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`)),
   addFilms: (id: number, text: string, source: Film['source']) =>
     api.put<{ added: number; count: number }>(personaPath(id, '/films'), { text, source }),
-  updateFilm: (id: number, filmId: number, favorite: boolean) =>
-    api.patch<Film>(personaPath(id, `/films/${filmId}`), { favorite }),
+  updateFilm: (id: number, filmId: number, patch: Partial<Pick<Film, 'favorite' | 'source'>>) =>
+    api.patch<Film>(personaPath(id, `/films/${filmId}`), patch),
   deleteFilm: (id: number, filmId: number) => api.delete(personaPath(id, `/films/${filmId}`)),
   describeAppearance: (id: number) =>
     api.post<{ text: string; references: number }>(personaPath(id, '/appearance/describe')),

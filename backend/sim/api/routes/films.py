@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.api import views
 from sim.api.context import ApiContext
 from sim.api.queries import persona_or_404
-from sim.api.schemas import FilmPatchIn, FilmsIn
+from sim.api.schemas import FilmPatchIn, FilmsIn, sent_fields
 from sim.db.models import PersonaFilm
 from sim.services.context.facts import to_local
 from sim.services.life.films import (
@@ -69,7 +69,11 @@ async def update_film(persona_id: int, film_id: int, data: FilmPatchIn,
                       db: AsyncSession) -> Json:
     persona = await persona_or_404(db, persona_id)
     film = await _film_or_404(db, persona.id, film_id)
-    film.favorite = data.favorite
+    sent = sent_fields(data)
+    if "favorite" in sent:
+        film.favorite = sent["favorite"]
+    if "source" in sent:
+        film.source = sent["source"]
     await db.flush()
     return views.film_view(film)
 

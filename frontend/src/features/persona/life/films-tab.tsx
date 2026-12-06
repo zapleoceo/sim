@@ -13,20 +13,29 @@ import { Textarea } from '@/components/ui/textarea';
 import { qk } from '@/lib/query';
 import type { Film } from '@/lib/types';
 import { usePersonaId } from '../persona-scope';
-import { FILM_SOURCES, filmLabel, filmLines } from './films-logic';
+import { FILM_SOURCES, filmLabel, filmLines, isGuess } from './films-logic';
 import { lifeApi } from './life-api';
 
 function FilmRow({ film }: { film: Film }) {
   const personaId = usePersonaId();
   const queryClient = useQueryClient();
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['personas', personaId, 'life', 'films'] });
-  const star = useMutation({ mutationFn: () => lifeApi.updateFilm(personaId, film.id, !film.favorite), onSuccess: refresh });
+  const star = useMutation({ mutationFn: () => lifeApi.updateFilm(personaId, film.id, { favorite: !film.favorite }), onSuccess: refresh });
+  const confirm = useMutation({ mutationFn: () => lifeApi.updateFilm(personaId, film.id, { source: 'owner' }), onSuccess: refresh });
   const remove = useMutation({ mutationFn: () => lifeApi.deleteFilm(personaId, film.id), onSuccess: refresh });
   const label = filmLabel(film);
   return (
     <li className="flex items-center gap-2 py-1.5">
       <span className="min-w-0 flex-1 text-sm break-words">{label}</span>
       {film.source === 'vera' && <Badge variant="muted">из Веры</Badge>}
+      {isGuess(film) && (
+        <>
+          <Badge variant="muted" title="Из списка, которым он делился, а не из его слов: персонаж этот фильм не «видел»">догадка</Badge>
+          <Button variant="ghost" size="sm" disabled={confirm.isPending} onClick={() => confirm.mutate()} aria-label={`Смотрел: ${label}`}>
+            Смотрел
+          </Button>
+        </>
+      )}
       <Button
         variant="ghost"
         size="icon-sm"

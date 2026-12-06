@@ -202,8 +202,8 @@ LoginStep = {channel: Channel,
 | GET | `/personas/{id}/canon?status=active\|rejected` | → `{items: [Canon]}` от новых к старым; `Canon` — `{id, fact, status, chat_id, event_id, source, vera_event_ids, created_at}` |
 | PATCH | `/personas/{id}/canon/{canon}` | `{fact?, status?}` → `Canon` |
 | GET | `/personas/{id}/films?q=` | → `{count, last, favorites, items}`; `Film` — `{id, title, year, genres, source, favorite}`; `items` — поиск по `q` (название, жанр, год) или 100 новых ([persona-life.md](persona-life.md) «Фильмотека») |
-| PUT | `/personas/{id}/films` | `{source: nas|vera|owner, text?, items?}` — по фильму в строке «Название (год) — жанр» → `{added, count}`; пусто — 400 |
-| PATCH | `/personas/{id}/films/{film}` | `{favorite}` → `Film` |
+| PUT | `/personas/{id}/films` | `{source, text?, items?}`, `source` — `nas`, `vera`, `vera_inferred` (догадка) или `owner` — по фильму в строке «Название (год) — жанр» → `{added, count}`; пусто — 400 |
+| PATCH | `/personas/{id}/films/{film}` | `{favorite?, source?}` → `Film`; `source: owner` подтверждает догадку (`vera_inferred`) |
 | DELETE | `/personas/{id}/films/{film}` | 204 |
 
 ```ts
