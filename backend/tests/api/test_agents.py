@@ -25,7 +25,7 @@ async def test_registry_lists_groups_agents_and_defaults(api: ApiClient) -> None
     body = response.json()
     assert [(g["title"], g["agents"]) for g in body["groups"]] == [
         ("Ответ", ["attention", "reply", "guard", "vision", "transcribe", "tts"]),
-        ("Медиа", ["image", "video"]),
+        ("Медиа", ["image", "video", "critic"]),
         ("Звонки", ["live"]),
         ("Фон", ["life", "passport", "memory", "appearance"]),
     ]

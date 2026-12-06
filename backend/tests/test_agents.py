@@ -40,7 +40,7 @@ def test_registry_covers_every_agent_once_in_the_owners_groups() -> None:
     groups = {group: [s.key.value for s in AGENTS if s.group == group] for group in AgentGroup}
     assert groups == {
         AgentGroup.REPLY: ["attention", "reply", "guard", "vision", "transcribe", "tts"],
-        AgentGroup.MEDIA: ["image", "video"],
+        AgentGroup.MEDIA: ["image", "video", "critic"],
         AgentGroup.CALLS: ["live"],
         AgentGroup.BACKGROUND: ["life", "passport", "memory", "appearance"],
     }
