@@ -38,7 +38,7 @@ LEAVE_ALONE = frozenset({A.READ_ONLY, A.LEAVE_UNREAD})
 MISSED_CALL_ACTIONS = frozenset({A.TEXT_AFTER_MISSED_CALL, A.CALL_BACK})
 REPLYING = frozenset({A.REPLY_NOW, A.TEXT_AFTER_MISSED_CALL})     # a reply turn now
 READS_NOW = frozenset({A.REPLY_LATER, A.READ_ONLY})                 # opens the chat, no turn
-BUSY_WORDS = {BusyLevel.FREE: "free — свободна", BusyLevel.PARTIAL: "partial — занята",
+BUSY_WORDS = {BusyLevel.FREE: "free — свободное время", BusyLevel.PARTIAL: "partial — есть дела",
               BusyLevel.AWAY: "away — телефон не в руках"}
 URGENT_WORDS = ("срочно", "важно", "ответь", "перезвони", "позвони", "где ты", "алло")
 ABOUT_CHARS = 400
@@ -158,7 +158,7 @@ def missed_note(notice: ChatNotice) -> str:
     activities = ", ".join(dict.fromkeys(call.activity for call in notice.missed_calls))
     calls = ("пропущенный звонок" if len(notice.missed_calls) == 1
              else f"пропущенные звонки ({len(notice.missed_calls)})")
-    return f"{calls}, ты была занята: {activities}" if activities else calls
+    return f"{calls}, у тебя в это время: {activities}" if activities else calls
 
 
 def fallback(notice: ChatNotice, av: Availability, settings: AttentionSettings, now: datetime,

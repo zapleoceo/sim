@@ -152,14 +152,14 @@ def test_blocks_with_a_planned_day() -> None:
     life.days[friday].summary = "Пятница прошла спокойно, вечером сериал."
     blocks = life_blocks(life)
     assert blocks.routine.startswith(ROUTINE_HEADING)
-    assert "- ежедневно 23:00–06:30 сон, телефон в другой комнате (дома) [недоступна]" in (
+    assert "- ежедневно 23:00–06:30 сон, телефон в другой комнате (дома) [нет связи]" in (
         blocks.routine)
     assert "- Андрей — муж, с 2004;" in blocks.routine and "Места:" in blocks.routine
     now = blocks.now
     assert now.startswith(NOW_HEADING)
     assert "Сейчас 19:30, суббота, по плану дня." in now
     assert "Ты сейчас: ужин и сериал (дома; с Андрей), 19:00–21:00." in now
-    assert "Занятость: свободна" in now
+    assert "Занятость: свободное время" in now
     assert "На тебе сейчас: серый домашний свитер и тёмные леггинсы." in now
     assert "- 08:00–09:00 душ и завтрак с Андреем (дома, кухня; с Андрей): Бублик стащил" in now
     assert "Дальше сегодня:\n- 21:30–23:00 чтение Канемана" in now
@@ -177,7 +177,7 @@ def test_blocks_fall_back_to_the_routine() -> None:
     blocks = life_blocks(life_state("20:10"))
     assert "по распорядку (плана на сегодня нет)" in blocks.now
     assert "Ты сейчас: созвон с Соней (дома; с Соня), 20:00–20:30." in blocks.now
-    assert "Занятость: занята" in blocks.now
+    assert "Занятость: есть дела" in blocks.now
     assert blocks.arcs == "" and blocks.canon == ""
     assert set(blocks.snapshot()) == {"routine", "now", "arcs", "canon"}
 

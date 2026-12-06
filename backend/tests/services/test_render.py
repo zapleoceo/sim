@@ -165,9 +165,9 @@ def test_attention_shows_only_the_missed_call_note() -> None:
     a text after a missed call (docs/attention.md)."""
     note = event(EventKind.ATTENTION, data={
         "action": "text_after_missed_call", "reason": "освободилась",
-        "note": "пропущенный звонок, ты была занята: сон"})
+        "note": "пропущенный звонок, у тебя в это время: сон"})
     assert render_one(note, Related()) == (
-        "[21.11 20:30] (пропущенный звонок, ты была занята: сон)")
+        "[21.11 20:30] (пропущенный звонок, у тебя в это время: сон)")
     plain = event(EventKind.ATTENTION, data={"action": "reply_later", "reason": "на рынке"})
     assert render_one(plain, Related()) is None
     assert render_one(event(EventKind.ATTENTION, data={"note": "x"}, in_context=False),

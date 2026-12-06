@@ -134,7 +134,7 @@ def decide(*, write: bool, why: str, topic: str, due_at: datetime | None, now: d
     if write:
         return FollowUp(write=True, why=clip(why), topic=clip(topic), due_at=due_at,
                         decided_at=now)
-    return FollowUp(write=False, why=clip(why) or "решила пока не писать", decided_at=now)
+    return FollowUp(write=False, why=clip(why) or "пока не писать", decided_at=now)
 
 
 def follow_up_view(data: dict[str, Any] | None) -> dict[str, Any] | None:

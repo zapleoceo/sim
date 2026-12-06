@@ -40,6 +40,7 @@ from sim.domain.enums import (
     EventKind,
     MediaKind,
 )
+from sim.domain.grammar import gendered
 from sim.domain.memory import notes_of
 from sim.domain.passport import passport_lines, passport_of
 from sim.domain.writing import DEFAULT_MODE, WritingMode
@@ -420,6 +421,7 @@ class ContextBuilder:
         running = (await active_generations(session, [chat.id], now)).get(chat.id, [])
         return FactsInput(
             now=now, persona_tz=persona.timezone, birth_date=persona.birth_date,
+            gender=persona.gender,
             client_tz=client_timezone(client), first_contact_at=incoming[1],
             last_client_at=incoming[2],
             last_persona_at=outgoing[2], messages_count=incoming[0] + outgoing[0],
@@ -444,7 +446,7 @@ class ContextBuilder:
         catalog = catalog_text(available, sent, persona.timezone)
         stickers = await chat_stickers(session, chat)
         sticker_text = stickers_block(stickers)
-        system = f"{persona.prompt.strip()}\n\n{FORMAT_RULES}".strip()
+        system = f"{persona.prompt.strip()}\n\n{gendered(FORMAT_RULES, persona.gender)}".strip()
         know = await self.knowledge(
             session, chat_id, fixed_tokens=estimate_tokens(system + catalog + sticker_text))
         return ReplyFrame(knowledge=know, system=system, catalog=catalog,
@@ -494,7 +496,7 @@ class ContextBuilder:
         rules = CALL_RULES if outgoing_topic is None else (
             CALL_RULES + "\n" + CALL_OUT_RULES.format(topic=outgoing_topic.strip()
                                                       or CALL_OUT_ANY))
-        head = f"{persona.prompt.strip()}\n\n{rules}".strip()
+        head = f"{persona.prompt.strip()}\n\n{gendered(rules, persona.gender)}".strip()
         know = await self.knowledge(session, chat_id, fixed_tokens=estimate_tokens(head))
         blocks = [head, *know.shared_blocks(), know.timeline_block(), *know.volatile_blocks()]
         live = agent_config(persona, AgentKey.LIVE)

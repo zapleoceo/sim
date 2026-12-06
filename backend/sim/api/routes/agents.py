@@ -36,6 +36,7 @@ from sim.domain.agents import (
     video_provider,
 )
 from sim.domain.attention import attention_settings
+from sim.domain.grammar import both_forms
 from sim.ports import LlmPort
 from sim.services.context.instructions import CALL_RULES, FORMAT_RULES
 
@@ -44,7 +45,9 @@ logger = logging.getLogger(__name__)
 Json = dict[str, Any]
 
 # Fixed rules the code adds to an agent's prompt; shown on its card, never edited.
-READONLY_PROMPTS: dict[str, str] = {AgentKey.REPLY: FORMAT_RULES, AgentKey.LIVE: CALL_RULES}
+# People read the rules with both gender forms («занята/занят»), docs/context.md.
+READONLY_PROMPTS: dict[str, str] = {AgentKey.REPLY: both_forms(FORMAT_RULES),
+                                    AgentKey.LIVE: both_forms(CALL_RULES)}
 TIER_LABELS: dict[KeyTier, str] = {
     KeyTier.AUTO: "Авто", KeyTier.PAID: "Платный", KeyTier.FREE: "Бесплатный",
 }

@@ -1,5 +1,5 @@
 """«А помнишь…?» (docs/memory.md): what code looks up for a `recall` (dates resolved by code,
-a topic by Russian full-text search) and the reply's second pass with the «Вспомнила» block."""
+a topic by Russian full-text search) and the reply's second pass with the «Из памяти» block."""
 from __future__ import annotations
 
 import json

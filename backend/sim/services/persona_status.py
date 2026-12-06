@@ -249,7 +249,7 @@ STEP_PREPARING = Step("Готовит отправку", "проверка пр�
 def turn_step(steps: Sequence[str]) -> Step:
     """Where a running turn is, from the purposes of its finished model calls, in order: a
     reply call not yet followed by a guard call is being checked; after the guard the turn
-    prepares what it sends (a second reply call after «Вспомнила», a repair or a block shows
+    prepares what it sends (a second reply call after «Из памяти», a repair or a block shows
     as checking again)."""
     flow = [step for step in steps if step in (LlmPurpose.REPLY.value, LlmPurpose.GUARD.value)]
     if not flow:

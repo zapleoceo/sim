@@ -93,6 +93,22 @@ def test_compute_facts_lines() -> None:
     assert facts.values["since_client_s"] == 180
 
 
+def test_facts_say_how_she_speaks_about_herself() -> None:
+    """A male persona read rules written for Marina and called himself «скинула» on a call
+    (2026-12-06): the first fact is the grammatical gender, and the gendered facts follow it."""
+    caps = Capabilities(voice=True, photo=True, photo_generate=True, video=True,
+                        video_generate=True, call_out=True)
+    her = compute_facts(FactsInput(now=NOW, persona_tz="Europe/Kyiv",
+                                   birth_date=date(2001, 3, 3), capabilities=caps))
+    him = compute_facts(FactsInput(now=NOW, persona_tz="Europe/Kyiv", gender="male",
+                                   birth_date=date(1990, 3, 3), capabilities=caps))
+    assert her.lines[0].startswith("Ты женщина: о себе всегда говори в женском роде")
+    assert him.lines[0].startswith("Ты мужчина: о себе всегда говори в мужском роде")
+    assert "(родилась 3 марта 2001)" in her.text and "(родился 3 марта 1990)" in him.text
+    assert "позвонить самой — да" in her.text and "позвонить самому — да" in him.text
+    assert "⟨" not in her.text + him.text
+
+
 def test_compute_facts_birthday_and_empty_chat() -> None:
     facts = compute_facts(FactsInput(now=NOW, persona_tz="Europe/Kyiv",
                                      birth_date=date(2001, 11, 21)))

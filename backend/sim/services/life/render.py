@@ -33,12 +33,12 @@ NO_ROUTINE = ("(распорядок не задан — живи обычной
               "говорила)")
 DAY_CODES = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 BUSY_WORDS = {
-    BusyLevel.FREE: "свободна, можешь спокойно переписываться",
-    BusyLevel.PARTIAL: "занята: отвечаешь не сразу и коротко",
-    BusyLevel.AWAY: "недоступна, телефон не в руках",
+    BusyLevel.FREE: "свободное время, можешь спокойно переписываться",
+    BusyLevel.PARTIAL: "есть дела: отвечаешь не сразу и коротко",
+    BusyLevel.AWAY: "нет связи, телефон не в руках",
 }
-BUSY_TAGS = {BusyLevel.FREE: "", BusyLevel.PARTIAL: " [занята]",
-             BusyLevel.AWAY: " [недоступна]"}
+BUSY_TAGS = {BusyLevel.FREE: "", BusyLevel.PARTIAL: " [есть дела]",
+             BusyLevel.AWAY: " [нет связи]"}
 
 
 @dataclass(frozen=True)

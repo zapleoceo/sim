@@ -15,7 +15,7 @@ vision prompt (one text, four sections; a missing section is its default).
 
 Is it her? A client's photo goes to «Зрение» together with `SELF_REFS` of her own reference
 photos, and the model ends with «Это она: да / нет / не видно»; «да» becomes «На фото — ты
-сама (Марина).» in front of the description (the owner, 2026-11-28: he sent her own photo from
+(Марина).» in front of the description (the owner, 2026-11-28: he sent her own photo from
 her library and she said «Ну точно не я»). Without reference photos nothing changes.
 
 The result goes to `media_asset.description` (`understanding=done`) or the error to
@@ -73,11 +73,11 @@ SELF_NOTE = ("После присланного изображения — {n} �
              "«Это она: нет» или «Это она: не видно» (людей нет или лица не разобрать). Её фото "
              "не описывай.")
 SELF_MARK = re.compile(r"\s*Это она:\s*(да|нет|не видно)\W*$", re.IGNORECASE)
-SELF_SEEN = "На фото — ты сама ({name})."
+SELF_SEEN = "На фото — ты ({name})."   # no gendered «сама»: the persona may be a man
 
 
 def with_self(text: str, name: str) -> str:
-    """The model's last line «Это она: …» -> «На фото — ты сама» in front, or nothing."""
+    """The model's last line «Это она: …» -> «На фото — ты (имя)» in front, or nothing."""
     match = SELF_MARK.search(text)
     if match is None:
         return text

@@ -184,15 +184,15 @@ async def test_what_she_sees_about_leading_him(db: AsyncSession, clock: FixedClo
     assert NO_LINK in block
     assert "Telegram — https://t.me/SvetloMarina" in block
     assert "WhatsApp — https://wa.me/84582187229" in block
-    assert "ещё не решала" in block
+    assert "ещё не решено, когда ты напишешь ему" in block
 
     client.registration_link = "https://rcipm.com/r/dima"
     await apply_next(db, chat, write(26), persona_tz="Europe/Kyiv", now=clock.now(), pick=first)
     await touch(db, chat, clock)
     block = await lead_block(db, chat, client, persona, clock.now())
     assert "https://rcipm.com/r/dima" in block and NO_LINK not in block
-    assert "напишешь ему первой" in block and "«спросить про отпуск»" in block
-    assert "писала ему первой 1 раз(а) подряд" in block
+    assert "напишешь ему по своей инициативе" in block and "«спросить про отпуск»" in block
+    assert "Твоих сообщений ему по своей инициативе подряд без ответа: 1." in block
 
 
 async def test_a_reply_turn_with_next_plans_her_touch(db: AsyncSession, deps: Deps,

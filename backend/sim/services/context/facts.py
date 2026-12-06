@@ -1,6 +1,7 @@
-"""Facts computed by code, never by the model (docs/context.md §2.3): the persona's local date,
-weekday, time and part of day, her age, the client's local time, how long ago each side wrote,
-counts. Pure functions of their input; "now" always comes from the Clock."""
+"""Facts computed by code, never by the model (docs/context.md §2.3): her gender (how she speaks
+about herself), the persona's local date, weekday, time and part of day, her age, the client's
+local time, how long ago each side wrote, counts. Pure functions of their input; "now" always
+comes from the Clock."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -8,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from sim.domain.grammar import gendered, self_gender_line
 from sim.services.capabilities import Capabilities
 
 DEFAULT_TZ = "Europe/Kyiv"
@@ -94,6 +96,7 @@ class FactsInput:
     now: datetime
     persona_tz: str
     birth_date: date | None = None
+    gender: str = "female"          # persona.gender: «male» or «female»
     client_tz: str | None = None
     first_contact_at: datetime | None = None
     last_client_at: datetime | None = None
@@ -125,6 +128,7 @@ def compute_facts(inp: FactsInput) -> Facts:
     today = local.date()
     part = part_of_day(local.hour)
     lines = [
+        self_gender_line(inp.gender),
         f"Сейчас у тебя: {WEEKDAYS[local.weekday()]}, {human_date(today)}, {local:%H:%M} "
         f"({part}), часовой пояс {zone(inp.persona_tz).key}.",
         f"Вчера было: {WEEKDAYS[(today - timedelta(days=1)).weekday()]}, "
@@ -138,7 +142,8 @@ def compute_facts(inp: FactsInput) -> Facts:
         age = age_on(inp.birth_date, today)
         values["age"] = age
         birthday = (inp.birth_date.month, inp.birth_date.day) == (today.month, today.day)
-        lines.append(f"Тебе {age} {years_word(age)} (родилась {human_date(inp.birth_date)})"
+        born = gendered("⟨родилась|родился⟩", inp.gender)
+        lines.append(f"Тебе {age} {years_word(age)} ({born} {human_date(inp.birth_date)})"
                      + (", сегодня твой день рождения." if birthday else "."))
     if inp.client_tz:
         client_local = to_local(inp.now, inp.client_tz)
@@ -181,6 +186,6 @@ def compute_facts(inp: FactsInput) -> Facts:
             f"{_yes(caps.photo)}; новые фото — {_yes(caps.photo_generate)}; видео из каталога"
             f" — {_yes(caps.video)}; новые видео — {_yes(caps.video_generate)}; кружки — "
             f"{_yes(notes)}{'' if caps.video_note else ' (в этом мессенджере их нет)'}; "
-            f"позвонить самой — {_yes(caps.call_out)}"
+            f"позвонить {gendered('⟨самой|самому⟩', inp.gender)} — {_yes(caps.call_out)}"
             f"{'' if caps.call_out or not caps.call_block else f' ({caps.call_block})'}.")
     return Facts(lines=tuple(lines), values=values)

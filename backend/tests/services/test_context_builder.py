@@ -44,6 +44,10 @@ from tests.services.factories import (
 FRIDAY = date(2026, 11, 20)            # the clock is Saturday 21.11, 20:30 in Kyiv
 
 
+def context_text(ctx: ReplyContext) -> str:
+    return "\n".join(part.text or "" for message in ctx.messages for part in message.parts)
+
+
 def user_text(ctx: ReplyContext) -> str:
     return ctx.messages[1].parts[0].text or ""
 
@@ -282,6 +286,34 @@ async def test_call_context(db: AsyncSession, clock: FixedClock, settings: Setti
     assert "[звонок входящий, 1:05]\n  Дима: алло" in ctx.system
     assert "звонков: 1" in ctx.system and "Вчера переписывались." in ctx.system
     assert ctx.system.index("# Прошлые дни") < ctx.system.index("# Факты")
+
+
+async def test_a_male_persona_speaks_about_himself_as_a_man(
+        db: AsyncSession, clock: FixedClock, settings: Settings) -> None:
+    """docs/context.md «Род персонажа»: the rules were written for Marina, and a male persona
+    said «я тебе селфи скинула» on a call (2026-12-06). His rules and facts are masculine;
+    Marina's stay as they were."""
+    her = await make_chat(db)
+    him = await make_chat(db, await make_persona(db, name="Дмитрий", gender="male",
+                                                 birth_date=date(1990, 3, 3)))
+    builder = ContextBuilder(clock, settings)
+
+    her_call, his_call = (await builder.for_call(db, her.id), await builder.for_call(db, him.id))
+    assert "Где ты и чем занята" in her_call.system and "«что? не расслышала»" in her_call.system
+    assert "Где ты и чем занят —" in his_call.system and "«что? не расслышал»" in his_call.system
+    assert "Ты женщина: о себе всегда говори в женском роде" in her_call.system
+    assert "Ты мужчина: о себе всегда говори в мужском роде" in his_call.system
+    assert "родился 3 марта 1990" in his_call.system
+    his_own = await builder.for_call(db, him.id, outgoing_topic="соскучился")
+    assert "# Это ты позвонил\n- Ты сам набрал его. Повод: соскучился." in his_own.system
+
+    her_reply, his_reply = (context_text(await builder.for_reply(db, her.id)),
+                            context_text(await builder.for_reply(db, him.id)))
+    assert "чем ты сейчас занята: если занята" in her_reply
+    assert "чем ты сейчас занят: если занят" in his_reply
+    assert "## call — позвонить самому" in his_reply and "позвонить самому — " in his_reply
+    for text in (her_call.system, his_call.system, his_own.system, her_reply, his_reply):
+        assert "⟨" not in text and "⟩" not in text
 
 
 async def test_her_stickers_follow_the_media_catalog(db: AsyncSession, clock: FixedClock,

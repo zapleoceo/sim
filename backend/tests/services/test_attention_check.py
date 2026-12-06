@@ -361,7 +361,7 @@ async def test_a_missed_call_gets_a_text_with_the_note(db: AsyncSession, deps: D
     assert actions(result) == [A.TEXT_AFTER_MISSED_CALL]
     assert fakes.tasks.of("reply") == [("reply", chat.id, 0)]
     [seen] = await looks(db, chat)
-    note = "пропущенный звонок, ты была занята: сон, телефон в другой комнате"
+    note = "пропущенный звонок, у тебя в это время: сон, телефон в другой комнате"
     assert seen.in_context and seen.data["note"] == note
     [card] = agent_payload(fakes)["chats"]
     assert card["missed_calls"][0]["while"] == "сон, телефон в другой комнате"

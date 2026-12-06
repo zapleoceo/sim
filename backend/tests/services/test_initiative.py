@@ -306,7 +306,7 @@ async def test_her_call_needs_the_chat_switch(db: AsyncSession, clock: FixedCloc
     assert chat.calls_out is True                       # on by default: her own tool
     chat.calls_out = False
     await db.flush()
-    assert await block(db, chat, clock.now()) == "в этом чате звонить самой нельзя"
+    assert await block(db, chat, clock.now()) == "в этом чате твои звонки ему выключены"
     chat.calls_out = True
     await db.flush()
     assert await block(db, chat, clock.now()) == ""
@@ -326,7 +326,7 @@ async def test_her_call_stays_rare(db: AsyncSession, clock: FixedClock) -> None:
     db.add(Call(chat_id=chat.id, direction=CallDirection.IN, status=CallStatus.ENDED,
                 created_at=now - timedelta(minutes=10)))
     await db.flush()
-    assert await block(db, chat, now) == "ты недавно уже звонила"
+    assert await block(db, chat, now) == "твой последний звонок ему был совсем недавно"
     assert await block(db, chat, now + timedelta(hours=1)) == ""     # 21:30 in Kyiv
 
 
@@ -335,7 +335,7 @@ async def test_a_planned_call_of_hers_is_pending(db: AsyncSession, clock: FixedC
     chat.calls_out = True
     await contact(db, chat, kind=ContactKind.CALL, due_at=clock.now() + timedelta(hours=1))
     assert await block(db, chat, clock.now()) == (
-        "звонок ему уже запланирован, ты наберёшь его сама")
+        "звонок ему уже запланирован: наберёшь его в назначенное время")
 
 
 async def test_three_calls_a_day_at_most(db: AsyncSession, clock: FixedClock) -> None:
@@ -346,4 +346,4 @@ async def test_three_calls_a_day_at_most(db: AsyncSession, clock: FixedClock) ->
         db.add(Call(chat_id=chat.id, direction=CallDirection.OUT, status=CallStatus.ENDED,
                     created_at=now - timedelta(hours=hours)))
     await db.flush()
-    assert await block(db, chat, now) == "сегодня ты уже звонила достаточно"
+    assert await block(db, chat, now) == "сегодня твоих звонков ему уже достаточно"

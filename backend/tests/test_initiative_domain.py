@@ -45,18 +45,19 @@ def test_she_may_call_in_the_day_when_nothing_holds_her_back() -> None:
 
 
 @pytest.mark.parametrize(("fields", "reason"), [
-    ({"switched_on": False}, "в этом чате звонить самой нельзя"),
+    ({"switched_on": False}, "в этом чате твои звонки ему выключены"),
     # The switch is named first even when the calls do not work at all.
     ({"switched_on": False, "unavailable": "звонки выключены на сервере"},
-     "в этом чате звонить самой нельзя"),
+     "в этом чате твои звонки ему выключены"),
     ({"unavailable": "звонки есть только в Telegram"}, "звонки есть только в Telegram"),
-    ({"pending": True}, "звонок ему уже запланирован, ты наберёшь его сама"),
+    ({"pending": True}, "звонок ему уже запланирован: наберёшь его в назначенное время"),
     ({"local": at_hour(22)}, "сейчас слишком поздно или рано для звонка"),
     ({"local": at_hour(23, 30)}, "сейчас слишком поздно или рано для звонка"),
     ({"local": at_hour(3)}, "сейчас слишком поздно или рано для звонка"),
     ({"local": at_hour(8, 59)}, "сейчас слишком поздно или рано для звонка"),
-    ({"last_call_at": NOW - CALL_GAP + timedelta(minutes=1)}, "ты недавно уже звонила"),
-    ({"calls_today": CALLS_PER_DAY}, "сегодня ты уже звонила достаточно"),
+    ({"last_call_at": NOW - CALL_GAP + timedelta(minutes=1)},
+     "твой последний звонок ему был совсем недавно"),
+    ({"calls_today": CALLS_PER_DAY}, "сегодня твоих звонков ему уже достаточно"),
 ])
 def test_why_she_must_not_call_now(fields: dict[str, Any], reason: str) -> None:
     assert call_out_block(state(**fields)) == reason
@@ -64,7 +65,7 @@ def test_why_she_must_not_call_now(fields: dict[str, Any], reason: str) -> None:
 
 def test_a_due_message_reads_as_her_own_idea() -> None:
     assert initiative_line("спросить, как прошло собеседование") == (
-        "(ты решила написать первой: спросить, как прошло собеседование)")
+        "(твоё намерение — написать ему: спросить, как прошло собеседование)")
 
 
 def test_a_missed_call_of_hers_asks_her_to_explain_it() -> None:
