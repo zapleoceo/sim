@@ -40,7 +40,7 @@ export function selectedVoiceText(voices: readonly Voice[], id: string): string 
   return traits ? `${name} — ${traits}` : name;
 }
 
-/** «Скорость речи» of voice notes and calls (Persona.voice_speed). */
+/** Speech speed sliders: voice notes (Persona.voice_speed) and calls (Persona.call_speed). */
 export const VOICE_SPEED = { min: 0.8, max: 1.5, step: 0.05, default: 1 } as const;
 
 /** A slider value as a clean number in range, two decimals (no 1.0500000001 in a PATCH). */

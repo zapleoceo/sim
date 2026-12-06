@@ -17,6 +17,11 @@ const intText = (min: number, max: number) =>
     const n = Number(v);
     return v.trim() !== '' && Number.isInteger(n) && n >= min && n <= max;
   }, `Целое число от ${min} до ${max}`);
+/** A speech speed (voice notes, calls), within the slider's range. */
+const speed = z.number().refine(
+  (v) => v >= VOICE_SPEED.min && v <= VOICE_SPEED.max,
+  `От ${VOICE_SPEED.min} до ${VOICE_SPEED.max}`,
+);
 
 /** «Старше 90 дней», «Старше 1 дня», «Старше 21 дня». */
 export function olderThanDays(n: number): string {
@@ -39,10 +44,8 @@ export const personaSchema = z.object({
   appearance: text,
   voice_id: text,
   voice_style: text,
-  voice_speed: z.number().refine(
-    (v) => v >= VOICE_SPEED.min && v <= VOICE_SPEED.max,
-    `От ${VOICE_SPEED.min} до ${VOICE_SPEED.max}`,
-  ),
+  voice_speed: speed,
+  call_speed: speed,
   ai_enabled: flag,
   voice_enabled: flag,
   photo_enabled: flag,
@@ -83,6 +86,7 @@ export function toFormValues(p: Persona): PersonaFormValues {
     voice_id: p.voice_id,
     voice_style: p.voice_style,
     voice_speed: normalizeSpeed(p.voice_speed ?? VOICE_SPEED.default),
+    call_speed: normalizeSpeed(p.call_speed ?? VOICE_SPEED.default),
     ai_enabled: p.ai_enabled,
     voice_enabled: p.voice_enabled,
     photo_enabled: p.photo_enabled,

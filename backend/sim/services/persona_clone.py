@@ -124,7 +124,7 @@ COPIERS: dict[ClonePart, Copier] = {
     ClonePart.BASICS: FieldsCopier(("gender", "language", "timezone", "birth_date")),
     ClonePart.PROMPT: FieldsCopier(("prompt",)),
     ClonePart.AGENTS: FieldsCopier(("agents", "attention")),
-    ClonePart.VOICE: FieldsCopier(("voice_id", "voice_style", "voice_speed",
+    ClonePart.VOICE: FieldsCopier(("voice_id", "voice_style", "voice_speed", "call_speed",
                                    "voice_ambience_enabled", "call_recording", "call_phone_sound",
                                    "call_recording_days")),
     ClonePart.GUARD: FieldsCopier(("guard_rules",)),

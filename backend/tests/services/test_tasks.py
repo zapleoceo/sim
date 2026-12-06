@@ -155,7 +155,8 @@ def test_a_cloned_voice_speaks_notes_and_hands_calls_to_a_prebuilt_one() -> None
     of a persona with «Дима (клон)» uses its prebuilt stand-in; prebuilt voices are their own."""
     clone = CLONED_VOICES[0]
     assert is_voice(clone.id) and clone.id.startswith("voice_") and not clone.live
-    assert clone.label == "Дима (клон) — живой голос владельца, мужской"
+    assert clone.label == "Дима (клон 1) — живой голос владельца, первая запись, мужской"
+    assert all(not voice.live and voice.call_voice == "Achird" for voice in CLONED_VOICES)
     assert voice_for_calls(clone.id) == clone.call_voice and is_voice(clone.call_voice)
     assert voice_for_calls("Achird") == "Achird" and voice_for_calls("") == ""
 

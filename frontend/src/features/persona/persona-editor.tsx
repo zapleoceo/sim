@@ -18,8 +18,8 @@ import {
   GENDERS, LANGUAGES, PROMPT_SOFT_LIMIT, RECORDING_DAYS, REPLY_DELAY_MAX, personaFormErrors, timeZones, toFormValues, toPatch, withCurrent,
   type PersonaFormValues,
 } from './persona-form-logic';
+import { SpeedField } from './speed-field';
 import { VoicePicker } from './voice-picker';
-import { VOICE_SPEED, formatSpeed, normalizeSpeed } from './voice-picker-logic';
 
 export const PERSONA_FORM_ID = 'persona-form';
 /** The form's name in «Не сохранено: …» and in its save bar. */
@@ -165,33 +165,26 @@ export function PersonaEditor({ persona, voices }: PersonaEditorProps) {
             />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field
+            <SpeedField
               id="persona-voice-speed"
-              label="Скорость речи"
-              hint="Голосовые ускоряются без изменения тона; в звонке — тоже. 1.0 — как у модели."
+              label="Скорость голосовых"
+              hint="Голосовые быстрее или медленнее без изменения тона. 1.0 — как у модели."
+              value={values.voice_speed}
               error={errors.voice_speed}
-            >
-              <div className="flex h-9 items-center gap-3">
-                <input
-                  id="persona-voice-speed"
-                  type="range"
-                  min={VOICE_SPEED.min}
-                  max={VOICE_SPEED.max}
-                  step={VOICE_SPEED.step}
-                  value={values.voice_speed}
-                  onChange={(e) => set('voice_speed', normalizeSpeed(Number(e.target.value)))}
-                  aria-valuetext={formatSpeed(values.voice_speed)}
-                  className="min-w-0 flex-1 accent-primary"
-                />
-                <output htmlFor="persona-voice-speed" className="w-12 text-right text-sm font-medium tabular">
-                  {formatSpeed(values.voice_speed)}
-                </output>
-              </div>
-            </Field>
-            <Field id="persona-voice-style" label="Манера речи" hint="Интонация, темп, настроение — подсказка для TTS.">
-              <Textarea id="persona-voice-style" className="min-h-9" rows={2} {...text('voice_style')} />
-            </Field>
+              onChange={(v) => set('voice_speed', v)}
+            />
+            <SpeedField
+              id="persona-call-speed"
+              label="Скорость в звонках"
+              hint="Отдельно от голосовых: в звонке может быть другой голос."
+              value={values.call_speed}
+              error={errors.call_speed}
+              onChange={(v) => set('call_speed', v)}
+            />
           </div>
+          <Field id="persona-voice-style" label="Манера речи" hint="Интонация, темп, настроение — подсказка для TTS.">
+            <Textarea id="persona-voice-style" className="min-h-9" rows={2} {...text('voice_style')} />
+          </Field>
           <SwitchRow
             id="persona-voice_ambience_enabled"
             label="Фон в голосовых"

@@ -225,7 +225,7 @@ as this photo». Сцена генерации сохраняется в `genera
 
 Голосовое «записано на телефон» там, где она сейчас: `MediaToolsPort.voice_note(wav, ambience,
 seed, speed)` (ffmpeg, `sim/adapters/ambience.py`, цепочка микрофона телефона и пресеты из v1,
-расширенные на все теги). Скорость речи (`persona.voice_speed`) — `atempo` на голосе до
+расширенные на все теги). Скорость голосовых (`persona.voice_speed`; в звонках своя — `call_speed`) — `atempo` на голосе до
 смешивания с фоном: голос быстрее, тон тот же, фон в своём темпе; голосовое без фона —
 тот же `atempo` (`wav_to_ogg_opus(wav, speed)`). Фон — ТОЛЬКО из тега сцены:
 

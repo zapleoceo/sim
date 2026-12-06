@@ -62,7 +62,7 @@ def scripts() -> ScriptDirectory:
 def test_two_branches_sim_and_procrastinate(scripts):
     assert len(scripts.get_heads()) == 2        # hence `alembic upgrade heads` everywhere
     sim_head = scripts.get_revision("sim@head")
-    assert sim_head is not None and sim_head.revision == "0016"
+    assert sim_head is not None and sim_head.revision == "0017"
     procrastinate_head = scripts.get_revision("procrastinate@head")
     assert procrastinate_head is not None
     assert procrastinate_head.revision.startswith("procrastinate_")
@@ -319,3 +319,13 @@ def test_call_phone_sound_revision_follows_the_client_per_persona_one(scripts):
     assert revision is not None and revision.down_revision == "0015"
     column = Base.metadata.tables["persona"].columns["call_phone_sound"]
     assert not column.nullable and str(column.server_default.arg) == "false"
+
+
+def test_call_speed_starts_as_her_voice_speed(scripts):
+    """docs/calls.md «Скорость в звонках»: every persona keeps the pace of her calls."""
+    revision = scripts.get_revision("0017")
+    assert revision is not None and revision.down_revision == "0016"
+    module = revision.module
+    assert module.COPY_PACE == "UPDATE persona SET call_speed = voice_speed"
+    column = Base.metadata.tables["persona"].columns["call_speed"]
+    assert not column.nullable and str(column.server_default.arg) == "1.0"

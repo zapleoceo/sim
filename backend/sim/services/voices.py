@@ -81,8 +81,13 @@ GEMINI_VOICES: tuple[Voice, ...] = (
 # Gemini TTS (voice notes, samples); Gemini Live needs paid tier 3 for them (refused on
 # 2026-12-06), so calls keep a prebuilt voice. Google drops a voice a year after its last use.
 CLONED_VOICES: tuple[Voice, ...] = (
-    Voice("voice_o5dxpbotuar3", "живой голос владельца", M, title="Дима (клон)", live=False,
-          call_voice="Achird"),
+    # The first clone: from one 19 s voice note.
+    Voice("voice_o5dxpbotuar3", "живой голос владельца, первая запись", M,
+          title="Дима (клон 1)", live=False, call_voice="Achird"),
+    # 2026-12-06: the same consent, a 28 s source (that note + 9 s of another one); the owner
+    # found it closest in timbre.
+    Voice("voice_pj4pw8ivyagl", "живой голос владельца, ближе по тембру", M,
+          title="Дима (клон 2)", live=False, call_voice="Achird"),
 )
 VOICES: tuple[Voice, ...] = (*GEMINI_VOICES, *CLONED_VOICES)
 VOICE_IDS: frozenset[str] = frozenset(voice.id for voice in VOICES)

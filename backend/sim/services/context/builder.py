@@ -218,7 +218,7 @@ class CallContext:
     model: str
     max_seconds: int
     key_tier: str = AUTO_TIER       # «Звонок» (docs/agents.md)
-    speed: float = 1.0              # persona.voice_speed: her speech is stretched in the call
+    speed: float = 1.0              # persona.call_speed: her speech is stretched in the call
     record: bool = False            # persona.call_recording: the talk is recorded
     phone_sound: bool = False       # persona.call_phone_sound: her voice sounds like a phone
     nudge: str = ""                 # one more short «алло» when he is silent at the start
@@ -513,6 +513,6 @@ class ContextBuilder:
             nudge=CALL_NUDGE.get(persona.language, DEFAULT_NUDGE),
             language=persona.language, voice=voice_for_calls(persona.voice_id), model=live.model,
             max_seconds=self.settings.call_max_seconds, key_tier=live.key_tier,
-            speed=float(persona.voice_speed or 1.0), record=bool(persona.call_recording),
+            speed=float(persona.call_speed or 1.0), record=bool(persona.call_recording),
             phone_sound=bool(persona.call_phone_sound),
         )
