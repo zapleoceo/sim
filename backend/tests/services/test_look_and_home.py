@@ -66,6 +66,13 @@ def test_other_places_are_not_her_apartment() -> None:
     assert find_room(HOME, "") is None
 
 
+def test_the_kitchen_by_its_adjective_and_the_sink() -> None:
+    """A room check (2026-12-06): «вид на кухонную нишу» took the first room."""
+    for request in ("вид на кухонную нишу", "моет посуду у мойки", "kitchen sink"):
+        found = find_room(HOME, request)
+        assert found is not None and found.name == "кухня", request
+
+
 def test_the_photo_prompt_has_the_details_and_the_room() -> None:
     room = HOME.rooms[1]
     prompt = media_prompt(stage="image", action="показывает спальню", scene=scene(),
