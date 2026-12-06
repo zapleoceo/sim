@@ -87,3 +87,19 @@ async def test_catalog_excludes_media_already_sent_to_this_chat(db: AsyncSession
     assert [a.id for a in available] == [failed.id, elsewhere.id, generated.id]
     assert sorted(a.id for a, _ in already) == sorted([sent.id, pending.id])
     assert all(at == clock.now() for _, at in already)
+
+
+async def test_the_photos_of_her_wardrobe_are_never_offered(db: AsyncSession) -> None:
+    """docs/persona-life.md «Гардероб»: a look's photo is the owner's private photo, a reference
+    for the clothes only — the reply model never gets it to send."""
+    persona = await make_persona(db)
+    chat = await make_chat(db, persona)
+    look = await make_media(db, persona.id, caption="аэропорт")
+    selfie = await make_media(db, persona.id, caption="селфи")
+    persona.life = {"wardrobe": [{"name": "Гавайская", "outfit": "гавайская рубашка",
+                                  "media_id": look.id}]}
+    await db.flush()
+
+    available, _ = await catalog_for_chat(db, persona.id, chat.id)
+
+    assert [a.id for a in available] == [selfie.id]
