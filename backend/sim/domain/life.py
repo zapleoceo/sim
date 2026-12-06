@@ -181,6 +181,41 @@ class Home(_Strict):
     rooms: list[Room] = Field(default_factory=list, max_length=12)
 
 
+class Location(_Strict):
+    """Where she lives (docs/persona-life.md, «Место и климат»): the planner's season and
+    holidays come from it — СимДима in Nha Trang got a «winter» December with a hoodie and
+    German holidays while the calendar knew only Marina's Dresden (2026-12-06). Empty = the
+    old default (Germany, the seasons of the north)."""
+
+    city: str = Field(default="", max_length=120)
+    country: str = Field(default="", max_length=120)     # «Вьетнам», «Германия» or a code
+    climate: str = Field(default="", max_length=300,
+                         description="The weather of the year in a line, e.g. «жарко круглый "
+                                     "год, сезон дождей октябрь–декабрь».")
+
+    @property
+    def empty(self) -> bool:
+        return not (self.city.strip() or self.country.strip() or self.climate.strip())
+
+    def line(self) -> str:
+        """«Нячанг, Вьетнам; климат: …» — for the planner and her context."""
+        where = ", ".join(part.strip() for part in (self.city, self.country) if part.strip())
+        climate = f"климат: {self.climate.strip()}" if self.climate.strip() else ""
+        return "; ".join(part for part in (where, climate) if part)
+
+
+class Outfit(_Strict):
+    """One of her real looks (docs/persona-life.md, «Гардероб»): the planner dresses her only
+    from these, word for word, and photos and videos wear exactly that."""
+
+    name: Name
+    outfit: str = Field(min_length=1, max_length=300,
+                        description="Exactly what she wears: items, colours, shoes, glasses, "
+                                    "bag.")
+    occasions: str = Field(default="", max_length=300,
+                           description="Where and when she wears it: «кафе, прогулка», «дома».")
+
+
 class PersonaLife(_Strict):
     """`persona.life`. Empty is valid: then there is no routine and nothing to plan from."""
 
@@ -190,10 +225,13 @@ class PersonaLife(_Strict):
     places: list[Place] = Field(default_factory=list, max_length=40)
     look: Look = Field(default_factory=Look)
     home: Home = Field(default_factory=Home)
+    location: Location = Field(default_factory=Location)
+    wardrobe: list[Outfit] = Field(default_factory=list, max_length=40)
 
     @property
     def empty(self) -> bool:
-        return not (self.routine or self.people or self.hobbies or self.places)
+        return not (self.routine or self.people or self.hobbies or self.places
+                    or not self.location.empty)
 
 
 # --- a planned day ---------------------------------------------------------------------------
@@ -273,6 +311,17 @@ def outfit_errors(events: list[DayEvent]) -> list[str]:
     if changes > MAX_OUTFIT_CHANGES:
         errors.append(f"одежда меняется {changes} раз за день — слишком часто")
     return errors
+
+
+def wardrobe_errors(events: list[DayEvent], wardrobe: list[Outfit]) -> list[str]:
+    """With a wardrobe every outfit of the day is one of its looks, word for word (the owner,
+    2026-12-06: «чтобы СимДима отвечал моими же образами»). No wardrobe — nothing to check."""
+    if not wardrobe:
+        return []
+    known = {" ".join(item.outfit.lower().split()) for item in wardrobe}
+    return [f"events[{i}]: outfit «{event.outfit}» не из гардероба — возьми один образ "
+            "из «Гардероба» дословно" for i, event in enumerate(events)
+            if event.outfit.strip() and " ".join(event.outfit.lower().split()) not in known]
 
 
 def _same(a: str, b: str) -> bool:

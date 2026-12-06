@@ -1,4 +1,6 @@
-import type { Ambience, BusyLevel, DayEvent, Hobby, Home, LifePerson, Look, Mood, PersonaLife, Place, Room, RoutineSlot } from '@/lib/types';
+import type {
+  Ambience, BusyLevel, DayEvent, Hobby, Home, LifeLocation, LifePerson, Look, Mood, Outfit, PersonaLife, Place, Room, RoutineSlot,
+} from '@/lib/types';
 
 /** Pure helpers of the «Жизнь» section (docs/frontend.md); mirrors sim/domain/life.py checks. */
 
@@ -88,7 +90,11 @@ export const newDayEvent = (): DayEvent => ({
 export const newRoom = (): Room => ({ name: '', details: '', layout: '', lamps: '', window_view: '' });
 export const EMPTY_LOOK: Look = { nails: '', earrings: '', jewelry: '', hair: '', other: '' };
 export const EMPTY_HOME: Home = { details: '', rooms: [] };
-export const EMPTY_LIFE: PersonaLife = { routine: [], people: [], hobbies: [], places: [], look: EMPTY_LOOK, home: EMPTY_HOME };
+export const EMPTY_LOCATION: LifeLocation = { city: '', country: '', climate: '' };
+export const newOutfit = (): Outfit => ({ name: '', outfit: '', occasions: '' });
+export const EMPTY_LIFE: PersonaLife = {
+  routine: [], people: [], hobbies: [], places: [], look: EMPTY_LOOK, home: EMPTY_HOME, location: EMPTY_LOCATION, wardrobe: [],
+};
 
 /** The «Облик» fields, in the order of the form. */
 export const LOOK_FIELDS: readonly { key: keyof Look; label: string; placeholder: string }[] = [
@@ -109,12 +115,18 @@ export function worldErrors(life: PersonaLife): string[] {
     else if (slot.start === slot.end) errors.push(`Распорядок, строка ${n}: начало и конец совпадают`);
     if (!slot.activity.trim()) errors.push(`Распорядок, строка ${n}: что она делает`);
   });
-  const named: [string, { name: string }[]][] = [['Люди', life.people], ['Увлечения', life.hobbies], ['Места', life.places], ['Комнаты', life.home.rooms]];
+  const named: [string, { name: string }[]][] = [
+    ['Люди', life.people], ['Увлечения', life.hobbies], ['Места', life.places], ['Комнаты', life.home.rooms],
+    ['Гардероб', life.wardrobe],
+  ];
   for (const [title, rows] of named) {
     rows.forEach((row, i) => {
       if (!row.name.trim()) errors.push(`${title}, строка ${i + 1}: укажите название`);
     });
   }
+  life.wardrobe.forEach((item, i) => {
+    if (!item.outfit.trim()) errors.push(`Гардероб, строка ${i + 1}: что надето`);
+  });
   return errors;
 }
 

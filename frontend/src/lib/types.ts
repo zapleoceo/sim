@@ -651,6 +651,20 @@ export interface Home {
   rooms: Room[];
 }
 
+/** Where she lives (sim/domain/life.Location): the planner's climate and holidays. */
+export interface LifeLocation {
+  city: string;
+  country: string;
+  climate: string;
+}
+
+/** One of her real looks (sim/domain/life.Outfit): the planner dresses her only from these. */
+export interface Outfit {
+  name: string;
+  outfit: string;
+  occasions: string;
+}
+
 export interface PersonaLife {
   routine: RoutineSlot[];
   people: LifePerson[];
@@ -658,6 +672,8 @@ export interface PersonaLife {
   places: Place[];
   look: Look;
   home: Home;
+  location: LifeLocation;
+  wardrobe: Outfit[];
 }
 
 export type ArcStatus = 'active' | 'paused' | 'done';

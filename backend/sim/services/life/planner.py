@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
@@ -31,7 +31,16 @@ from sim.db.session import transaction
 from sim.domain.agent_prompts import render_prompt
 from sim.domain.agents import AgentConfig, AgentKey, agent_config
 from sim.domain.enums import ArcStatus, CanonStatus, DaySource, LlmPurpose
-from sim.domain.life import Ambience, DayEvent, DayPlan, day_errors, outfit_errors
+from sim.domain.grammar import gendered
+from sim.domain.life import (
+    Ambience,
+    DayEvent,
+    DayPlan,
+    Outfit,
+    day_errors,
+    outfit_errors,
+    wardrobe_errors,
+)
 from sim.ports import ChatMessage, ChatPart
 from sim.services.context.facts import WEEKDAYS, human_date, to_local
 from sim.services.context.render import one_line
@@ -53,11 +62,15 @@ CANON_FOR_PLANNER = 20
 PLAN_SCHEMA = DayPlan.model_json_schema()
 
 # The owner (2026-11-27): «у Марины та же одежда, что и всегда дома?» — her prompt says only
-# «дома джинсы и свитер», so without the past days' clothes every day came out the same.
+# «дома джинсы и свитер», so without the past days' clothes every day came out the same. Gender
+# markers (sim/domain/grammar.py) and no fixed items: СимДима in tropical Nha Trang got a
+# «лавандовое худи» from the old list (2026-12-06).
 OUTFIT_VARIETY = ("Одежда: живой человек не ходит в одном и том же каждый день. Сегодня одень "
-                  "её иначе, чем в эти дни («Одета была»): другие вещи и цвета в её стиле — "
-                  "дома, например, другой свитер или кофта, футболка, худи, домашний костюм, "
-                  "платье, леггинсы; на выход — по погоде и поводу.")
+                  "⟨её|его⟩ иначе, чем в эти дни («⟨Одета была|Одет был⟩»): другие вещи и цвета "
+                  "в ⟨её|его⟩ стиле, по погоде ⟨её|его⟩ места и по поводу.")
+WARDROBE_RULE = ("Одевай ⟨её|его⟩ только в эти образы: outfit каждого события — строка «что "
+                 "надето» одного образа, дословно, ничего не добавляя и не меняя. Выбирай образ "
+                 "по месту и поводу; изо дня в день образы разные.")
 
 REPAIR_NOTE = ("Ответ не подошёл: {errors}. Верни исправленный JSON-объект строго по схеме, "
                "без текста вокруг.")
@@ -95,7 +108,7 @@ def days_to_plan(now: datetime, tz: str, rows: Mapping[date, PersonaDay]) -> lis
     return [day for day in wanted if needs_plan(rows.get(day), now)]
 
 
-def parse_day_plan(text: str) -> DayPlan:
+def parse_day_plan(text: str, wardrobe: Sequence[Outfit] = ()) -> DayPlan:
     try:
         plan = DayPlan.model_validate(json.loads(extract_json(text)))
     except json.JSONDecodeError as exc:
@@ -103,7 +116,8 @@ def parse_day_plan(text: str) -> DayPlan:
     except ValidationError as exc:
         raise PlanRejected([f"{'.'.join(map(str, e['loc']))}: {e['msg']}"
                             for e in exc.errors()]) from exc
-    if errors := day_errors(plan.events) + outfit_errors(plan.events):
+    if errors := (day_errors(plan.events) + outfit_errors(plan.events)
+                  + wardrobe_errors(plan.events, list(wardrobe))):
         raise PlanRejected(errors)
     return plan
 
@@ -121,6 +135,7 @@ class _Input:
     messages: list[ChatMessage]
     arc_ids: frozenset[int]
     summary_day: date | None
+    wardrobe: tuple[Outfit, ...] = ()
 
 
 def outfits_of(events: list[DayEvent]) -> list[str]:
@@ -145,11 +160,19 @@ def planner_messages(persona: Persona, day: date, *, history: Mapping[date, Pers
     life = life_of(persona)
     blocks = []
     if persona.prompt.strip():
-        blocks.append(f"# Кто она\n{persona.prompt.strip()[:PROMPT_CHARS]}")
-    blocks.append("# День, который нужно спланировать\n" + " ".join(date_facts(day)))
+        blocks.append(f"# Кто ⟨она|он⟩\n{persona.prompt.strip()[:PROMPT_CHARS]}")
+    if not life.location.empty:
+        blocks.append(f"# Где ⟨она|он⟩ живёт\n{life.location.line()}")
+    blocks.append("# День, который нужно спланировать\n"
+                  + " ".join(date_facts(day, life.location)))
     blocks.append(routine_block(life))
+    if life.wardrobe:
+        blocks.append("# Гардероб (имя: что надето — где носит)\n" + "\n".join(
+            f"- {one_line(item.name)}: {one_line(item.outfit)}"
+            + (f" — {one_line(item.occasions)}" if item.occasions.strip() else "")
+            for item in life.wardrobe) + f"\n\n{WARDROBE_RULE}")
     if arcs:
-        blocks.append("# Её истории сейчас (arc_id: название — суть. стадия)\n" + "\n".join(
+        blocks.append("# ⟨Её|Его⟩ истории сейчас (arc_id: название — суть. стадия)\n" + "\n".join(
             f"- {arc.id}: {arc.title} — {one_line(arc.summary)} Сейчас: {one_line(arc.stage)}"
             for arc in arcs))
     past = []
@@ -165,12 +188,12 @@ def planner_messages(persona: Persona, day: date, *, history: Mapping[date, Pers
         events = day_events(row.events)
         text += _events_lines(events)
         if worn := outfits_of(events):
-            text.append("Одета была: " + "; ".join(worn))
+            text.append("⟨Одета была|Одет был⟩: " + "; ".join(worn))
         past.append("\n".join(text))
     if past:
         blocks.append("# Последние дни\n" + "\n\n".join(past) + f"\n\n{OUTFIT_VARIETY}")
     if canon:
-        blocks.append("# Что она уже рассказывала о себе (не противоречь)\n"
+        blocks.append("# Что ⟨она|он⟩ уже ⟨рассказывала|рассказывал⟩ о себе (не противоречь)\n"
                       + "\n".join(f"- {one_line(fact)}" for fact in canon))
     rule = "пустая строка."
     if summary_day is not None:
@@ -178,8 +201,10 @@ def planner_messages(persona: Persona, day: date, *, history: Mapping[date, Pers
                 "(день в блоке «Последние дни»), по его событиям и подробностям.")
     system = render_prompt(agent_config(persona, AgentKey.LIFE).prompt, name=persona.name,
                            ambience=", ".join(a.value for a in Ambience), summary_rule=rule)
-    return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
-            ChatMessage(role="user", parts=[ChatPart(text="\n\n".join(blocks))])]
+    # Gender markers of the prompt and the blocks take the persona's form (docs/context.md).
+    return [ChatMessage(role="system", parts=[ChatPart(text=gendered(system, persona.gender))]),
+            ChatMessage(role="user", parts=[ChatPart(
+                text=gendered("\n\n".join(blocks), persona.gender))])]
 
 
 class LifePlanner:
@@ -232,18 +257,19 @@ class LifePlanner:
                 persona_id=persona_id, agent=agent,
                 messages=planner_messages(persona, day, history=history, arcs=arcs,
                                           canon=list(reversed(canon)), summary_day=summary_day),
-                arc_ids=frozenset(arc.id for arc in arcs), summary_day=summary_day)
+                arc_ids=frozenset(arc.id for arc in arcs), summary_day=summary_day,
+                wardrobe=tuple(life_of(persona).wardrobe))
 
     async def _ask(self, prepared: _Input) -> DayPlan:
         raw = await self._call(prepared, prepared.messages)
         try:
-            return parse_day_plan(raw)
+            return parse_day_plan(raw, prepared.wardrobe)
         except PlanRejected as exc:
             repair = [*prepared.messages,
                       ChatMessage(role="assistant", parts=[ChatPart(text=raw)]),
                       ChatMessage(role="user", parts=[ChatPart(
                           text=REPAIR_NOTE.format(errors="; ".join(exc.errors)))])]
-            return parse_day_plan(await self._call(prepared, repair))
+            return parse_day_plan(await self._call(prepared, repair), prepared.wardrobe)
 
     async def _call(self, prepared: _Input, messages: list[ChatMessage]) -> str:
         agent = prepared.agent

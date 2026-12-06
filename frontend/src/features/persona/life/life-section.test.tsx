@@ -8,7 +8,7 @@ import { renderWithApp } from '@/test/render';
 import { contextBlocks } from '@/features/chats/reply-run-sheet';
 import { PersonaIdProvider } from '../persona-scope';
 import { LifeSection } from './life-section';
-import { EMPTY_HOME, EMPTY_LOOK, newDayEvent } from './life-logic';
+import { EMPTY_HOME, EMPTY_LOCATION, EMPTY_LOOK, newDayEvent } from './life-logic';
 
 const ev = (start: string, end: string, title: string, extra: Partial<DayEvent> = {}): DayEvent => ({
   ...newDayEvent(), start, end, title, ...extra,
@@ -24,6 +24,8 @@ const LIFE: PersonaLife = {
   places: [],
   look: EMPTY_LOOK,
   home: EMPTY_HOME,
+  location: EMPTY_LOCATION,
+  wardrobe: [],
 };
 
 const DAYS: DaysResponse = {
@@ -143,6 +145,31 @@ describe('LifeSection', () => {
       details: 'старый дом, 4 этаж',
       rooms: [{ name: 'спальня', details: 'белое бельё', layout: 'кровать изголовьем к стене', lamps: 'две льняные лампы', window_view: 'тихий двор' }],
     });
+  });
+
+  it('keeps her city, climate and wardrobe in the world', async () => {
+    const log = backend({ 'PUT /api/personas/1/life': (req) => req.body });
+    await renderWithApp(<PersonaIdProvider id={1}><LifeSection /></PersonaIdProvider>);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Мир' }));
+
+    await userEvent.click(await screen.findByRole('tab', { name: 'Город и климат' }));
+    await userEvent.type(screen.getByLabelText('Город'), 'Нячанг');
+    await userEvent.type(screen.getByLabelText('Страна'), 'Вьетнам');
+    await userEvent.type(screen.getByLabelText('Климат'), 'жарко круглый год');
+    await userEvent.click(screen.getByRole('tab', { name: 'Гардероб (0)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Добавить образ' }));
+    await userEvent.type(screen.getByLabelText('Образ, строка 1'), 'Гавайская рубашка');
+    await userEvent.type(screen.getByLabelText('Что надето, строка 1'), 'синяя гавайская рубашка, белые очки');
+    await userEvent.type(screen.getByLabelText('Где и когда, строка 1'), 'кафе');
+    expect(screen.getByRole('tab', { name: 'Гардероб (1)' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить мир' }));
+
+    await waitFor(() => expect(log.filter((r) => r.method === 'PUT')).toHaveLength(1));
+    const body = log.find((r) => r.method === 'PUT')?.body as PersonaLife;
+    expect(body.location).toEqual({ city: 'Нячанг', country: 'Вьетнам', climate: 'жарко круглый год' });
+    expect(body.wardrobe).toEqual([
+      { name: 'Гавайская рубашка', outfit: 'синяя гавайская рубашка, белые очки', occasions: 'кафе' },
+    ]);
   });
 
   it('a day being edited spans the whole days grid', async () => {

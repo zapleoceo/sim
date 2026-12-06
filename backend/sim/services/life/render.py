@@ -30,7 +30,7 @@ ARCS_MAX_CHARS = 3000
 CANON_MAX_CHARS = 4000
 CLIPPED = "…"
 NO_ROUTINE = ("(распорядок не задан — живи обычной жизнью и не противоречь тому, что уже "
-              "говорила)")
+              "рассказано)")
 DAY_CODES = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 BUSY_WORDS = {
     BusyLevel.FREE: "свободное время, можешь спокойно переписываться",
@@ -103,6 +103,8 @@ def routine_lines(life: PersonaLife) -> list[str]:
 
 def world_lines(life: PersonaLife) -> list[str]:
     lines: list[str] = []
+    if not life.location.empty:
+        lines.append(f"Где ты живёшь: {life.location.line()}.")
     if life.people:
         lines.append("Люди в твоей жизни:")
         for person in life.people:
