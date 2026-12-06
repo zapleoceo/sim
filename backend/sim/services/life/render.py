@@ -4,6 +4,7 @@
     # ТВОИ ТОЧНЫЕ ДАННЫЕ НА СЕЙЧАС    now, earlier today, later today, yesterday, tomorrow
     # Твои истории сейчас             active story arcs with their stage
     # Канон о тебе                    facts she invented about herself in chats
+    # Кино (твоя фильмотека)          the film she saw the other day, favourites (films.py)
 
 The persona prompt refers to the first two by these exact headings. Pure functions of
 `LifeState`; compact and clipped to a character budget."""
@@ -18,6 +19,7 @@ from sim.domain.life import DAY_MINUTES, MOOD_WORDS, BusyLevel, Mood, PersonaLif
 from sim.services.context.facts import WEEKDAYS
 from sim.services.context.render import one_line
 from sim.services.life.agenda import Agenda, Slot
+from sim.services.life.films import films_block
 from sim.services.life.store import LifeState
 
 ROUTINE_HEADING = "# ТВОЙ РАСПОРЯДОК"
@@ -47,19 +49,21 @@ class LifeBlocks:
     now: str
     arcs: str
     canon: str
+    films: str = ""
 
     def texts(self) -> list[str]:
         """Every non-empty block."""
-        return [block for block in (self.routine, self.now, self.arcs, self.canon) if block]
+        return [block for block in (self.routine, self.now, self.arcs, self.canon, self.films)
+                if block]
 
     def shared(self) -> list[str]:
         """The non-empty blocks that do not change with the clock, most stable first: they go
         into the cached prefix of the prompt (docs/context.md §2). `now` goes at the end."""
-        return [block for block in (self.routine, self.arcs, self.canon) if block]
+        return [block for block in (self.routine, self.arcs, self.canon, self.films) if block]
 
     def snapshot(self) -> dict[str, Any]:
         return {"routine": self.routine, "now": self.now, "arcs": self.arcs,
-                "canon": self.canon}
+                "canon": self.canon, "films": self.films}
 
 
 def clip(text: str, limit: int) -> str:
@@ -246,4 +250,5 @@ def canon_block(state: LifeState) -> str:
 
 def life_blocks(state: LifeState) -> LifeBlocks:
     return LifeBlocks(routine=routine_block(state.life), now=now_block(state),
-                      arcs=arcs_block(state), canon=canon_block(state))
+                      arcs=arcs_block(state), canon=canon_block(state),
+                      films=films_block(state.films, state.persona.gender))

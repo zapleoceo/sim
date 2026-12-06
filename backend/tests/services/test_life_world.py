@@ -179,7 +179,7 @@ def test_blocks_fall_back_to_the_routine() -> None:
     assert "Ты сейчас: созвон с Соней (дома; с Соня), 20:00–20:30." in blocks.now
     assert "Занятость: есть дела" in blocks.now
     assert blocks.arcs == "" and blocks.canon == ""
-    assert set(blocks.snapshot()) == {"routine", "now", "arcs", "canon"}
+    assert set(blocks.snapshot()) == {"routine", "now", "arcs", "canon", "films"}
 
 
 def test_blocks_without_any_life() -> None:

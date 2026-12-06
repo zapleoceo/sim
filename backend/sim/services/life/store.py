@@ -15,6 +15,7 @@ from sim.domain.life import DayEvent, PersonaLife
 from sim.domain.scene import SceneCard
 from sim.services.context.facts import to_local
 from sim.services.life.agenda import Agenda, build_agenda
+from sim.services.life.films import FilmShelf, film_shelf
 from sim.services.life.scene import scene_at
 from sim.services.life.world import day_events, life_of
 
@@ -30,6 +31,7 @@ class LifeState:
     days: dict[date, PersonaDay] = field(default_factory=dict)
     arcs: list[PersonaArc] = field(default_factory=list)
     canon: list[PersonaCanon] = field(default_factory=list)
+    films: FilmShelf = field(default_factory=FilmShelf)
 
     @property
     def today(self) -> date:
@@ -63,7 +65,8 @@ async def load_days(session: AsyncSession, persona_id: int, first: date,
 
 async def load_life(session: AsyncSession, persona: Persona, now: datetime, *,
                     full: bool = False) -> LifeState:
-    """Days from the day before yesterday to tomorrow; `full` adds arcs and canon (context)."""
+    """Days from the day before yesterday to tomorrow; `full` adds arcs, canon and the film
+    shelf (context)."""
     local = to_local(now, persona.timezone)
     today = local.date()
     state = LifeState(persona=persona, life=life_of(persona), now=now, local=local,
@@ -79,4 +82,5 @@ async def load_life(session: AsyncSession, persona: Persona, now: datetime, *,
                                        PersonaCanon.status == CanonStatus.ACTIVE)
             .order_by(PersonaCanon.id.desc()).limit(CANON_LIMIT)))
         state.canon = list(reversed(newest))
+        state.films = await film_shelf(session, persona.id, today)
     return state

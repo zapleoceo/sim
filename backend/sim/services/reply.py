@@ -68,6 +68,7 @@ from sim.services.follow_up import apply_next
 from sim.services.guard import MEDIA_WORDS, Guard
 from sim.services.initiative import plan_her_call
 from sim.services.life.canon import add_canon
+from sim.services.life.films import films_section, search_films
 from sim.services.life.store import load_days
 from sim.services.llm_log import describe_messages, logged_call
 from sim.services.memory.life import recall_life
@@ -371,9 +372,12 @@ class ReplyService:
             client = await session.get(Client, chat.client_id) if chat is not None else None
             if client is None:
                 raise PlanError(["чат пропал"])
+            films = films_section(await search_films(session, persona.id, plan.recall.query),
+                                  persona.gender)
             found = await recollect(session, turn.chat_id, plan.recall,
                                     speakers_of(persona, client), self.deps.clock.now(),
-                                    gender=persona.gender, life=life.text)
+                                    gender=persona.gender,
+                                    life="\n\n".join(t for t in (life.text, films) if t))
         turn.recall = (replace(found, request={**found.request, "life": life.request})
                        if life.request else found)
         return turn.recall.text

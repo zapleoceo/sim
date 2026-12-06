@@ -72,6 +72,12 @@ may_leave_read, after_missed_call, night_dnd}`; `{}` — всё по умолч�
 и `vera_event_ids` (JSONB, события Веры факта `vera`) — откуда факт ([persona-life.md](persona-life.md) §4). Пишет ход ответа
 (`canon` плана, без дублей); активные видны во всех чатах; владелец правит и отклоняет.
 
+### `persona_film`
+Фильм, который персонаж видел (миграция `0021`, [persona-life.md](persona-life.md) «Фильмотека»):
+`persona_id` (CASCADE), `title`, `title_key` (название строчными, пробелы сжаты), `year` (0 —
+неизвестен), `genres`, `source` (`nas | vera | owner`), `favorite`. Уникально `(persona_id,
+title_key, year)`.
+
 ### `channel`
 Аккаунт мессенджера, через который говорит персонаж: `persona_id`, `kind` (`telegram_user |
 instagram | whatsapp`, с `0009`), `title`, `status` (`new | connected | error | disabled |

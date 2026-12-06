@@ -201,6 +201,10 @@ LoginStep = {channel: Channel,
 | POST | `/personas/{id}/days/{YYYY-MM-DD}/plan` | спланировать заново (задача `agent.plan_day`, `force`) → 202 `{queued, day}`; 400 — Планировщик выключен (у агента `life` нет модели) |
 | GET | `/personas/{id}/canon?status=active\|rejected` | → `{items: [Canon]}` от новых к старым; `Canon` — `{id, fact, status, chat_id, event_id, source, vera_event_ids, created_at}` |
 | PATCH | `/personas/{id}/canon/{canon}` | `{fact?, status?}` → `Canon` |
+| GET | `/personas/{id}/films?q=` | → `{count, last, favorites, items}`; `Film` — `{id, title, year, genres, source, favorite}`; `items` — поиск по `q` (название, жанр, год) или 100 новых ([persona-life.md](persona-life.md) «Фильмотека») |
+| PUT | `/personas/{id}/films` | `{source: nas|vera|owner, text?, items?}` — по фильму в строке «Название (год) — жанр» → `{added, count}`; пусто — 400 |
+| PATCH | `/personas/{id}/films/{film}` | `{favorite}` → `Film` |
+| DELETE | `/personas/{id}/films/{film}` | 204 |
 
 ```ts
 PersonaLife = {routine: [{days: number[] /* 0 = пн */, start: "ЧЧ:ММ", end: "ЧЧ:ММ",

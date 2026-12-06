@@ -66,6 +66,7 @@ export const qk = {
   arcs: (id: number) => ['personas', id, 'life', 'arcs'] as const,
   days: (id: number) => ['personas', id, 'life', 'days'] as const,
   canon: (id: number) => ['personas', id, 'life', 'canon'] as const,
+  films: (id: number, q = '') => ['personas', id, 'life', 'films', q] as const,
   media: (id: number) => ['personas', id, 'media'] as const,
   mediaList: (id: number, source: string, kind: string) => ['personas', id, 'media', source, kind] as const,
   models: ['models'] as const,

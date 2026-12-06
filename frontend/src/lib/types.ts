@@ -734,6 +734,26 @@ export interface DaysResponse {
   items: PersonaDay[];
 }
 
+/** A film she has seen (docs/persona-life.md «Фильмотека»). */
+export interface Film {
+  id: number;
+  title: string;
+  year: number | null;
+  genres: string;
+  /** nas — his film shelf; vera — from his messages; owner — added by hand. */
+  source: 'nas' | 'vera' | 'owner';
+  favorite: boolean;
+}
+
+export interface FilmsResponse {
+  count: number;
+  /** The film she saw «the other day»: the same for three days. */
+  last: Film | null;
+  favorites: Film[];
+  /** The search result, or the newest films without a search. */
+  items: Film[];
+}
+
 export interface CanonFact {
   id: number;
   fact: string;

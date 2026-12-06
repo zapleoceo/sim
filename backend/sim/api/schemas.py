@@ -203,6 +203,26 @@ class CanonPatchIn(Struct):
     status: Literal["active", "rejected"] | UnsetType = UNSET
 
 
+class FilmItemIn(Struct, forbid_unknown_fields=True):
+    title: Annotated[str, Meta(min_length=1, max_length=300)]
+    year: Annotated[int, Meta(ge=0, le=2100)] = 0
+    genres: Annotated[str, Meta(max_length=200)] = ""
+    favorite: bool = False
+
+
+class FilmsIn(Struct, forbid_unknown_fields=True):
+    """Her films to add (docs/persona-life.md «Фильмотека»): `text` — one per line
+    («Название (2010) — драма»), and/or `items`; `source` — where the list came from."""
+
+    source: Literal["nas", "vera", "owner"] = "owner"
+    text: Annotated[str, Meta(max_length=500_000)] = ""
+    items: list[FilmItemIn] = field(default_factory=list)
+
+
+class FilmPatchIn(Struct, forbid_unknown_fields=True):
+    favorite: bool
+
+
 class AgentIn(Struct, forbid_unknown_fields=True):
     """One agent's settings (docs/agents.md). `model` null = the registry default, "" = not
     used; `key_tier` null = the default tier; an empty `prompt` = the default prompt;

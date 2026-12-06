@@ -14,6 +14,7 @@ from sim.api.routes import (
     diary,
     dima_preview,
     events,
+    films,
     hooks,
     life,
     media,
@@ -25,4 +26,5 @@ API_ROUTES: list[Any] = [
     *auth.ROUTES, *chats.ROUTES, *persona.ROUTES, *life.ROUTES, *channels.ROUTES,
     *media.ROUTES, *clients.ROUTES, *events.ROUTES, *agents.ROUTES, *diary.ROUTES,
     *hooks.ROUTES, *contacts.ROUTES, *calls.ROUTES, *stickers.ROUTES, *dima_preview.ROUTES,
+    *films.ROUTES,
 ]
