@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.call_scope import call_scope
 from sim.db.models import Chat, Client, Persona, ReplyRun
 from sim.db.session import transaction
-from sim.domain.agent_prompts import PHOTO_ASKED_MARK
+from sim.domain.agent_prompts import NOTE_ASKED_MARK, PHOTO_ASKED_MARK, VIDEO_ASKED_MARK
 from sim.domain.agents import AgentKey, agent_config
 from sim.domain.ai_gate import AiBlock, ai_block
 from sim.domain.enums import EventKind, LlmPurpose, RunStatus
@@ -46,29 +46,33 @@ from sim.domain.grammar import gendered
 from sim.domain.memory import with_notes
 from sim.domain.plan import (
     GenerateSpec,
+    MediaAction,
     PhotoAction,
     ReplyPlan,
     TextAction,
+    VideoAction,
+    VideoNoteAction,
     reply_plan_schema,
 )
 from sim.domain.presence import THINKING
 from sim.events import append_event
 from sim.ports import ChatMessage, ChatPart, PortError
 from sim.services.actions import ActionContext, ApplyResult, handler_for
+from sim.services.capabilities import Capabilities
 from sim.services.context.builder import ContextBuilder, ReplyContext, speakers_of
 from sim.services.context.facts import to_local
 from sim.services.context.render import one_line
 from sim.services.context.window import local_day
 from sim.services.deps import Deps
 from sim.services.follow_up import apply_next
-from sim.services.guard import Guard
+from sim.services.guard import MEDIA_WORDS, Guard
 from sim.services.initiative import plan_her_call
 from sim.services.life.canon import add_canon
 from sim.services.life.store import load_days
 from sim.services.llm_log import describe_messages, logged_call
 from sim.services.memory.life import recall_life
 from sim.services.memory.recall import Recollection, recollect
-from sim.services.plan_check import PlanError, validated_plan
+from sim.services.plan_check import MEDIA_RULES, PlanError, validated_plan
 from sim.services.presence import mark_read, show_busy, stop_busy
 from sim.services.queue import after_commit
 from sim.services.turn_state import Unanswered, newer_client_message, unanswered
@@ -85,22 +89,46 @@ REPAIR_NOTE = ("Ответ не подошёл: {errors}. Верни испра�
                "без текста вокруг.")
 BLOCKED_NOTE = ("Проверка не пропустила этот ответ: {reason}. Напиши другой ответ без этой "
                 "ошибки, снова JSON-планом.")
-ASKED_PHOTO_NOTE = "он просил фото, модель дважды отказала — фото того, что вижу, собрал код"
+ASKED_MEDIA_NOTE = ("он просил {what}, модель дважды отказала — {what} того, что вижу, "
+                    "собрал код")
 ASKED_PHOTO_CAPTION = "держи)"
 LINE_HEAD = re.compile(r"^\[[^\]]*\]\s*[^:]{1,60}:\s*")     # «[06.12 23:17] Дима: »
+# What the guard says he asks for (rule 6) → what code sends after a second refusal.
+ASKED_MEDIA: dict[str, type[MediaAction]] = {
+    PHOTO_ASKED_MARK: PhotoAction,
+    VIDEO_ASKED_MARK: VideoAction,
+    NOTE_ASKED_MARK: VideoNoteAction,
+}
+MEDIA_TYPES = {PhotoAction: "photo", VideoAction: "video", VideoNoteAction: "video_note"}
 
 
-def asked_photo_plan(asked: str) -> ReplyPlan:
-    """The guard found twice that he asks for a photo and the answer had none (the owner,
-    2026-12-06: «СимДима всё равно не шлёт фото»): a photo of what she sees, with a short line,
-    instead of a third refusal (docs/reply.md, «Просьба прислать фото»)."""
+def asked_kind(reason: str) -> type[MediaAction] | None:
+    return next((kind for mark, kind in ASKED_MEDIA.items() if reason.startswith(mark)), None)
+
+
+def can_make(kind: type[MediaAction], caps: Capabilities) -> bool:
+    """She may send a new one of this kind now (the same switches as the plan check)."""
+    rule = MEDIA_RULES[kind]
+    return (rule.allowed(caps) and rule.generate(caps)
+            and not (kind is VideoNoteAction and caps.camera_block))
+
+
+def asked_media_plan(asked: str, kind: type[MediaAction],
+                     caps: Capabilities) -> ReplyPlan | None:
+    """The guard found twice that he asks for a photo, a video or a video note and the answer
+    had none (the owner, 2026-12-06: «СимДима всё равно не шлёт фото»): a new one of what she
+    sees, with a short line, instead of a third refusal (docs/reply.md, «Просьба прислать
+    фото»). A video or a video note she can not make now falls back to a photo; None when not
+    even a photo can be made."""
+    chosen = next((k for k in (kind, PhotoAction) if can_make(k, caps)), None)
+    if chosen is None:
+        return None
     request = one_line(LINE_HEAD.sub("", asked))[:300]
     prompt = (f"то, что он просит показать ({request}), — то, что сейчас перед тобой"
               if request else "то, что сейчас перед тобой")
-    return ReplyPlan(messages=[
-        PhotoAction(type="photo", generate=GenerateSpec(prompt=prompt, caption="то, что вижу",
-                                                         shot="view")),
-        TextAction(type="text", text=ASKED_PHOTO_CAPTION)])
+    media = chosen.model_validate({"type": MEDIA_TYPES[chosen], "generate": GenerateSpec(
+        prompt=prompt, caption="то, что вижу", shot="view")})
+    return ReplyPlan(messages=[media, TextAction(type="text", text=ASKED_PHOTO_CAPTION)])
 
 
 RECALLED_NOTE = ("recall: ты уже ⟨вспоминала|вспоминал⟩ в этом ходе — ответь собеседнику "
@@ -299,11 +327,15 @@ class ReplyService:
                         _message("user", BLOCKED_NOTE.format(reason=verdict.reason))]
         assert decision is not None
         reason = str(decision.verdicts[-1].get("reason", "")) if decision.verdicts else ""
-        if reason.startswith(PHOTO_ASKED_MARK) and turn.ctx.capabilities.photo_generate:
-            # He asks for a photo and the model refused twice: the photo goes, not a refusal.
-            asked = turn.ctx.client_lines[-1] if turn.ctx.client_lines else ""
-            decision.plan = asked_photo_plan(asked)
-            decision.verdicts.append({"ok": True, "reason": ASKED_PHOTO_NOTE, "attempt": 0})
+        kind = asked_kind(reason)
+        asked = turn.ctx.client_lines[-1] if turn.ctx.client_lines else ""
+        fallback = asked_media_plan(asked, kind, turn.ctx.capabilities) if kind else None
+        if fallback is not None:
+            # He asks for a photo / video / video note and the model refused twice: it goes.
+            decision.plan = fallback
+            what = MEDIA_WORDS[type(fallback.messages[0])]
+            decision.verdicts.append({"ok": True, "reason": ASKED_MEDIA_NOTE.format(what=what),
+                                      "attempt": 0})
             return decision
         decision.blocked = True
         return decision
