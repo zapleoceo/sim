@@ -13,11 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.clock import FixedClock
 from sim.config import Settings
 from sim.domain.enums import RunStatus
+from sim.domain.grammar import gendered
 from sim.ports import LifeAnswer, OwnMessage, PortError
 from sim.services.context.builder import ContextBuilder
 from sim.services.deps import Deps
 from sim.services.memory.life import (
     LIFE_HEADING,
+    LIFE_NOTE,
     LIFE_NOTHING,
     LIFE_RULE,
     life_author,
@@ -175,3 +177,15 @@ async def test_vera_thinks_when_the_server_says_so(settings: Settings) -> None:
     assert life.request["think"] is True and life.request["found"] == 1
     quick = await recall_life(FakeLifeMemory(), vera_settings(settings, 2), 2, "фильм", "male")
     assert "Что подсказывает" not in quick.text and quick.request["think"] is False
+
+
+def test_what_he_picked_is_his_and_is_named() -> None:
+    """The owner, 2026-12-07: «Фильмы брать из памяти, там должны быть» — the films he chose for
+    the open-air screenings are films he watched; Vera's «the announcement does not confirm a
+    viewing» must not end in «не знаю»."""
+    note = gendered(LIFE_NOTE, "male")
+    assert "Что ты сам выбирал, ставил, ждал, советовал или хвалил, — твоё" in note
+    assert "называй прямо, по названию" in note and "не повод отвечать «не знаю»" in note
+    rule = gendered(LIFE_RULE, "female")
+    assert "В query спрашивай о своих выборах и вкусах" in rule
+    assert "«фильмы, которые выбирала и хвалила»" in rule
