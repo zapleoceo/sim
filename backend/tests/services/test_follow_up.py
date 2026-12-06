@@ -192,7 +192,7 @@ async def test_what_she_sees_about_leading_him(db: AsyncSession, clock: FixedClo
     block = await lead_block(db, chat, client, persona, clock.now())
     assert "https://rcipm.com/r/dima" in block and NO_LINK not in block
     assert "напишешь ему по своей инициативе" in block and "«спросить про отпуск»" in block
-    assert "писала ему первой 1 раз(а) подряд" in block
+    assert "Твоих сообщений ему по своей инициативе подряд без ответа: 1." in block
 
 
 async def test_a_reply_turn_with_next_plans_her_touch(db: AsyncSession, deps: Deps,
