@@ -3,10 +3,11 @@
 reads this one card, so two pictures of the same event never disagree. Pure functions."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 
 from sim.db.models import Persona
-from sim.domain.life import Ambience, BusyLevel, PersonaLife
+from sim.domain.life import Ambience, BusyLevel, Outfit, PersonaLife
 from sim.domain.scene import Light, SceneCard
 from sim.services.context.facts import to_local
 from sim.services.life.agenda import Agenda, Slot
@@ -33,6 +34,8 @@ AMBIENCE_WORDS: tuple[tuple[Ambience, tuple[str, ...]], ...] = (
 )
 INDOOR = frozenset({Ambience.NONE, Ambience.QUIET_HOME, Ambience.KITCHEN, Ambience.CAFE,
                     Ambience.OFFICE, Ambience.CAR, Ambience.TRANSPORT})
+AT_HOME = frozenset({Ambience.NONE, Ambience.QUIET_HOME, Ambience.KITCHEN})
+HOME_WORD = "дом"                  # a wardrobe look worn at home says so in its name or occasions
 SLEEP_OUTFIT = "soft cotton pyjamas"
 HOME_OUTFIT = "simple home clothes: a soft grey knit sweater and dark leggings"
 # Outside, by month: cold (November-March), spring / autumn, summer.
@@ -65,9 +68,23 @@ def light_at(local: datetime) -> Light:
     return Light.EVENING_LAMP
 
 
-def default_outfit(local: datetime, indoors: bool, busy: BusyLevel) -> str:
+def wardrobe_outfit(wardrobe: Sequence[Outfit], at_home: bool) -> str:
+    """Without a plan, a look from her own wardrobe: at home the one worn «дома», anywhere else
+    (a cafe and an office too) the first other one (docs/persona-life.md, «Гардероб»).
+    "" = no wardrobe."""
+    home = [item for item in wardrobe
+            if HOME_WORD in f"{item.name} {item.occasions}".lower()]
+    out = [item for item in wardrobe if item not in home]
+    pick = (home or out) if at_home else (out or home)
+    return pick[0].outfit if pick else ""
+
+
+def default_outfit(local: datetime, indoors: bool, busy: BusyLevel,
+                   wardrobe: Sequence[Outfit] = (), *, at_home: bool = False) -> str:
     if indoors and busy == BusyLevel.AWAY and light_at(local) == Light.NIGHT:
         return SLEEP_OUTFIT
+    if outfit := wardrobe_outfit(wardrobe, at_home):
+        return outfit
     if indoors:
         return HOME_OUTFIT
     if local.month in (11, 12, 1, 2, 3):
@@ -116,7 +133,8 @@ def scene_at(now: datetime, day: Agenda, persona: Persona) -> SceneCard:
         day=day.day, event_id=slot.key, place=slot.place or HOME_PLACE,
         place_details=place_details(life, slot.place or HOME_PLACE), activity=slot.title,
         with_whom=slot.with_whom,
-        outfit=slot.outfit.strip() or default_outfit(local, indoors, slot.busy),
+        outfit=slot.outfit.strip() or default_outfit(
+            local, indoors, slot.busy, life.wardrobe, at_home=ambience in AT_HOME),
         light=light_at(local), ambience=ambience, busy=slot.busy, indoors=indoors,
         mood=slot.mood, mood_why=slot.mood_why,
     )

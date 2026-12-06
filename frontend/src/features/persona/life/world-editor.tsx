@@ -12,6 +12,7 @@ import { usePersonaId } from '../persona-scope';
 import { lifeApi } from './life-api';
 import { newHobby, newPerson, newPlace, newRoutineSlot, worldErrors } from './life-logic';
 import { HomeEditor, LookEditor } from './look-home-editor';
+import { LocationEditor, WardrobeEditor } from './place-wardrobe-editor';
 import { RowsEditor, type Column } from './rows-editor';
 
 const ROUTINE_COLUMNS: Column<RoutineSlot>[] = [
@@ -41,7 +42,7 @@ const PLACE_COLUMNS: Column<Place>[] = [
   { key: 'details', label: 'Подробности', kind: 'textarea', width: 'minmax(12rem,3fr)' },
 ];
 
-/** Распорядок, Люди, Увлечения, Места, Облик, Дом: one document (`persona.life`), one Save. */
+/** Распорядок, Люди, Увлечения, Места, Место, Облик, Гардероб, Дом: one document (`persona.life`), one Save. */
 export function WorldEditor({ life }: { life: PersonaLife }) {
   const queryClient = useQueryClient();
   const personaId = usePersonaId();
@@ -66,7 +67,9 @@ export function WorldEditor({ life }: { life: PersonaLife }) {
           <TabsTrigger value="people">Люди ({draft.people.length})</TabsTrigger>
           <TabsTrigger value="hobbies">Увлечения ({draft.hobbies.length})</TabsTrigger>
           <TabsTrigger value="places">Места ({draft.places.length})</TabsTrigger>
+          <TabsTrigger value="location">Город и климат</TabsTrigger>
           <TabsTrigger value="look">Облик</TabsTrigger>
+          <TabsTrigger value="wardrobe">Гардероб ({draft.wardrobe.length})</TabsTrigger>
           <TabsTrigger value="home">Дом ({draft.home.rooms.length})</TabsTrigger>
         </TabsList>
         <TabsContent value="routine">
@@ -85,8 +88,14 @@ export function WorldEditor({ life }: { life: PersonaLife }) {
           <RowsEditor title="Места" rows={draft.places} columns={PLACE_COLUMNS} onChange={set('places')}
             newRow={newPlace} addLabel="Добавить место" emptyText="Мест нет." />
         </TabsContent>
+        <TabsContent value="location">
+          <LocationEditor location={draft.location} onChange={set('location')} />
+        </TabsContent>
         <TabsContent value="look">
           <LookEditor look={draft.look} onChange={set('look')} />
+        </TabsContent>
+        <TabsContent value="wardrobe">
+          <WardrobeEditor wardrobe={draft.wardrobe} onChange={set('wardrobe')} />
         </TabsContent>
         <TabsContent value="home">
           <HomeEditor home={draft.home} onChange={set('home')} />

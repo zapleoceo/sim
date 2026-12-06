@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DayEvent, PersonaLife } from '@/lib/types';
 import {
-  addDays, currentEventIndex, dayErrors, dayTitle, EMPTY_LIFE, EMPTY_LOOK, joinNames, moodText, newDayEvent, newRoom, newRoutineSlot,
+  addDays, currentEventIndex, dayErrors, dayTitle, EMPTY_LIFE, EMPTY_LOCATION, EMPTY_LOOK, joinNames, moodText, newDayEvent, newOutfit,
+  newRoom, newRoutineSlot,
   span, splitNames, toMinutes, toggleDay, worldErrors,
 } from './life-logic';
 
@@ -40,6 +41,8 @@ describe('checks before saving', () => {
       places: [],
       look: EMPTY_LOOK,
       home: { details: '', rooms: [{ ...newRoom(), details: 'кровать' }] },
+      location: EMPTY_LOCATION,
+      wardrobe: [{ ...newOutfit(), name: 'гавайка' }, { ...newOutfit(), outfit: 'синяя рубашка' }],
     };
     expect(worldErrors(life)).toEqual([
       'Распорядок, строка 1: выберите дни',
@@ -47,6 +50,8 @@ describe('checks before saving', () => {
       'Распорядок, строка 2: начало и конец совпадают',
       'Люди, строка 1: укажите название',
       'Комнаты, строка 1: укажите название',
+      'Гардероб, строка 2: укажите название',
+      'Гардероб, строка 1: что надето',
     ]);
     expect(worldErrors({ ...EMPTY_LIFE, routine: [{ ...newRoutineSlot(), activity: 'кофе' }] })).toEqual([]);
   });
