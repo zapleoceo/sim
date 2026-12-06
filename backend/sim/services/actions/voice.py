@@ -3,7 +3,9 @@ The recording gets the background sound of her current scene (`tools.voice_note`
 owner turned it off (`persona.voice_ambience_enabled`) or she has no life to take a scene from.
 
 Synthesis happens in `prepare`, before the turn's transaction, so the voice keeps its place in
-the plan order. If TTS fails the same words go out as a text message (noted in the run)."""
+the plan order. If TTS fails in her voice, a cloned voice falls back to its prebuilt stand-in
+(docs/reply.md, «Голоса»); only when no voice works the same words go out as a text message
+(noted in the run)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -18,7 +20,7 @@ from sim.domain.enums import Author, LlmPurpose, MediaKind, MediaSource, Message
 from sim.domain.plan import VoiceAction, tts_style
 from sim.domain.presence import Busy, busy_with
 from sim.domain.speech import clamp_speed
-from sim.ports import PortError
+from sim.ports import AudioResult, PortError
 from sim.services.actions.base import ActionContext, ActionHandler, ApplyResult
 from sim.services.actions.text import enqueue_text
 from sim.services.deps import Deps
@@ -28,6 +30,7 @@ from sim.services.life.store import load_life
 from sim.services.llm_log import logged_call
 from sim.services.media_library import add_media
 from sim.services.outbox import enqueue_message
+from sim.services.voices import voices_to_speak
 
 VOICE_MIME = "audio/ogg"
 VOICE_FILE_NAME = "voice.ogg"
@@ -69,18 +72,8 @@ class VoiceHandler(ActionHandler):
 
     async def prepare(self, action: Any, ctx: ActionContext) -> Spoken | VoiceFailed:
         deps, persona = ctx.deps, ctx.persona
-        style = tts_style(persona.voice_style, action.style)
-        tts = agent_config(persona, AgentKey.TTS)
         try:
-            audio = await logged_call(
-                deps.sessions, purpose=LlmPurpose.TTS, model=tts.model,
-                request={"text": action.text, "voice": persona.voice_id,
-                         "style": style},
-                call=lambda: deps.speech.synthesize(text=action.text, voice=persona.voice_id,
-                                                    style=style, model=tts.model,
-                                                    key_tier=tts.key_tier),
-                chat_id=ctx.chat_id, reply_run_id=ctx.reply_run_id, key_tier=tts.key_tier,
-            )
+            audio = await self.synthesize(action, ctx)
             background = await voice_background(deps, persona)
             speed = clamp_speed(persona.voice_speed)
             if background is None:
@@ -90,6 +83,29 @@ class VoiceHandler(ActionHandler):
         except PortError as exc:
             return VoiceFailed(str(exc) or type(exc).__name__)
         return Spoken(data=ogg, duration_s=duration)
+
+    @staticmethod
+    async def synthesize(action: Any, ctx: ActionContext) -> AudioResult:
+        """TTS in her voice; if it fails and the voice has a stand-in (a cloned voice ->
+        its prebuilt one, `voices_to_speak`), the stand-in says it. The last error is raised:
+        only then the words go out as text."""
+        deps, persona = ctx.deps, ctx.persona
+        style = tts_style(persona.voice_style, action.style)
+        tts = agent_config(persona, AgentKey.TTS)
+        failure: PortError | None = None
+        for voice in voices_to_speak(persona.voice_id):
+            try:
+                return await logged_call(
+                    deps.sessions, purpose=LlmPurpose.TTS, model=tts.model,
+                    request={"text": action.text, "voice": voice, "style": style},
+                    call=lambda voice=voice: deps.speech.synthesize(
+                        text=action.text, voice=voice, style=style, model=tts.model,
+                        key_tier=tts.key_tier),
+                    chat_id=ctx.chat_id, reply_run_id=ctx.reply_run_id, key_tier=tts.key_tier,
+                )
+            except PortError as exc:
+                failure = exc
+        raise failure or PortError("no voice to speak with")
 
     async def apply(self, session: AsyncSession, action: Any, prepared: Any,
                     ctx: ActionContext, result: ApplyResult) -> None:

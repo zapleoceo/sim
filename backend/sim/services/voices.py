@@ -93,13 +93,26 @@ def is_voice(voice_id: str) -> bool:
     return voice_id in VOICE_IDS
 
 
+def stand_in(voice_id: str) -> str:
+    """The prebuilt voice that speaks for a cloned one where the clone can not: in calls
+    (Live needs tier 3) and when TTS fails with the clone. "" = none (a prebuilt voice)."""
+    voice = _BY_ID.get(voice_id)
+    return "" if voice is None else voice.call_voice
+
+
 def voice_for_calls(voice_id: str) -> str:
-    """The voice of her calls: her own, or the prebuilt stand-in of a voice Live can not
-    speak (a replicated one)."""
+    """The voice of her calls: her own, or the stand-in of a voice Live can not speak (a
+    replicated one)."""
     voice = _BY_ID.get(voice_id)
     if voice is None or voice.live:
         return voice_id
-    return voice.call_voice
+    return stand_in(voice_id)
+
+
+def voices_to_speak(voice_id: str) -> tuple[str, ...]:
+    """Her voice for a voice note, then its stand-in: a failed clone still sends a voice
+    note, not text (the owner, 2026-12-06)."""
+    return tuple(dict.fromkeys(v for v in (voice_id, stand_in(voice_id)) if v))
 
 
 class SampleCache:
