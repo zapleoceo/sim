@@ -68,7 +68,8 @@ may_leave_read, after_missed_call, night_dnd}`; `{}` — всё по умолч�
 
 ### `persona_canon`
 Факт о себе, который она придумала в переписке (миграция `0003`): `persona_id`, `fact`,
-`chat_id`, `event_id` (сообщение-триггер), `status` (`active | rejected`). Пишет ход ответа
+`chat_id`, `event_id` (сообщение-триггер), `status` (`active | rejected`). `source` (`invented | vera`, `0018`)
+и `vera_event_ids` (JSONB, события Веры факта `vera`) — откуда факт ([persona-life.md](persona-life.md) §4). Пишет ход ответа
 (`canon` плана, без дублей); активные видны во всех чатах; владелец правит и отклоняет.
 
 ### `channel`

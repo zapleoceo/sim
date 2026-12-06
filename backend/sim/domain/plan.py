@@ -99,7 +99,13 @@ class ClientFact(_Strict):
 
 class SelfFact(_Strict):
     fact: str = Field(min_length=3, max_length=300,
-                      description="A new durable fact she invented about herself in this answer.")
+                      description="A new durable fact she told about herself in this answer.")
+    source: Literal["invented", "vera"] = Field(
+        default="invented", description="'vera' only when the fact is in her own messages shown "
+                                        "in «Из твоей жизни» (their event numbers in "
+                                        "vera_events); otherwise 'invented'.")
+    vera_events: list[int] = Field(default_factory=list, max_length=8,
+                                   description="Event numbers of those messages.")
 
 
 class RecallSpec(_Strict):

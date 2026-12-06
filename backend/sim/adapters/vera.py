@@ -23,6 +23,10 @@ def message_text(preview: str) -> str:
     return " ".join(SEPARATOR.sub(" ", text).split())
 
 
+def _event_id(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 class VeraMemory:
     def __init__(self, url: str, secret: str, *, timeout_s: float,
                  transport: httpx.AsyncBaseTransport | None = None) -> None:
@@ -39,7 +43,8 @@ class VeraMemory:
             response.raise_for_status()
             results = response.json()["results"]
             found = [OwnMessage(day=str(item.get("occurred_at") or "")[:10],
-                                text=message_text(str(item.get("content_preview") or "")))
+                                text=message_text(str(item.get("content_preview") or "")),
+                                event_id=_event_id(item.get("event_id")))
                      for item in results]
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise PortError(f"Вера не ответила: {type(exc).__name__}") from exc

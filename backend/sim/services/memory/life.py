@@ -26,7 +26,8 @@ LIFE_NOTE = (
     "Отвечай так же, как в них: та же длина, те же словечки и смайлы. Если прямого ответа тут "
     "нет — не говори, что не помнишь или не знаешь: уверенно и правдоподобно додумай в духе "
     "этих сообщений, своей жизни и канона и запиши придуманное в canon, чтобы в следующий раз "
-    "ответить так же.")
+    "ответить так же. В canon помечай источник: факт прямо из этих сообщений — source \"vera\" и "
+    "их номера [событие N] в vera_events; додуманное — source \"invented\".")
 LIFE_NOTHING = "Твоих сообщений об этом не нашлось."
 # Added to the reply rules of such a persona (sim/services/context/builder.py).
 LIFE_RULE = """
@@ -46,14 +47,20 @@ def life_author(settings: Settings, persona_id: int) -> int | None:
 @dataclass(frozen=True)
 class LifeRecall:
     text: str = ""                                          # "" = not a Vera persona
-    request: dict[str, Any] = field(default_factory=dict)   # for the run's record
+    # For the run's record; "events" — the Vera events shown, the only ones a canon fact may
+    # cite as its source (sim/services/life/canon.py).
+    request: dict[str, Any] = field(default_factory=dict)
 
 
 def _lines(found: list[OwnMessage]) -> list[str]:
+    """«- 2026-06-28 [событие 476468]: текст»."""
     lines = []
-    for item in found[:LIFE_LIMIT]:
+    for item in found:
         text = one_line(item.text)[:LIFE_TEXT_CHARS]
-        lines.append(f"- {item.day}: {text}" if item.day else f"- {text}")
+        marks = [item.day] if item.day else []
+        if item.event_id is not None:
+            marks.append(f"[событие {item.event_id}]")
+        lines.append(f"- {' '.join(marks)}: {text}" if marks else f"- {text}")
     return lines
 
 
@@ -72,7 +79,9 @@ async def recall_life(memory: LifeMemoryPort | None, settings: Settings, persona
             settings.vera_timeout_s)
     except (PortError, TimeoutError) as exc:
         request["error"] = str(exc) or type(exc).__name__
-    request["found"] = len(found)
-    body = _lines(found) or [LIFE_NOTHING]
+    shown = found[:LIFE_LIMIT]
+    request["found"] = len(shown)
+    request["events"] = [item.event_id for item in shown if item.event_id is not None]
+    body = _lines(shown) or [LIFE_NOTHING]
     return LifeRecall(text="\n".join([LIFE_HEADING, *body, gendered(LIFE_NOTE, gender)]),
                       request=request)

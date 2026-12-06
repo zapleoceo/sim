@@ -734,6 +734,9 @@ export interface CanonFact {
   status: 'active' | 'rejected';
   chat_id: number | null;
   event_id: number | null;
+  /** invented — the persona made it up; vera — from the real person's own messages (docs/memory.md). */
+  source: 'invented' | 'vera';
+  vera_event_ids: number[];
   created_at: string;
 }
 

@@ -402,9 +402,10 @@ class ReplyService:
             await handler_for(action).apply(session, action, ready, actx, result)
         now = self.deps.clock.now()
         if decision.plan.canon:
-            await add_canon(session, persona_id=turn.persona.id,
-                            facts=[fact.fact for fact in decision.plan.canon],
-                            chat_id=turn.chat_id, event_id=run.trigger_event_id)
+            life = (turn.recall.request.get("life") or {}) if turn.recall is not None else {}
+            await add_canon(session, persona_id=turn.persona.id, facts=decision.plan.canon,
+                            chat_id=turn.chat_id, event_id=run.trigger_event_id,
+                            vera_shown=frozenset(life.get("events", [])))
         if decision.plan.remember:
             # «Заметки дня»: seen by the next turn at once, read by the night summary.
             chat.day_notes = with_notes(chat.day_notes, local_day(now, turn.persona.timezone),

@@ -47,7 +47,12 @@ const ARC: Arc = {
 };
 
 const CANON: CanonFact = {
-  id: 7, fact: 'Соседскую собаку зовут Рекс', status: 'active', chat_id: 1, event_id: 5, created_at: '2026-11-20T10:00:00Z',
+  id: 7, fact: 'Соседскую собаку зовут Рекс', status: 'active', chat_id: 1, event_id: 5, source: 'invented', vera_event_ids: [],
+  created_at: '2026-11-20T10:00:00Z',
+};
+/** From the real person's own messages in Vera (docs/memory.md, «Память Веры»). */
+const FROM_VERA: CanonFact = {
+  ...CANON, id: 8, fact: 'Недавно пересматривал Дюну', source: 'vera', vera_event_ids: [501],
 };
 
 function backend(extra: Record<string, (req: FakeRequest) => unknown> = {}): FakeRequest[] {
@@ -216,6 +221,15 @@ describe('LifeSection', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Отклонить: Соседскую собаку зовут Рекс' }));
     await waitFor(() => expect(log.filter((r) => r.method === 'PATCH')).toHaveLength(1));
     expect(log.find((r) => r.method === 'PATCH')?.body).toEqual({ status: 'rejected' });
+  });
+
+  it('marks a canon fact taken from Vera, a made-up one has no mark', async () => {
+    backend({ 'GET /api/personas/1/canon': () => ({ items: [FROM_VERA, CANON] }) });
+    await renderWithApp(<PersonaIdProvider id={1}><LifeSection /></PersonaIdProvider>);
+    const vera = (await screen.findByText('Недавно пересматривал Дюну')).closest('li');
+    const invented = screen.getByText('Соседскую собаку зовут Рекс').closest('li');
+    expect(vera && within(vera).getByText('из Веры')).toHaveAttribute('title', 'Из его сообщений в Вере: событие 501');
+    expect(invented && within(invented).queryByText('из Веры')).toBeNull();
   });
 });
 

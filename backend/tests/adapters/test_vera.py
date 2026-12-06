@@ -36,7 +36,8 @@ async def test_asks_for_his_own_messages_only_without_an_llm_answer() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         return httpx.Response(200, json={"answer": "", "results": [
-            {"occurred_at": "2026-06-28 12:24:56+00:00", "content_preview": PREVIEW},
+            {"event_id": 476468, "occurred_at": "2026-06-28 12:24:56+00:00",
+             "content_preview": PREVIEW},
             {"occurred_at": None, "content_preview": "Author: Я --- "},
         ]})
 
@@ -44,7 +45,8 @@ async def test_asks_for_his_own_messages_only_without_an_llm_answer() -> None:
     found = await vera.own_messages("какой фильм смотрел", author_id=18, limit=8)
     await vera.aclose()
 
-    assert found == [OwnMessage(day="2026-06-28", text="вчера смотрели Дюну, огонь )")]
+    assert found == [OwnMessage(day="2026-06-28", text="вчера смотрели Дюну, огонь )",
+                                event_id=476468)]
     [request] = seen
     assert str(request.url) == "http://vera:8000/search"
     assert request.headers["X-Internal-Secret"] == "synthetic-secret"
