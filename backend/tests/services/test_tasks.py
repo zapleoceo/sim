@@ -16,7 +16,13 @@ from sim.config import Settings
 from sim.db.models import Client
 from sim.services.attention.schedule import request_check
 from sim.services.deps import Deps, get_deps, reset_deps, set_deps
-from sim.services.voices import GEMINI_VOICES, VOICE_IDS, is_voice
+from sim.services.voices import (
+    CLONED_VOICES,
+    GEMINI_VOICES,
+    VOICE_IDS,
+    is_voice,
+    voice_for_calls,
+)
 from sim.tasks import agent
 from sim.tasks.app import conninfo, make_app
 from sim.tasks.queue import (
@@ -140,8 +146,18 @@ def test_deps_registry(deps: Deps) -> None:
 
 
 def test_voices_list() -> None:
-    assert len(GEMINI_VOICES) == 30 and len(VOICE_IDS) == 30
+    assert len(GEMINI_VOICES) == 30 and len(VOICE_IDS) == 30 + len(CLONED_VOICES)
     assert is_voice("Vindemiatrix") and is_voice("Kore") and not is_voice("Alice")
+
+
+def test_a_cloned_voice_speaks_notes_and_hands_calls_to_a_prebuilt_one() -> None:
+    """docs/reply.md «Голоса»: Gemini Live needs paid tier 3 for a replicated voice, so a call
+    of a persona with «Дима (клон)» uses its prebuilt stand-in; prebuilt voices are their own."""
+    clone = CLONED_VOICES[0]
+    assert is_voice(clone.id) and clone.id.startswith("voice_") and not clone.live
+    assert clone.label == "Дима (клон) — живой голос владельца, мужской"
+    assert voice_for_calls(clone.id) == clone.call_voice and is_voice(clone.call_voice)
+    assert voice_for_calls("Achird") == "Achird" and voice_for_calls("") == ""
 
 
 async def test_reply_task_runs_the_service(db: AsyncSession, deps: Deps, fakes: Fakes,

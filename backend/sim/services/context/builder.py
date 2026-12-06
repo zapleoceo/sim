@@ -82,6 +82,7 @@ from sim.services.life.render import LifeBlocks, life_blocks
 from sim.services.life.store import load_life
 from sim.services.media_library import catalog_for_chat
 from sim.services.stickers import chat_stickers, stickers_block
+from sim.services.voices import voice_for_calls
 from sim.services.writing import style_block, writing_mode
 
 MIN_TIMELINE_TOKENS = 2_000
@@ -510,7 +511,7 @@ class ContextBuilder:
                       else gendered(CALL_PICKUP.get(persona.language, DEFAULT_PICKUP),
                                     persona.gender)),
             nudge=CALL_NUDGE.get(persona.language, DEFAULT_NUDGE),
-            language=persona.language, voice=persona.voice_id, model=live.model,
+            language=persona.language, voice=voice_for_calls(persona.voice_id), model=live.model,
             max_seconds=self.settings.call_max_seconds, key_tier=live.key_tier,
             speed=float(persona.voice_speed or 1.0), record=bool(persona.call_recording),
             phone_sound=bool(persona.call_phone_sound),

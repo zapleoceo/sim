@@ -1,4 +1,5 @@
-"""Gemini TTS prebuilt voices accepted by the Broker (`POST /v1/speech`). The persona page
+"""The voices a persona can speak with: Gemini TTS prebuilt voices and the voices cloned in our
+Google project (`CLONED_VOICES`), both accepted by the Broker (`POST /v1/speech`). The persona page
 offers this list (`GET /api/voices`, filtered by gender and searched by tone) and plays a sample
 of each (`GET /api/voices/{id}/sample`); `persona.voice_id` must be one of the ids.
 
@@ -27,10 +28,15 @@ class Voice:
     id: str
     tone: str
     gender: VoiceGender
+    title: str = ""             # the name in the list; empty = the id
+    # Gemini Live can speak it; a replicated voice needs paid tier 3 there, so a call uses
+    # `call_voice` instead (`voice_for_calls`).
+    live: bool = True
+    call_voice: str = ""
 
     @property
     def label(self) -> str:
-        return f"{self.id} — {self.tone}, {GENDER_WORDS[self.gender]}"
+        return f"{self.title or self.id} — {self.tone}, {GENDER_WORDS[self.gender]}"
 
     def view(self) -> dict[str, str]:
         return {"id": self.id, "label": self.label, "gender": self.gender.value,
@@ -70,11 +76,30 @@ GEMINI_VOICES: tuple[Voice, ...] = (
     Voice("Sadaltager", "знающий", M),
     Voice("Sulafat", "тёплый", F),
 )
-VOICE_IDS: frozenset[str] = frozenset(voice.id for voice in GEMINI_VOICES)
+# Voices replicated from a real person's recording in our Google project (`POST /v1beta/voices`
+# with the person's consent recording; docs/reply.md, «Голоса»). The Broker passes the id to
+# Gemini TTS (voice notes, samples); Gemini Live needs paid tier 3 for them (refused on
+# 2026-12-06), so calls keep a prebuilt voice. Google drops a voice a year after its last use.
+CLONED_VOICES: tuple[Voice, ...] = (
+    Voice("voice_o5dxpbotuar3", "живой голос владельца", M, title="Дима (клон)", live=False,
+          call_voice="Achird"),
+)
+VOICES: tuple[Voice, ...] = (*GEMINI_VOICES, *CLONED_VOICES)
+VOICE_IDS: frozenset[str] = frozenset(voice.id for voice in VOICES)
+_BY_ID = {voice.id: voice for voice in VOICES}
 
 
 def is_voice(voice_id: str) -> bool:
     return voice_id in VOICE_IDS
+
+
+def voice_for_calls(voice_id: str) -> str:
+    """The voice of her calls: her own, or the prebuilt stand-in of a voice Live can not
+    speak (a replicated one)."""
+    voice = _BY_ID.get(voice_id)
+    if voice is None or voice.live:
+        return voice_id
+    return voice.call_voice
 
 
 class SampleCache:

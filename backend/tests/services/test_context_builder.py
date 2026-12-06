@@ -298,7 +298,8 @@ async def test_a_male_persona_speaks_about_himself_as_a_man(
     her = await make_chat(db)
     him = await make_chat(db, await make_persona(db, name="Дмитрий", gender="male",
                                                  birth_date=date(1990, 3, 3),
-                                                 call_phone_sound=True))
+                                                 call_phone_sound=True,
+                                                 voice_id="voice_o5dxpbotuar3"))
     builder = ContextBuilder(clock, settings)
 
     her_call, his_call = (await builder.for_call(db, her.id), await builder.for_call(db, him.id))
@@ -309,6 +310,8 @@ async def test_a_male_persona_speaks_about_himself_as_a_man(
     assert "родился 3 марта 1990" in his_call.system
     # «Живой звук» is his setting only (docs/calls.md); repeating a past call is off for both.
     assert his_call.phone_sound and not her_call.phone_sound
+    # His cloned voice is for voice notes; Live can not speak it, his calls use its stand-in.
+    assert (his_call.voice, her_call.voice) == ("Achird", "Vindemiatrix")
     assert "уже говорил в них" in his_call.system and "уже говорила в них" in her_call.system
     his_own = await builder.for_call(db, him.id, outgoing_topic="соскучился")
     assert "# Это ты позвонил\n- Ты сам набрал его. Повод: соскучился." in his_own.system

@@ -30,7 +30,7 @@ from sim.services.appearance import describe_appearance
 from sim.services.generation import reference_ids
 from sim.services.llm_log import logged_call
 from sim.services.persona_clone import PersonaNameTaken, clone_persona
-from sim.services.voices import GEMINI_VOICES, SAMPLE_TEXT, SAMPLES, is_voice
+from sim.services.voices import SAMPLE_TEXT, SAMPLES, VOICES, is_voice
 
 Json = dict[str, Any]
 NAME_TAKEN = "Персонаж с таким именем уже есть"
@@ -137,7 +137,7 @@ async def list_models(ctx: ApiContext) -> Json:
 
 @get("/voices")
 async def list_voices() -> Json:
-    return {"items": [v.view() for v in GEMINI_VOICES]}
+    return {"items": [v.view() for v in VOICES]}
 
 
 @get("/voices/{voice_id:str}/sample")

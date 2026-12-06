@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.db.models import LlmCall, Persona
 from sim.domain.enums import LlmPurpose
 from sim.ports import ModelInfo, PortError
-from sim.services.voices import GEMINI_VOICES, SAMPLE_TEXT, SAMPLES, SampleCache
+from sim.services.voices import SAMPLE_TEXT, SAMPLES, VOICES, SampleCache
 from tests.api.fakes import FakeDeps
 from tests.api.helpers import ApiClient, World, pp
 from tests.fakes.ai import FakeSpeech
@@ -86,13 +86,14 @@ async def test_voices(api: ApiClient) -> None:
     voices = await api.get("/api/voices")
     assert voices.status_code == 200
     items = voices.json()["items"]
-    assert len(items) == len(GEMINI_VOICES) > 0
+    assert len(items) == len(VOICES) > 30            # the prebuilt ones and the cloned ones
     assert all(set(item) == {"id", "label", "gender", "tone"} for item in items)
     assert {item["gender"] for item in items} == {"female", "male"}
     by_id = {item["id"]: item for item in items}
     assert by_id["Vindemiatrix"] == {"id": "Vindemiatrix", "gender": "female", "tone": "нежный",
                                      "label": "Vindemiatrix — нежный, женский"}
     assert by_id["Puck"]["label"] == "Puck — бодрый, мужской"
+    assert by_id["voice_o5dxpbotuar3"]["label"].startswith("Дима (клон) — ")
 
 
 @pytest.fixture
