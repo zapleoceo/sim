@@ -54,12 +54,12 @@ async def update_life(persona_id: int, data: dict[str, Any], db: AsyncSession) -
         life = PersonaLife.model_validate(data)
     except ValidationError as exc:
         raise ClientException(detail=pydantic_errors(exc)) from exc
-    # A look's photo: a file of her own library, private from now on (docs/persona-life.md).
+    # A look's or a room's photo: a file of her own library, private from now on
+    # (docs/persona-life.md, «Гардероб», «Облик и дом»).
     try:
-        await make_private(db, persona.id, [item.media_id for item in life.wardrobe
-                                            if item.media_id is not None])
+        await make_private(db, persona.id, life.own_photo_ids())
     except ForeignMedia as exc:
-        raise ClientException(detail=f"Гардероб: фото {exc}") from exc
+        raise ClientException(detail=f"Гардероб или дом: фото {exc}") from exc
     persona.life = life.model_dump(mode="json")
     await db.flush()
     return life.model_dump(mode="json")
