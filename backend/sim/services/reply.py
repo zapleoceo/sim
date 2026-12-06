@@ -284,11 +284,13 @@ class ReplyService:
             repair = [*messages, _message("assistant", raw),
                       _message("user", REPAIR_NOTE.format(errors="; ".join(exc.errors)))]
             raw = await self._call_model(turn, repair)
-            return self._validate(turn, raw), raw
+            # Told once to send the photo he asks for; a second refusal still answers him.
+            return self._validate(turn, raw, photo_asked=False), raw
 
-    def _validate(self, turn: _Turn, raw: str) -> ReplyPlan:
+    def _validate(self, turn: _Turn, raw: str, *, photo_asked: bool = True) -> ReplyPlan:
+        asked = (turn.ctx.client_lines[-1] if photo_asked and turn.ctx.client_lines else "")
         plan = validated_plan(raw, catalog=turn.ctx.catalog, caps=turn.ctx.capabilities,
-                              stickers=turn.ctx.stickers)
+                              stickers=turn.ctx.stickers, asked=asked)
         if plan.wants_recall and turn.recall is not None:
             raise PlanError([gendered(RECALLED_NOTE, turn.persona.gender)])
         return plan

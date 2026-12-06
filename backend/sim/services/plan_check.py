@@ -23,6 +23,7 @@ from sim.domain.plan import (
     media_choice_errors,
     speech_errors,
 )
+from sim.domain.requests import asks_for_photo
 from sim.services.capabilities import Capabilities
 
 MAX_GENERATIONS_PER_TURN = 1
@@ -139,11 +140,31 @@ def sticker_errors(plan: ReplyPlan, stickers: AbstractSet[int]) -> list[str]:
     return errors
 
 
+PHOTO_ASKED = ("он прямо просит фото — пришли фото в этом ходе: то, что видишь "
+               "(generate.shot \"view\"), или себя; занятость и прошлые отказы в переписке — "
+               "не причина, не увиливай")
+
+
+def photo_request_errors(plan: ReplyPlan, asked: str, caps: Capabilities) -> list[str]:
+    """His newest message asks for a photo in so many words (sim/domain/requests.py) and she
+    may send one: the plan must have a photo or a video (docs/reply.md, «Просьбы»)."""
+    if plan.wants_recall or not asked or not (caps.photo or caps.photo_generate):
+        return []
+    if not asks_for_photo(asked):
+        return []
+    if any(isinstance(action, MediaAction) for action in plan.messages):
+        return []
+    return [PHOTO_ASKED]
+
+
 def validated_plan(text: str, *, catalog: Mapping[int, MediaKind],
-                   caps: Capabilities, stickers: AbstractSet[int] = frozenset()) -> ReplyPlan:
-    """Parse + check; raises PlanError with every problem found."""
+                   caps: Capabilities, stickers: AbstractSet[int] = frozenset(),
+                   asked: str = "") -> ReplyPlan:
+    """Parse + check; raises PlanError with every problem found. `asked` — his newest
+    message (a direct request for a photo must be answered with one)."""
     plan = parse_plan(text)
-    errors = plan_errors(plan, catalog=catalog, caps=caps, stickers=stickers)
+    errors = (plan_errors(plan, catalog=catalog, caps=caps, stickers=stickers)
+              + photo_request_errors(plan, asked, caps))
     if errors:
         raise PlanError(errors)
     return plan
