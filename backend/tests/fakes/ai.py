@@ -88,6 +88,7 @@ class FakeTranscriber:
 class FakeSpeech:
     error: Exception | None = None
     calls: list[dict[str, Any]] = field(default_factory=list)
+    failing_voices: set[str] = field(default_factory=set)     # these voices raise PortError
 
     async def synthesize(self, *, text: str, voice: str, style: str, model: str,
                          key_tier: str = "auto") -> AudioResult:
@@ -95,6 +96,8 @@ class FakeSpeech:
                            "key_tier": key_tier})
         if self.error is not None:
             raise self.error
+        if voice in self.failing_voices:
+            raise PortError(f"tts: voice {voice} failed")
         return AudioResult(data=b"RIFF" + text.encode(), mime="audio/wav", duration_s=2.0,
                            usage=Usage(model=model, cost_usd=0.002))
 

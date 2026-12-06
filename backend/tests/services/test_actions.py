@@ -52,6 +52,7 @@ from sim.services.actions.sticker import StickerHandler
 from sim.services.actions.text import TextHandler
 from sim.services.actions.voice import Spoken, VoiceFailed, VoiceHandler
 from sim.services.deps import Deps
+from sim.services.voices import CLONED_VOICES
 from tests.services.conftest import Fakes
 from tests.services.factories import all_rows, make_chat, make_media
 
@@ -162,6 +163,39 @@ async def test_voice_failure_falls_back_to_text(db: AsyncSession, deps: Deps,
     [message] = await messages_of(db, chat)
     assert (message.kind, message.text) == (MessageKind.TEXT, "приветик")
     assert "tts down" in result.notes[0]
+
+
+async def test_a_failed_clone_still_sends_a_voice_note_in_its_stand_in(
+        db: AsyncSession, deps: Deps, fakes: Fakes) -> None:
+    """docs/reply.md «Голоса»: TTS failing with «Дима (клон)» is retried with its prebuilt
+    stand-in — a voice note, not text (the owner, 2026-12-06)."""
+    chat, ctx = await context(db, deps)
+    clone = CLONED_VOICES[0]
+    ctx.persona.voice_id = clone.id
+    fakes.speech.failing_voices = {clone.id}
+    action = VoiceAction(type="voice", text="привет, это я")
+    handler = VoiceHandler()
+
+    prepared = await handler.prepare(action, ctx)
+    assert isinstance(prepared, Spoken)
+    assert [c["voice"] for c in fakes.speech.calls] == [clone.id, clone.call_voice]
+    result = ApplyResult()
+    await handler.apply(db, action, prepared, ctx, result)
+    [message] = await messages_of(db, chat)
+    assert message.kind == MessageKind.VOICE
+    calls = await all_rows(db, select(LlmCall).where(LlmCall.reply_run_id == ctx.reply_run_id)
+                           .order_by(LlmCall.id))
+    assert [c.request["voice"] for c in calls] == [clone.id, clone.call_voice]
+    assert calls[0].error and not calls[1].error
+
+    fakes.speech.failing_voices = {clone.id, clone.call_voice}          # nothing speaks
+    assert await handler.prepare(action, ctx) == VoiceFailed(
+        f"tts: voice {clone.call_voice} failed")
+    fakes.speech.calls.clear()
+    ctx.persona.voice_id = "Vindemiatrix"                                # a prebuilt voice
+    fakes.speech.failing_voices = {"Vindemiatrix"}
+    assert isinstance(await handler.prepare(action, ctx), VoiceFailed)
+    assert [c["voice"] for c in fakes.speech.calls] == ["Vindemiatrix"]  # no stand-in
 
 
 async def test_photo_from_the_catalog_goes_as_is(db: AsyncSession, deps: Deps) -> None:
