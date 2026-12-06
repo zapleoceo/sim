@@ -164,6 +164,7 @@ Compose сам задаёт `SIM_ENV=prod`, `SIM_DATABASE_URL`, `SIM_MEDIA_DIR`,
 | `SIM_VERA_INTERNAL_SECRET` | — | Внутренний секрет Веры (`INTERNAL_SECRET` её сервисов), заголовок `X-Internal-Secret` |
 | `SIM_VERA_MEMORY` | `{}` | JSON: какой персонаж чью память помнит, `{"2": 18}` (id персонажа → id человека в графе Веры) |
 | `SIM_VERA_TIMEOUT_S` | `10` | Сколько ждать Веру в ходе ответа, секунд |
+| `SIM_CLONED_VOICE_PERSONAS` | `{}` | JSON: клон голоса → персонажи, которым он дан, `{"voice_pj4pw8ivyagl": [2]}`; не указан — клон не предлагается никому, сохранить его нельзя ([reply.md](reply.md), «Голоса») |
 | `COMPOSE_FILE` | — | Только для памяти Веры: `docker-compose.yml:/etc/sim/compose.vera.yml` (ниже) |
 
 Только для CI: `SIM_PG_TEST_URL` (одноразовая база, `postgresql+psycopg://…@127.0.0.1/…`) и

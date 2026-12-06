@@ -69,7 +69,7 @@ export const qk = {
   media: (id: number) => ['personas', id, 'media'] as const,
   mediaList: (id: number, source: string, kind: string) => ['personas', id, 'media', source, kind] as const,
   models: ['models'] as const,
-  voices: ['voices'] as const,
+  voices: (personaId: number) => ['voices', personaId] as const,
   agentRegistry: ['agents', 'registry'] as const,
   agents: (id: number) => ['personas', id, 'agents'] as const,
 

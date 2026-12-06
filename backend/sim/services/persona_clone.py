@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.db.models import MediaAsset, Persona, PersonaArc, PersonaCanon
 from sim.domain.enums import CanonStatus, ClonePart, MediaKind, MediaSource
 from sim.ports import MediaStoragePort, PortError
+from sim.services.voices import is_cloned, stand_in
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +65,20 @@ class FieldsCopier:
         for name in self.fields:
             value = getattr(job.source, name)
             setattr(job.target, name, deepcopy(value))
+
+
+@dataclass(frozen=True)
+class VoiceCopier:
+    """The voice settings; a voice cloned from a real person is never handed to a new persona
+    (it is given per persona, SIM_CLONED_VOICE_PERSONAS): the copy speaks with its prebuilt
+    stand-in (an audit, 2026-12-06)."""
+
+    fields: FieldsCopier
+
+    async def copy(self, job: CloneJob) -> None:
+        await self.fields.copy(job)
+        if is_cloned(job.target.voice_id):
+            job.target.voice_id = stand_in(job.target.voice_id)
 
 
 class ArcsCopier:
@@ -126,9 +141,9 @@ COPIERS: dict[ClonePart, Copier] = {
     ClonePart.BASICS: FieldsCopier(("gender", "language", "timezone", "birth_date")),
     ClonePart.PROMPT: FieldsCopier(("prompt",)),
     ClonePart.AGENTS: FieldsCopier(("agents", "attention")),
-    ClonePart.VOICE: FieldsCopier(("voice_id", "voice_style", "voice_speed", "call_speed",
-                                   "voice_ambience_enabled", "call_recording", "call_phone_sound",
-                                   "call_recording_days")),
+    ClonePart.VOICE: VoiceCopier(FieldsCopier((
+        "voice_id", "voice_style", "voice_speed", "call_speed", "voice_ambience_enabled",
+        "call_recording", "call_phone_sound", "call_recording_days"))),
     ClonePart.GUARD: FieldsCopier(("guard_rules",)),
     ClonePart.APPEARANCE: FieldsCopier(("appearance",)),
     ClonePart.WORLD: FieldsCopier(("life",)),

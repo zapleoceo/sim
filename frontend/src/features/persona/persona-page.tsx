@@ -109,7 +109,7 @@ export function PersonaPage() {
   const { personaId } = route.useParams();
   const id = positiveInt(personaId) ?? 0;
   const persona = useQuery({ queryKey: qk.persona(id), queryFn: () => personaApi.get(id), enabled: id > 0 });
-  const voices = useQuery({ queryKey: qk.voices, queryFn: personaApi.voices, staleTime: Infinity });
+  const voices = useQuery({ queryKey: qk.voices(id), queryFn: () => personaApi.voices(id), enabled: id > 0, staleTime: Infinity });
 
   return (
     <Page width="wide" className="max-w-[1400px]">

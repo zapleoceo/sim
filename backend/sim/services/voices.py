@@ -1,6 +1,7 @@
 """The voices a persona can speak with: Gemini TTS prebuilt voices and the voices cloned in our
 Google project (`CLONED_VOICES`), both accepted by the Broker (`POST /v1/speech`). The persona page
-offers this list (`GET /api/voices`, filtered by gender and searched by tone) and plays a sample
+offers this list (`GET /api/voices?persona_id=`: a cloned voice only to the personas it is given
+to, `may_speak`; filtered by gender and searched by tone) and plays a sample
 of each (`GET /api/voices/{id}/sample`); `persona.voice_id` must be one of the ids.
 
 A sample is one short phrase spoken by the persona's TTS model, kept in this process
@@ -8,6 +9,7 @@ A sample is one short phrase spoken by the persona's TTS model, kept in this pro
 from __future__ import annotations
 
 from collections import OrderedDict
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -96,6 +98,28 @@ _BY_ID = {voice.id: voice for voice in VOICES}
 
 def is_voice(voice_id: str) -> bool:
     return voice_id in VOICE_IDS
+
+
+CLONED_IDS: frozenset[str] = frozenset(voice.id for voice in CLONED_VOICES)
+VoiceOwners = Mapping[str, Collection[int]]
+
+
+def is_cloned(voice_id: str) -> bool:
+    return voice_id in CLONED_IDS
+
+
+def may_speak(voice_id: str, persona_id: int | None, owners: VoiceOwners) -> bool:
+    """A prebuilt voice: any persona. A cloned one — a real person's voice — only the personas
+    it is given to (`SIM_CLONED_VOICE_PERSONAS`, docs/reply.md «Голоса»)."""
+    if not is_voice(voice_id):
+        return False
+    return not is_cloned(voice_id) or (persona_id is not None
+                                      and persona_id in owners.get(voice_id, ()))
+
+
+def voices_for(persona_id: int | None, owners: VoiceOwners) -> tuple[Voice, ...]:
+    """The voices the persona page offers this persona."""
+    return tuple(voice for voice in VOICES if may_speak(voice.id, persona_id, owners))
 
 
 def stand_in(voice_id: str) -> str:

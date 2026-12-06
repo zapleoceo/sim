@@ -20,8 +20,11 @@ from sim.services.voices import (
     CLONED_VOICES,
     GEMINI_VOICES,
     VOICE_IDS,
+    is_cloned,
     is_voice,
+    may_speak,
     voice_for_calls,
+    voices_for,
 )
 from sim.tasks import agent
 from sim.tasks.app import conninfo, make_app
@@ -394,3 +397,18 @@ async def test_night_tasks_run_the_night_job(db: AsyncSession, deps: Deps, fakes
     assert client is not None
     await db.refresh(client)
     assert client.passport["occupation"] == "врач"
+
+
+def test_a_cloned_voice_is_given_per_persona() -> None:
+    """docs/reply.md «Голоса»: SIM_CLONED_VOICE_PERSONAS gives a real person's voice to his
+    persona only; a prebuilt voice is open to all (an audit, 2026-12-06)."""
+    owners = {"voice_pj4pw8ivyagl": [2]}
+    assert may_speak("voice_pj4pw8ivyagl", 2, owners)
+    assert not may_speak("voice_pj4pw8ivyagl", 1, owners)
+    assert not may_speak("voice_pj4pw8ivyagl", None, owners)
+    assert not may_speak("voice_o5dxpbotuar3", 2, owners)          # given to nobody
+    assert may_speak("Kore", 1, owners) and not may_speak("Alice", 1, owners)
+    assert {v.id for v in voices_for(2, owners)} - {v.id for v in GEMINI_VOICES} == {
+        "voice_pj4pw8ivyagl"}
+    assert voices_for(1, owners) == GEMINI_VOICES
+    assert is_cloned("voice_o5dxpbotuar3") and not is_cloned("Achird")

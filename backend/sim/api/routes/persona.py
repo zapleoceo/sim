@@ -30,7 +30,7 @@ from sim.services.appearance import describe_appearance
 from sim.services.generation import reference_ids
 from sim.services.llm_log import logged_call
 from sim.services.persona_clone import PersonaNameTaken, clone_persona
-from sim.services.voices import SAMPLE_TEXT, SAMPLES, VOICES, is_voice
+from sim.services.voices import SAMPLE_TEXT, SAMPLES, may_speak, voices_for
 
 Json = dict[str, Any]
 NAME_TAKEN = "Персонаж с таким именем уже есть"
@@ -57,11 +57,15 @@ async def get_persona(persona_id: int, db: AsyncSession) -> Json:
 
 
 @put("/personas/{persona_id:int}")
-async def update_persona(persona_id: int, data: PersonaPatchIn, db: AsyncSession) -> Json:
+async def update_persona(persona_id: int, data: PersonaPatchIn, ctx: ApiContext,
+                         db: AsyncSession) -> Json:
     persona = await persona_or_404(db, persona_id)
     changes = {f: v for f, v in sent_fields(data).items() if getattr(persona, f) != v}
     if "timezone" in changes:
         check_timezone(changes["timezone"])
+    if changes.get("voice_id") and not may_speak(changes["voice_id"], persona.id,
+                                                  ctx.settings.cloned_voice_personas):
+        raise ClientException(detail="Голос недоступен этому персонажу")
     if "name" in changes:
         changes["name"] = " ".join(changes["name"].split())
         taken = await db.scalar(select(Persona.id).where(Persona.name == changes["name"],
@@ -136,8 +140,13 @@ async def list_models(ctx: ApiContext) -> Json:
 
 
 @get("/voices")
-async def list_voices() -> Json:
-    return {"items": [v.view() for v in VOICES]}
+async def list_voices(ctx: ApiContext,
+                      persona_id: Annotated[int | None, Parameter(query="persona_id")] = None,
+                      ) -> Json:
+    """The voices this persona may speak with: the prebuilt ones, and a cloned voice only for
+    the personas it is given to (sim/services/voices.py, `may_speak`)."""
+    owners = ctx.settings.cloned_voice_personas
+    return {"items": [v.view() for v in voices_for(persona_id, owners)]}
 
 
 @get("/voices/{voice_id:str}/sample")
@@ -146,7 +155,7 @@ async def voice_sample(voice_id: str, ctx: ApiContext, db: AsyncSession,
                        ) -> Response[bytes]:
     """A short phrase in this voice by the persona's TTS model (the «Голос» agent), WAV;
     cached in the process, so each voice costs one TTS call (sim/services/voices.py)."""
-    if not is_voice(voice_id):
+    if not may_speak(voice_id, persona_id, ctx.settings.cloned_voice_personas):
         raise NotFoundException(detail=f"Нет такого голоса: {voice_id}")
     persona = await persona_or_404(db, persona_id) if persona_id is not None else None
     tts = agent_config(persona, AgentKey.TTS) if persona is not None else REGISTRY[AgentKey.TTS]

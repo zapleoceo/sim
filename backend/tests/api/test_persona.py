@@ -8,10 +8,11 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sim.config import Settings
 from sim.db.models import LlmCall, Persona
 from sim.domain.enums import LlmPurpose
 from sim.ports import ModelInfo, PortError
-from sim.services.voices import SAMPLE_TEXT, SAMPLES, VOICES, SampleCache
+from sim.services.voices import GEMINI_VOICES, SAMPLE_TEXT, SAMPLES, SampleCache
 from tests.api.fakes import FakeDeps
 from tests.api.helpers import ApiClient, World, pp
 from tests.fakes.ai import FakeSpeech
@@ -86,15 +87,36 @@ async def test_voices(api: ApiClient) -> None:
     voices = await api.get("/api/voices")
     assert voices.status_code == 200
     items = voices.json()["items"]
-    assert len(items) == len(VOICES) > 30            # the prebuilt ones and the cloned ones
+    assert len(items) == len(GEMINI_VOICES) == 30      # a cloned voice is given per persona
     assert all(set(item) == {"id", "label", "gender", "tone"} for item in items)
     assert {item["gender"] for item in items} == {"female", "male"}
     by_id = {item["id"]: item for item in items}
     assert by_id["Vindemiatrix"] == {"id": "Vindemiatrix", "gender": "female", "tone": "нежный",
                                      "label": "Vindemiatrix — нежный, женский"}
     assert by_id["Puck"]["label"] == "Puck — бодрый, мужской"
-    assert by_id["voice_o5dxpbotuar3"]["label"].startswith("Дима (клон 1) — ")
-    assert by_id["voice_pj4pw8ivyagl"]["label"].startswith("Дима (клон 2) — ")
+
+
+async def test_a_cloned_voice_only_for_its_persona(api: ApiClient, world: World,
+                                                  settings: Settings) -> None:
+    """docs/reply.md «Голоса»: the owner's cloned voice is given per persona
+    (SIM_CLONED_VOICE_PERSONAS) — listed, sampled and saved only there (an audit, 2026-12-06)."""
+    settings.cloned_voice_personas = {"voice_pj4pw8ivyagl": [world.persona_id]}
+    mine = (await api.get("/api/voices", params={"persona_id": world.persona_id})).json()
+    other = (await api.get("/api/voices", params={"persona_id": world.persona_id + 1})).json()
+    labels = {item["id"]: item["label"] for item in mine["items"]}
+    assert labels["voice_pj4pw8ivyagl"].startswith("Дима (клон 2) — ")
+    assert "voice_o5dxpbotuar3" not in labels                # not given to anyone
+    assert len(other["items"]) == len(GEMINI_VOICES)
+
+    saved = await api.put(pp(world), json={"voice_id": "voice_pj4pw8ivyagl"})
+    refused = await api.put(pp(world), json={"voice_id": "voice_o5dxpbotuar3"})
+    unknown = await api.put(pp(world), json={"voice_id": "Alice"})
+    assert saved.status_code == 200, saved.text
+    assert refused.status_code == 400 and unknown.status_code == 400
+    assert refused.json()["error"] == "Голос недоступен этому персонажу"
+    sample = await api.get("/api/voices/voice_o5dxpbotuar3/sample",
+                           params={"persona_id": world.persona_id})
+    assert sample.status_code == 404
 
 
 @pytest.fixture
