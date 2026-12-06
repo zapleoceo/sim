@@ -407,8 +407,7 @@ class GenerationService:
 
     async def _image(self, job: _Job, *, fix: str = "") -> MediaResult:
         agent = job.image_agent
-        prompt = job.image_prompt + ("
-" + FIX_LINE.format(reason=fix) if fix else "")
+        prompt = job.image_prompt + ("\n" + FIX_LINE.format(reason=fix) if fix else "")
         return await logged_call(
             self.deps.sessions, purpose=LlmPurpose.IMAGE, model=agent.model,
             request={"prompt": prompt, "references": len(job.references),

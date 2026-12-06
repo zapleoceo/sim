@@ -5,6 +5,7 @@ the task and the photos of her room; a failed check gives one more picture with 
 from __future__ import annotations
 
 from datetime import timedelta
+from types import SimpleNamespace
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,10 +40,8 @@ async def queued(db: AsyncSession, clock: FixedClock) -> Generation:
 
 
 def test_the_critic_is_a_media_role_on_the_vision_model() -> None:
-    class Seeing:
-        agents = {"vision": {"model": "v"}}
-
-    assert agent_config(Seeing(), AgentKey.CRITIC).model == "v"
+    seeing = SimpleNamespace(agents={"vision": {"model": "v"}})
+    assert agent_config(seeing, AgentKey.CRITIC).model == "v"
     assert "та же квартира" in CRITIC_PROMPT and "с места, откуда смотрят" in CRITIC_PROMPT
 
 
