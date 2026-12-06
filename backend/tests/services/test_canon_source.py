@@ -4,6 +4,7 @@ Vera events shown in this very turn; everything else is "invented". Synthetic da
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -64,7 +65,7 @@ async def test_empty_vera_answer_shows_nothing_and_cites_nothing(settings) -> No
     life = await recall_life(FakeLifeMemory(found=[]), vera_settings(settings, 2), 2, "фильм",
                              "male")
 
-    assert LIFE_NOTHING in life.text and "[событие" not in life.text
+    assert LIFE_NOTHING in life.text and re.search(r"[событие d", life.text) is None
     assert life.request == {"query": "фильм", "found": 0, "events": []}
 
 
