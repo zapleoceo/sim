@@ -11,6 +11,7 @@ from sim.adapters.broker import BrokerAdapters
 from sim.adapters.link_video import YtDlpLinkVideo
 from sim.adapters.media_tools import FfmpegMediaTools
 from sim.adapters.storage import LocalMediaStorage
+from sim.adapters.vera import VeraMemory
 from sim.channels.routing import DbChannelRouter
 from sim.clock import SystemClock
 from sim.config import Settings
@@ -26,9 +27,12 @@ class Wired:
     tasks_app: procrastinate.App
     broker: BrokerAdapters
     engine: AsyncEngine
+    vera: VeraMemory | None = None
 
     async def aclose(self) -> None:
         await self.broker.aclose()
+        if self.vera is not None:
+            await self.vera.aclose()
         await self.engine.dispose()
 
 
@@ -37,6 +41,9 @@ def wire(settings: Settings, *, pool_size: int = 5, tasks_pool_size: int = POOL_
     broker = BrokerAdapters.from_settings(settings)
     tasks_app = make_app(settings, pool_size=tasks_pool_size)
     sessions = make_sessionmaker(engine)
+    vera = (VeraMemory(settings.vera_search_url, settings.vera_internal_secret,
+                       timeout_s=settings.vera_timeout_s)
+            if settings.vera_search_url and settings.vera_memory else None)
     deps = Deps(
         settings=settings,
         sessions=sessions,
@@ -52,5 +59,6 @@ def wire(settings: Settings, *, pool_size: int = 5, tasks_pool_size: int = POOL_
         # Sends, receipts and statuses go to the queue of the chat's messenger.
         tasks=ProcrastinateQueue(tasks_app, router=DbChannelRouter(sessions)),
         links=YtDlpLinkVideo(settings.link_proxy or settings.ig_default_proxy),
+        life_memory=vera,
     )
-    return Wired(deps=deps, tasks_app=tasks_app, broker=broker, engine=engine)
+    return Wired(deps=deps, tasks_app=tasks_app, broker=broker, engine=engine, vera=vera)

@@ -14,6 +14,7 @@ from sim.config import Settings
 from sim.ports import (
     ClockPort,
     ImageGenPort,
+    LifeMemoryPort,
     LinkVideoPort,
     LivePort,
     LlmPort,
@@ -48,6 +49,8 @@ class Deps:
     uniform: Callable[[], float] = field(default_factory=system_uniform)
     # Clips by their links (docs/reply.md, «Ролик по ссылке»); None = links stay text.
     links: LinkVideoPort | None = None
+    # Vera, the real person's memory (docs/memory.md, «Память Веры»); None = off for all.
+    life_memory: LifeMemoryPort | None = None
 
 
 _registry: dict[str, Deps] = {}
