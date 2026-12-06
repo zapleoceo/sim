@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from sim.db.models import Generation, MediaAsset, Message
+from sim.db.models import Generation, MediaAsset, Message, Persona
 from sim.domain.enums import (
     Direction,
     MediaKind,
@@ -21,6 +21,7 @@ from sim.domain.enums import (
     UnderstandingStatus,
 )
 from sim.ports import MediaStoragePort, MediaToolsPort, PortError
+from sim.services.life.world import life_of
 
 log = logging.getLogger(__name__)
 
@@ -177,7 +178,9 @@ async def catalog_for_chat(
     """(photos/videos the persona may still send to this chat, already sent ones with time).
 
     "Sent" = an outgoing message of this chat with this media that is sent or still pending;
-    a failed delivery does not count, so the media is offered again."""
+    a failed delivery does not count, so the media is offered again. The photos of her wardrobe
+    looks (`life.wardrobe[].media_id`) are never offered: they are the owner's private photos,
+    references for the clothes only (docs/persona-life.md, «Гардероб»)."""
     sent_at = func.max(func.coalesce(Message.sent_at, Message.created_at))
     sent_rows = (await session.execute(
         select(MediaAsset, sent_at)
@@ -197,8 +200,17 @@ async def catalog_for_chat(
         .order_by(MediaAsset.id.desc())
         .limit(CATALOG_LIMIT)
     )
-    if sent_ids:
-        query = query.where(MediaAsset.id.not_in(sent_ids))
+    hidden = [*sent_ids, *await wardrobe_photo_ids(session, persona_id)]
+    if hidden:
+        query = query.where(MediaAsset.id.not_in(hidden))
     available = list((await session.execute(query)).scalars())
     available.sort(key=lambda asset: asset.id)
     return available, sent
+
+
+async def wardrobe_photo_ids(session: AsyncSession, persona_id: int) -> list[int]:
+    """The library photos her wardrobe looks point to: private, never sent to anyone."""
+    persona = await session.get(Persona, persona_id)
+    if persona is None:
+        return []
+    return [item.media_id for item in life_of(persona).wardrobe if item.media_id is not None]
