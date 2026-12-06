@@ -60,7 +60,9 @@ async def test_after_a_second_refusal_the_photo_goes(db: AsyncSession, deps: Dep
     assert generation.scene.get("shot_hint") == "view"
     out = await all_rows(db, select(Message).where(Message.chat_id == chat.id,
                                                    Message.direction == Direction.OUT))
-    assert [(m.kind, m.text) for m in out] == [(MessageKind.TEXT, ASKED_PHOTO_CAPTION)]
+    # The phone may put a typo in it (sim/services/writing.py): the kind and the letters.
+    [line] = out
+    assert line.kind == MessageKind.TEXT and sorted(line.text) == sorted(ASKED_PHOTO_CAPTION)
 
 
 async def test_another_block_still_holds_the_answer(db: AsyncSession, deps: Deps, fakes: Fakes,
