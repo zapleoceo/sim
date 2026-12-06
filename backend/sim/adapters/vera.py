@@ -5,19 +5,22 @@ never reach a persona's chat. Inside the server; the internal secret goes in a h
 never logged."""
 from __future__ import annotations
 
+import re
+
 import httpx
 
 from sim.ports import OwnMessage, PortError
 
-# Vera's preview: «Author: Я [self] From: … Chat: … Date: … Direction: sent --- the text».
-SEPARATOR = " --- "
+# Vera's preview: header lines («Author: Я [self]», «From: …», «Chat: …», «Date: …»,
+# «Direction: sent»), a «---» line, then the text; a voice note adds «[voice]» and one more «---».
+SEPARATOR = re.compile(r"\s---(?:\s|$)")
 
 
 def message_text(preview: str) -> str:
     """The words of a preview without Vera's header (author, chat, date)."""
-    _head, found, body = preview.partition(SEPARATOR)
-    text = body if found else preview
-    return " ".join(text.replace(SEPARATOR, " ").split())
+    parts = SEPARATOR.split(preview, maxsplit=1)
+    text = parts[1] if len(parts) == 2 else preview
+    return " ".join(SEPARATOR.sub(" ", text).split())
 
 
 class VeraMemory:
