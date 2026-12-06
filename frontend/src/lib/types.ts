@@ -445,8 +445,10 @@ export interface Persona {
   voice_ambience_enabled: boolean;
   voice_id: string;
   voice_style: string;
-  /** Speech speed of voice notes and calls, 0.8–1.5 (1.0 — as the model speaks). */
+  /** Speech speed of voice notes, 0.8–1.5 (1.0 — as the model speaks). */
   voice_speed: number;
+  /** The same in calls (docs/calls.md, «Скорость в звонках»). */
+  call_speed: number;
   ai_enabled: boolean;
   voice_enabled: boolean;
   photo_enabled: boolean;

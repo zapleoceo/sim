@@ -1,4 +1,4 @@
-"""Her speech in a call, faster or slower without a change of pitch (`persona.voice_speed`,
+"""Her speech in a call, faster or slower without a change of pitch (`persona.call_speed`,
 docs/calls.md, «Скорость речи»).
 
 The live model has no speed setting. Its audio arrives in bursts faster than real time, so the

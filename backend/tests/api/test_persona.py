@@ -93,7 +93,8 @@ async def test_voices(api: ApiClient) -> None:
     assert by_id["Vindemiatrix"] == {"id": "Vindemiatrix", "gender": "female", "tone": "нежный",
                                      "label": "Vindemiatrix — нежный, женский"}
     assert by_id["Puck"]["label"] == "Puck — бодрый, мужской"
-    assert by_id["voice_o5dxpbotuar3"]["label"].startswith("Дима (клон) — ")
+    assert by_id["voice_o5dxpbotuar3"]["label"].startswith("Дима (клон 1) — ")
+    assert by_id["voice_pj4pw8ivyagl"]["label"].startswith("Дима (клон 2) — ")
 
 
 @pytest.fixture
@@ -169,6 +170,18 @@ async def test_her_voice_speed(api: ApiClient, world: World, db: AsyncSession) -
     assert persona is not None and persona.voice_speed == 1.25
     for speed in (2.0, 0.5):
         assert (await api.put(pp(world), json={"voice_speed": speed})).status_code == 400
+
+
+async def test_calls_have_their_own_speed(api: ApiClient, world: World, db: AsyncSession) -> None:
+    """docs/calls.md «Скорость в звонках»: calls and voice notes are set apart."""
+    assert (await api.get(pp(world))).json()["call_speed"] == 1.0
+    saved = await api.put(pp(world), json={"call_speed": 1.1, "voice_speed": 0.85})
+    assert saved.status_code == 200, saved.text
+    assert (saved.json()["call_speed"], saved.json()["voice_speed"]) == (1.1, 0.85)
+    persona = await db.get(Persona, world.persona_id)
+    assert persona is not None and (persona.call_speed, persona.voice_speed) == (1.1, 0.85)
+    for speed in (2.0, 0.5):
+        assert (await api.put(pp(world), json={"call_speed": speed})).status_code == 400
 
 
 async def test_personas_list_with_leads_and_channels(api: ApiClient, world: World,

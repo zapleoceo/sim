@@ -12,7 +12,7 @@ import { olderThanDays, personaFormErrors, toFormValues, toPatch } from './perso
 const PERSONA: Persona = {
   id: 1, name: 'Марина', gender: 'female', language: 'ru', timezone: 'Europe/Kyiv', birth_date: '1998-04-02',
   avatar_media_id: null, prompt: 'Ты Марина.', is_active: true, appearance: '', voice_ambience_enabled: true,
-  voice_id: 'Vindemiatrix', voice_style: '', voice_speed: 1, ai_enabled: true, voice_enabled: true, photo_enabled: true,
+  voice_id: 'Vindemiatrix', voice_style: '', voice_speed: 1, call_speed: 1, ai_enabled: true, voice_enabled: true, photo_enabled: true,
   video_enabled: true, calls_enabled: false, call_recording: true, call_recording_days: 90, call_phone_sound: false,
   reply_delay_s: 8,
 };
@@ -35,9 +35,9 @@ describe('toPatch', () => {
   it('validates every field with the schema, first problem per field', () => {
     const values = toFormValues(PERSONA);
     expect(personaFormErrors(values)).toEqual({});
-    expect(personaFormErrors({ ...values, name: ' ', reply_delay_s: '1.5', birth_date: '2026-13', voice_speed: 2 })).toEqual({
+    expect(personaFormErrors({ ...values, name: ' ', reply_delay_s: '1.5', birth_date: '2026-13', voice_speed: 2, call_speed: 0.5 })).toEqual({
       name: 'Укажите имя', reply_delay_s: 'Целое число от 0 до 120', birth_date: 'Дата вида 1999-12-31',
-      voice_speed: 'От 0.8 до 1.5',
+      voice_speed: 'От 0.8 до 1.5', call_speed: 'От 0.8 до 1.5',
     });
   });
 
@@ -141,14 +141,17 @@ describe('PersonaEditor', () => {
 
     await userEvent.click(screen.getByRole('radio', { name: /Puck/ }));
     expect(screen.getByText('Puck — бодрый, мужской')).toBeInTheDocument();
-    const speed = screen.getByLabelText('Скорость речи');
-    expect(screen.getByText('×1.00')).toBeInTheDocument();
-    fireEvent.change(speed, { target: { value: '1.3' } });
-    expect(screen.getByText('×1.30')).toBeInTheDocument();
+    const speed = screen.getByLabelText('Скорость голосовых');
+    expect(screen.getAllByText('×1.00')).toHaveLength(2);
+    fireEvent.change(speed, { target: { value: '0.85' } });
+    expect(screen.getByText('×0.85')).toBeInTheDocument();
+    // Calls have their own pace (docs/calls.md, «Скорость в звонках»).
+    fireEvent.change(screen.getByLabelText('Скорость в звонках'), { target: { value: '1.1' } });
+    expect(screen.getByText('×1.10')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
     await waitFor(() => expect(log.filter((r) => r.method === 'PUT')).toHaveLength(1));
-    expect(log.find((r) => r.method === 'PUT')?.body).toEqual({ voice_id: 'Puck', voice_speed: 1.3 });
+    expect(log.find((r) => r.method === 'PUT')?.body).toEqual({ voice_id: 'Puck', voice_speed: 0.85, call_speed: 1.1 });
   });
 
   it('saves «Записывать звонки» and the keeping period with the form', async () => {

@@ -205,7 +205,8 @@ async def test_a_due_message_is_answered_without_a_client_message(db: AsyncSessi
 
 async def test_the_context_of_her_own_call(db: AsyncSession, clock: FixedClock,
                                            settings: Settings) -> None:
-    chat = await make_chat(db, await make_persona(db, voice_speed=1.3))
+    # docs/calls.md «Скорость в звонках»: the call has its own pace, not the voice notes' one.
+    chat = await make_chat(db, await make_persona(db, voice_speed=0.85, call_speed=1.3))
     builder = ContextBuilder(clock, settings)
 
     incoming = await builder.for_call(db, chat.id)

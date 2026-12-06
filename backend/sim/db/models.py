@@ -135,9 +135,12 @@ class Persona(Base):
     # Voice notes get the background sound of her current scene.
     voice_ambience_enabled: Mapped[bool] = mapped_column(Boolean, default=True,
                                                          server_default=text("true"))
-    # How fast she speaks, voice notes and calls (1.0 = as the model speaks; pitch stays).
+    # How fast she speaks in voice notes (1.0 = as the model speaks; pitch stays).
     voice_speed: Mapped[float] = mapped_column(Float, default=1.0,
                                                server_default=text("1.0"))
+    # The same in calls (migration 0017, docs/calls.md, «Скорость в звонках»).
+    call_speed: Mapped[float] = mapped_column(Float, default=1.0,
+                                              server_default=text("1.0"))
     # Calls are recorded and the recordings kept this many days (docs/calls.md).
     call_recording: Mapped[bool] = mapped_column(Boolean, default=True,
                                                  server_default=text("true"))

@@ -7,7 +7,7 @@ at a time at real speed). The conversation ends when any of them stops: the call
 (uplink), the model finished or failed (downlink), or `max_seconds` passed. After a clean model
 finish her last buffered words still play (at most `DRAIN_LIMIT_S`).
 
-With a `Tempo` (persona.voice_speed and the phone sound, persona.call_phone_sound,
+With a `Tempo` (persona.call_speed and the phone sound, persona.call_phone_sound,
 sim/telegram/calls/tempo.py) her audio goes through it
 instead of the plain resampling: fed per model turn, flushed at the turn end, dropped when the
 caller interrupts her.
