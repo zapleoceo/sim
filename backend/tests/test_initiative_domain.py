@@ -70,7 +70,8 @@ def test_a_due_message_reads_as_her_own_idea() -> None:
 
 def test_a_missed_call_of_hers_asks_her_to_explain_it() -> None:
     topic = NO_ANSWER_TOPIC.format(topic="договорились созвониться")
-    assert "(договорились созвониться)" in topic and "не взял трубку" in topic
+    assert "(договорились созвониться)" in topic and "остался без ответа" in topic
+    assert "звонила" not in topic           # neutral: the persona may be a man (an audit)
     assert NO_ANSWER_RESULTS == {"no_answer": "не взял трубку", "declined": "сбросил звонок",
                                  "busy": "занято"}
 

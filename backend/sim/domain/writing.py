@@ -53,4 +53,5 @@ def mode(device: Device, pace: Pace, situation: str) -> WritingMode:
                        max_chars=chars, typo_rate=typos, lowercase_rate=lower)
 
 
-DEFAULT_MODE = mode(Device.PHONE, Pace.RELAXED, "свободна, телефон в руке")
+# Neutral: the persona may be a man (an audit, 2026-12-06).
+DEFAULT_MODE = mode(Device.PHONE, Pace.RELAXED, "свободное время, телефон в руке")

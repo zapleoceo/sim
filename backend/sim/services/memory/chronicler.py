@@ -63,15 +63,16 @@ class Writer:
     chat_id: int
     persona_name: str
     agent: AgentConfig
+    gender: str = "female"         # persona.gender: the prompt speaks of her or of him
 
 
 def writer_of(persona: Persona, chat_id: int) -> Writer | None:
     agent = agent_config(persona, AgentKey.MEMORY)
-    return Writer(chat_id, persona.name, agent) if agent.model else None
+    return Writer(chat_id, persona.name, agent, persona.gender) if agent.model else None
 
 
 def chronicler_messages(writer: Writer, payload: dict[str, Any]) -> list[ChatMessage]:
-    system = render_prompt(writer.agent.prompt, name=writer.persona_name)
+    system = render_prompt(writer.agent.prompt, name=writer.persona_name, gender=writer.gender)
     return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
             ChatMessage(role="user", parts=[ChatPart(
                 text=json.dumps(payload, ensure_ascii=False))])]

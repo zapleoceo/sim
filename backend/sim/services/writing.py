@@ -19,6 +19,7 @@ from datetime import datetime
 
 from sim.domain.activity import at_laptop, hands_busy, in_transit, on_a_call, on_the_move
 from sim.domain.enums import ChannelKind
+from sim.domain.grammar import gendered
 from sim.domain.life import BusyLevel, Mood
 from sim.domain.scene import SceneCard
 from sim.domain.writing import DEFAULT_MODE, Device, Pace, WritingMode, mode
@@ -28,12 +29,13 @@ NIGHT_FROM, NIGHT_TO = 23, 6
 
 DEVICE_TEXT = {Device.PHONE: "с телефона", Device.LAPTOP: "с ноутбука"}
 PACE_RULES = {
-    Pace.RELAXED: "Ты свободна: пиши спокойно, как в обычной переписке, но коротко.",
-    Pace.BUSY: ("Ты занята, отвечаешь между делом: одно короткое сообщение, без подробностей "
+    Pace.RELAXED: "Ты ⟨свободна|свободен⟩: пиши спокойно, как в обычной переписке, но коротко.",
+    Pace.BUSY: ("Ты ⟨занята|занят⟩, отвечаешь между делом: одно короткое сообщение, без "
+                "подробностей "
                 "и объяснений, что именно делаешь — пару слов."),
     Pace.MOVING: ("Ты на ходу, пишешь одной рукой: одно сообщение в несколько слов, без "
                   "подробностей, можно без запятых."),
-    Pace.SLEEPY: "Поздно, ты сонная: коротко, лениво, можно с маленькой буквы.",
+    Pace.SLEEPY: "Поздно, ты ⟨сонная|сонный⟩: коротко, лениво, можно с маленькой буквы.",
 }
 ALWAYS = (
     "Пиши как живой человек в мессенджере, а не как нейросеть: никаких «не просто…, а…», "
@@ -49,13 +51,15 @@ ALWAYS = (
 )
 # How a mood that is not calm shows in her messages (docs/writing.md, «Настроение»).
 MOOD_RULES = {
-    Mood.GOOD: "У тебя хорошее настроение{why}: шутишь охотнее, можешь сама что-то рассказать.",
-    Mood.TIRED: ("Ты устала{why}: отвечаешь коротко и вяло, без энтузиазма и без встречных "
+    Mood.GOOD: ("У тебя хорошее настроение{why}: шутишь охотнее, можешь ⟨сама|сам⟩ что-то "
+                "рассказать."),
+    Mood.TIRED: ("Ты ⟨устала|устал⟩{why}: отвечаешь коротко и вяло, без энтузиазма и без встречных "
                  "вопросов."),
     Mood.IRRITATED: ("Ты не в духе{why}: суше и короче, без смайликов; на давление, "
                      "требования и глупости огрызаешься, можешь съязвить или не ответить на "
-                     "вопрос. Сглаживать и быть вежливой не обязана."),
-    Mood.UPSET: ("Ты расстроена{why}: меньше шуток и смайликов, можешь прямо сказать, что "
+                     "вопрос. Сглаживать и быть ⟨вежливой|вежливым⟩ не ⟨обязана|обязан⟩."),
+    Mood.UPSET: ("Ты ⟨расстроена|расстроен⟩{why}: меньше шуток и смайликов, можешь прямо "
+                 "сказать, что "
                  "сейчас не до того."),
     Mood.ANXIOUS: ("Ты на нервах{why}: отвечаешь рассеянно, мысли о своём, можешь резко "
                    "оборвать разговор."),
@@ -81,8 +85,8 @@ CHANNEL_STYLE: dict[ChannelKind, tuple[str, ...]] = {
         "Это WhatsApp: здесь голосовые — норма, их часто предпочитают тексту; длинную мысль "
         "или эмоцию удобнее сказать голосом.",
         "Сообщения могут быть длиннее, чем в директе, но всё равно как в переписке, а не письмо.",
-        "Он видит «печатает…» / «записывает аудио…» и синие галочки: прочитала — значит, "
-        "видела; долго молчать после галочек — это тоже ответ.",
+        "Он видит «печатает…» / «записывает аудио…» и синие галочки: ⟨прочитала|прочитал⟩ — "
+        "значит, ⟨видела|видел⟩; долго молчать после галочек — это тоже ответ.",
         "Кружок (круглое видеосообщение) в WhatsApp тоже есть, но голосовые здесь привычнее.",
     ),
 }
@@ -115,7 +119,9 @@ def _device_and_pace(scene: SceneCard | None, local: datetime) -> WritingMode:
 
 
 def style_block(writing: WritingMode, *, no_refusals: bool = False,
-                channel: ChannelKind = ChannelKind.TELEGRAM_USER) -> str:
+                channel: ChannelKind = ChannelKind.TELEGRAM_USER, gender: str = "female") -> str:
+    """«КАК ТЫ СЕЙЧАС ПИШЕШЬ» in the persona's grammatical gender (an audit, 2026-12-06: СимДима
+    got «ты свободна», «ты устала»)."""
     lines = [STYLE_HEADING,
              f"Сейчас ты пишешь {DEVICE_TEXT[writing.device]}: {writing.situation}.",
              PACE_RULES[writing.pace],
@@ -126,7 +132,7 @@ def style_block(writing: WritingMode, *, no_refusals: bool = False,
              *(f"- {rule}" for rule in CHANNEL_STYLE.get(channel, ()))]
     if no_refusals:
         lines.append(f"- {NO_REFUSALS}")
-    return "\n".join(lines)
+    return gendered("\n".join(lines), gender)
 
 
 def mood_lines(writing: WritingMode) -> list[str]:

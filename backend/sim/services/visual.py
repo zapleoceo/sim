@@ -217,7 +217,7 @@ def camera_for(scene: SceneCard | None) -> Camera:
     activity = scene.activity.lower()
     if cannot_film(activity) or scene.busy == BusyLevel.AWAY:
         return Camera(CameraHold.IMPOSSIBLE,
-                      f"сейчас она {scene.activity} — снять кружок не может")
+                      f"сейчас: {scene.activity} — снять кружок нельзя")
     if hands_busy(activity):
         return Camera(CameraHold.PROPPED,
                       f"телефон прислонён, руки заняты: {scene.activity}")

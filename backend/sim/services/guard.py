@@ -66,7 +66,7 @@ def guard_messages(persona: Persona, facts: Facts, client_lines: Sequence[str],
     """The guard's prompt (the owner's or the default, docs/agents.md) as the system message;
     facts, the rule list and the planned answer as the user message."""
     system = render_prompt(agent_config(persona, AgentKey.GUARD).prompt, name=persona.name,
-                           language=persona.language)
+                           language=persona.language, gender=persona.gender)
     user = "\n\n".join([
         f"# Факты\n{facts.text}",
         f"# Запреты\n{persona.guard_rules.strip() or NO_RULES}",
