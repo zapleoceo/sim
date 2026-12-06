@@ -31,6 +31,7 @@ from sim.domain.enums import (
     LlmPurpose,
     RunStatus,
 )
+from sim.domain.grammar import gendered
 from sim.domain.life import DayEvent
 from sim.domain.plan import GenerateSpec, VoiceAction
 from sim.services.actions.base import ActionContext
@@ -146,7 +147,8 @@ async def test_planner_sees_what_she_wore_lately_and_dresses_her_differently(
     prompt = call["messages"][1].parts[0].text or ""
     assert ("Одета была: чёрный беговой костюм; серый домашний свитер и тёмные леггинсы; "
             "синие джинсы, бежевый свитер и тёмное пальто\n") in prompt
-    assert prompt.count("серый домашний свитер") == 1 and OUTFIT_VARIETY in prompt
+    assert prompt.count("серый домашний свитер") == 1
+    assert gendered(OUTFIT_VARIETY, "female") in prompt              # «одень её», «Одета была»
     assert "изо дня в день одежда разная" in (call["messages"][0].parts[0].text or "")
 
 

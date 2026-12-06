@@ -28,7 +28,8 @@ DIMA_LIFE: dict[str, Any] = {**SEED["life"], "location": NHA_TRANG.model_dump(),
 
 
 def texts(persona_life: dict[str, Any], **overrides: Any) -> tuple[str, str]:
-    messages = planner_messages(persona(life=persona_life, **overrides), date(2026, 12, 24),
+    fields = {"prompt": "Живой человек со своим распорядком.", **overrides}
+    messages = planner_messages(persona(life=persona_life, **fields), date(2026, 12, 24),
                                 history={}, arcs=[], canon=["люблю кофе"], summary_day=None)
     return messages[0].parts[0].text or "", messages[1].parts[0].text or ""
 

@@ -24,7 +24,9 @@ async def test_life_round_trip_and_validation(api: ApiClient, world: World,
     assert empty.json() == {"routine": [], "people": [], "hobbies": [], "places": [],
                             "look": {"nails": "", "earrings": "", "jewelry": "", "hair": "",
                                      "other": ""},
-                            "home": {"details": "", "rooms": []}}
+                            "home": {"details": "", "rooms": []},
+                            "location": {"city": "", "country": "", "climate": ""},
+                            "wardrobe": []}
 
     saved = await api.put(pp(world, "/life"), json=SEED["life"])
     assert saved.status_code == 200, saved.text
