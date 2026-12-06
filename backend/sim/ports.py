@@ -266,5 +266,21 @@ class LinkVideoPort(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class OwnMessage:
+    """A message the real person wrote himself (docs/memory.md, «Память Веры»)."""
+
+    day: str            # ISO date, "" when unknown
+    text: str
+
+
+class LifeMemoryPort(Protocol):
+    async def own_messages(self, query: str, *, author_id: int,
+                           limit: int) -> list[OwnMessage]:
+        """`author_id`'s own messages that match `query` best, only what he wrote himself;
+        PortError when the memory can not answer."""
+        ...
+
+
 class ClockPort(Protocol):
     def now(self) -> datetime: ...

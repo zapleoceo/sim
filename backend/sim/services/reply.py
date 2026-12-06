@@ -28,7 +28,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -40,6 +40,7 @@ from sim.db.session import transaction
 from sim.domain.agents import AgentKey, agent_config
 from sim.domain.ai_gate import AiBlock, ai_block
 from sim.domain.enums import EventKind, LlmPurpose, RunStatus
+from sim.domain.grammar import gendered
 from sim.domain.memory import with_notes
 from sim.domain.plan import ReplyPlan, reply_plan_schema
 from sim.domain.presence import THINKING
@@ -56,6 +57,7 @@ from sim.services.initiative import plan_her_call
 from sim.services.life.canon import add_canon
 from sim.services.life.store import load_days
 from sim.services.llm_log import describe_messages, logged_call
+from sim.services.memory.life import recall_life
 from sim.services.memory.recall import Recollection, recollect
 from sim.services.plan_check import PlanError, validated_plan
 from sim.services.presence import mark_read, show_busy, stop_busy
@@ -74,8 +76,8 @@ REPAIR_NOTE = ("Ответ не подошёл: {errors}. Верни испра�
                "без текста вокруг.")
 BLOCKED_NOTE = ("Проверка не пропустила этот ответ: {reason}. Напиши другой ответ без этой "
                 "ошибки, снова JSON-планом.")
-RECALLED_NOTE = ("recall: ты уже вспоминала в этом ходе — ответь собеседнику сообщениями "
-                 "по тому, что вспомнила")
+RECALLED_NOTE = ("recall: ты уже ⟨вспоминала|вспоминал⟩ в этом ходе — ответь собеседнику "
+                 "сообщениями по тому, что ⟨вспомнила|вспомнил⟩")
 
 
 @dataclass(frozen=True)
@@ -288,20 +290,26 @@ class ReplyService:
         plan = validated_plan(raw, catalog=turn.ctx.catalog, caps=turn.ctx.capabilities,
                               stickers=turn.ctx.stickers)
         if plan.wants_recall and turn.recall is not None:
-            raise PlanError([RECALLED_NOTE])
+            raise PlanError([gendered(RECALLED_NOTE, turn.persona.gender)])
         return plan
 
     async def _recall(self, turn: _Turn, plan: ReplyPlan) -> str:
-        """«А помнишь…?»: the days she looks up, as the «Из памяти» block."""
+        """«А помнишь…?»: the days she looks up, as the «Из памяти» block. A Vera persona also
+        gets its own messages about the topic (docs/memory.md, «Память Веры»)."""
         assert plan.recall is not None
+        persona = turn.persona
+        life = await recall_life(self.deps.life_memory, self.deps.settings, persona.id,
+                                 plan.recall.query, persona.gender)
         async with transaction(self.deps.sessions) as session:
             chat = await session.get(Chat, turn.chat_id)
             client = await session.get(Client, chat.client_id) if chat is not None else None
             if client is None:
                 raise PlanError(["чат пропал"])
-            turn.recall = await recollect(session, turn.chat_id, plan.recall,
-                                          speakers_of(turn.persona, client),
-                                          self.deps.clock.now())
+            found = await recollect(session, turn.chat_id, plan.recall,
+                                    speakers_of(persona, client), self.deps.clock.now(),
+                                    gender=persona.gender, life=life.text)
+        turn.recall = (replace(found, request={**found.request, "life": life.request})
+                       if life.request else found)
         return turn.recall.text
 
     async def _call_model(self, turn: _Turn, messages: list[ChatMessage]) -> str:

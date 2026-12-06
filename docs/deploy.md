@@ -72,6 +72,32 @@
 Порт Evolution наружу не публикуется: SIM ходит к нему внутри сети compose, события он шлёт на
 `http://api:8000/api/hooks/evolution/{id}` с секретом канала ([api.md](api.md), «Вебхуки»).
 
+### Память Веры: как включить на сервере
+
+brain-search Веры слушает только `127.0.0.1` хоста и сеть `vera3_default`. Worker SIM
+(в нём идёт ответ) подключается к этой сети файлом **вне** репозитория: деплой стирает в
+`infra/` всё, кроме `.env`, а в CI и локально сети Веры нет.
+
+1. `/etc/sim/compose.vera.yml`:
+
+   ```yaml
+   services:
+     worker:
+       networks: [default, vera]
+   networks:
+     vera:
+       external: true
+       name: vera3_default
+   ```
+
+2. В `/var/www/sim/infra/.env`: `COMPOSE_FILE=docker-compose.yml:/etc/sim/compose.vera.yml`
+   (его читает сам docker compose, и все команды деплоя берут оба файла), `SIM_VERA_SEARCH_URL`,
+   `SIM_VERA_INTERNAL_SECRET` (скопировать из окружения `vera3-brain-search`, не показывая),
+   `SIM_VERA_MEMORY`.
+3. `docker compose up -d --force-recreate worker`.
+
+Выключить: убрать `COMPOSE_FILE` и `SIM_VERA_*` из `.env`, пересоздать worker.
+
 ### Миграции
 
 Две ветки Alembic (`backend/alembic.ini`):
@@ -134,6 +160,11 @@ Compose сам задаёт `SIM_ENV=prod`, `SIM_DATABASE_URL`, `SIM_MEDIA_DIR`,
 | `SIM_EVOLUTION_WEBHOOK_BASE` | `SIM_PUBLIC_URL` + `/api` | Куда Evolution шлёт события, как его видит контейнер: `http://api:8000/api` |
 | `COMPOSE_PROFILES` | — | `whatsapp` — запускать Evolution (читает docker compose) |
 | `EVOLUTION_API_KEY` / `EVOLUTION_DEVICE_NAME` | — / `SIM` | Ключ и имя устройства контейнера Evolution |
+| `SIM_VERA_SEARCH_URL` | — | brain-search Веры внутри сервера, `http://vera3-brain-search:8000`; пусто — память Веры выключена ([memory.md](memory.md), «Память Веры») |
+| `SIM_VERA_INTERNAL_SECRET` | — | Внутренний секрет Веры (`INTERNAL_SECRET` её сервисов), заголовок `X-Internal-Secret` |
+| `SIM_VERA_MEMORY` | `{}` | JSON: какой персонаж чью память помнит, `{"2": 18}` (id персонажа → id человека в графе Веры) |
+| `SIM_VERA_TIMEOUT_S` | `10` | Сколько ждать Веру в ходе ответа, секунд |
+| `COMPOSE_FILE` | — | Только для памяти Веры: `docker-compose.yml:/etc/sim/compose.vera.yml` (ниже) |
 
 Только для CI: `SIM_PG_TEST_URL` (одноразовая база, `postgresql+psycopg://…@127.0.0.1/…`) и
 `SIM_PG_DISPOSABLE=YES`. Секреты деплоя в GitHub: `SIM_DEPLOY_SSH_KEY`, `SIM_DEPLOY_KNOWN_HOSTS`,

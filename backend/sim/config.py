@@ -36,6 +36,16 @@ class Settings(BaseSettings):
     tg_login_bot_username: str = ""
     superadmin_telegram_ids: str = ""
 
+    # Vera, the owner's memory (docs/memory.md, «Память Веры»): brain-search inside the server
+    # and its internal secret. `vera_memory` maps a persona id to the Vera person whose own
+    # messages that persona remembers as its life, JSON in SIM_VERA_MEMORY ({"2": 18}); a
+    # persona not in it never reaches Vera. Server config on purpose: no dashboard admin turns
+    # it on, no persona clone inherits it. Empty URL = off for everyone.
+    vera_search_url: str = ""
+    vera_internal_secret: str = ""
+    vera_memory: dict[int, int] = Field(default_factory=dict)
+    vera_timeout_s: float = Field(default=10.0, gt=0, le=60)
+
     # Closed comparison is disabled until one existing owner ID and model are configured.
     dima_preview_owner_telegram_id: int = Field(default=0, ge=0)
     dima_preview_model: str = ""

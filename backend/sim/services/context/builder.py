@@ -81,6 +81,7 @@ from sim.services.initiative import her_call_block
 from sim.services.life.render import LifeBlocks, life_blocks
 from sim.services.life.store import load_life
 from sim.services.media_library import catalog_for_chat
+from sim.services.memory.life import LIFE_RULE, life_author
 from sim.services.stickers import chat_stickers, stickers_block
 from sim.services.voices import voice_for_calls
 from sim.services.writing import style_block, writing_mode
@@ -451,7 +452,8 @@ class ContextBuilder:
         catalog = catalog_text(available, sent, persona.timezone)
         stickers = await chat_stickers(session, chat)
         sticker_text = stickers_block(stickers)
-        system = f"{persona.prompt.strip()}\n\n{gendered(FORMAT_RULES, persona.gender)}".strip()
+        rules = FORMAT_RULES + (LIFE_RULE if life_author(self.settings, persona.id) else "")
+        system = f"{persona.prompt.strip()}\n\n{gendered(rules, persona.gender)}".strip()
         know = await self.knowledge(
             session, chat_id, fixed_tokens=estimate_tokens(system + catalog + sticker_text))
         return ReplyFrame(knowledge=know, system=system, catalog=catalog,
