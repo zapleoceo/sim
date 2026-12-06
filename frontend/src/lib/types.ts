@@ -663,6 +663,8 @@ export interface Outfit {
   name: string;
   outfit: string;
   occasions: string;
+  /** Its photo in the media library: generated photos copy the clothes from it. */
+  media_id: number | null;
 }
 
 export interface PersonaLife {

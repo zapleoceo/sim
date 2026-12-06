@@ -8,8 +8,10 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from sim.adapters.ambience import CHATTER, PHONE_MIC, resolve, voice_note_args
+from sim.domain.grammar import gendered
 from sim.domain.life import Ambience, BusyLevel
 from sim.domain.scene import Light, SceneCard, ShotType
+from sim.services import visual
 from sim.services.life.scene import (
     HOME_OUTFIT,
     SLEEP_OUTFIT,
@@ -17,12 +19,7 @@ from sim.services.life.scene import (
     light_at,
     voice_ambience,
 )
-from sim.services.visual import (
-    NEGATIVE,
-    SELFIE_FRAMING,
-    choose_shot,
-    media_prompt,
-)
+from sim.services.visual import NEGATIVE, choose_shot, media_prompt
 from tests.services.life_seed import SATURDAY, TZ, day_plan, life_state, utc
 
 SUNDAY = date(2026, 11, 22)
@@ -170,7 +167,7 @@ def test_video_prompt_speech_and_sound() -> None:
     note = media_prompt(stage="video", action="машу рукой", scene=scene(),
                         shot=ShotType.FRONT_SELFIE, speech="Дима,  привет!", language="ru",
                         round_note=True)
-    assert note.startswith(SELFIE_FRAMING)
+    assert note.startswith(gendered(visual.SELFIE_FRAMING, "female"))
     assert "Scene: машу рукой" in note and "Sound: quiet room tone." in note
     assert "She says in Russian, exactly: «Дима, привет!»" in note
     assert "No subtitles, no music, no text on screen." in note

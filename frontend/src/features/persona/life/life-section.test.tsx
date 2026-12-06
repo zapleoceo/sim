@@ -168,7 +168,7 @@ describe('LifeSection', () => {
     const body = log.find((r) => r.method === 'PUT')?.body as PersonaLife;
     expect(body.location).toEqual({ city: 'Нячанг', country: 'Вьетнам', climate: 'жарко круглый год' });
     expect(body.wardrobe).toEqual([
-      { name: 'Гавайская рубашка', outfit: 'синяя гавайская рубашка, белые очки', occasions: 'кафе' },
+      { name: 'Гавайская рубашка', outfit: 'синяя гавайская рубашка, белые очки', occasions: 'кафе', media_id: null },
     ]);
   });
 

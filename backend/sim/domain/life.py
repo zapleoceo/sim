@@ -214,6 +214,9 @@ class Outfit(_Strict):
                                     "bag.")
     occasions: str = Field(default="", max_length=300,
                            description="Where and when she wears it: «кафе, прогулка», «дома».")
+    # A library photo of this look: generated photos copy the clothes, shoes, glasses and bag
+    # from it, not only from the text (the owner, 2026-12-06: «все детали очень важны»).
+    media_id: int | None = None
 
 
 class PersonaLife(_Strict):
@@ -322,6 +325,15 @@ def wardrobe_errors(events: list[DayEvent], wardrobe: list[Outfit]) -> list[str]
     return [f"events[{i}]: outfit «{event.outfit}» не из гардероба — возьми один образ "
             "из «Гардероба» дословно" for i, event in enumerate(events)
             if event.outfit.strip() and " ".join(event.outfit.lower().split()) not in known]
+
+
+def outfit_photo(wardrobe: list[Outfit], outfit: str) -> int | None:
+    """The library photo of the wardrobe look she wears now (`outfit` word for word, as the
+    planner wrote it), or None."""
+    for item in wardrobe:
+        if item.media_id is not None and _same(item.outfit, outfit):
+            return item.media_id
+    return None
 
 
 def _same(a: str, b: str) -> bool:

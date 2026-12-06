@@ -4,21 +4,22 @@ from __future__ import annotations
 
 import pytest
 
+from sim.domain.grammar import gendered
 from sim.domain.life import BusyLevel
 from sim.domain.plan import TextAction, VideoNoteAction
 from sim.domain.scene import Camera, CameraHold, Light, SceneCard, ShotType
+from sim.services import visual
 from sim.services.capabilities import Capabilities, with_camera
 from sim.services.plan_check import PlanError, validated_plan
-from sim.services.visual import (
-    HANDHELD_MOTION,
-    PROPPED_FRAMING,
-    SELFIE_FRAMING,
-    SHOW_AROUND,
-    camera_for,
-    media_prompt,
-)
+from sim.services.visual import camera_for, media_prompt
 from tests.services.factories import plan_json
 from tests.services.test_scene import scene
+
+# The constants carry gender markers (docs/persona-life.md); Marina's prompt has the female form.
+HANDHELD_MOTION = gendered(visual.HANDHELD_MOTION, "female")
+PROPPED_FRAMING = gendered(visual.PROPPED_FRAMING, "female")
+SELFIE_FRAMING = gendered(visual.SELFIE_FRAMING, "female")
+SHOW_AROUND = gendered(visual.SHOW_AROUND, "female")
 
 ALL = Capabilities(voice=True, photo=True, photo_generate=True, video=True, video_generate=True)
 NOTE = {"type": "video_note", "generate": {"prompt": "машу рукой", "caption": "привет",

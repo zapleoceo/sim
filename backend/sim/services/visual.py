@@ -20,6 +20,7 @@ import re
 from typing import Literal
 
 from sim.domain.activity import after_sport, cannot_film, hands_busy, on_the_move
+from sim.domain.grammar import gendered
 from sim.domain.life import Ambience, BusyLevel, Home, Look, Room
 from sim.domain.scene import Camera, CameraHold, Light, SceneCard, ShotType
 
@@ -32,27 +33,29 @@ LANGUAGE_NAMES = {"ru": "Russian", "uk": "Ukrainian", "en": "English", "de": "Ge
 
 SHOT_LINES = {
     ShotType.FRONT_SELFIE: (
-        "Shot: a selfie taken with her phone's front camera held at arm's length. The phone "
-        "itself is NOT visible in the picture; one of her hands may be out of frame."),
+        "Shot: a selfie taken with ⟨her|his⟩ phone's front camera held at arm's length. The "
+        "phone itself is NOT visible in the picture; one of ⟨her|his⟩ hands may be out of "
+        "frame."),
     ShotType.MIRROR_SELFIE: (
-        "Shot: a mirror selfie. Her one phone is visible only in the mirror reflection, held in "
-        "one hand."),
+        "Shot: a mirror selfie. ⟨Her|His⟩ one phone is visible only in the mirror reflection, "
+        "held in one hand."),
     ShotType.TAKEN_BY_OTHER: (
-        "Shot: a casual phone photo of her taken by {who}, who is not in the picture. She is "
-        "not holding a phone."),
+        "Shot: a casual phone photo of ⟨her|him⟩ taken by {who}, who is not in the picture. "
+        "⟨She|He⟩ is not holding a phone."),
 }
 SELFIE_FRAMING = (
-    "Vertical selfie video filmed handheld on her phone's front camera at arm's length — not "
-    "on a gimbal, a tripod or a stand; the phone itself is not visible. She mostly looks into "
-    "the lens and the frame follows her hand. Natural light of the place she is in, casual and "
-    "warm.")
+    "Vertical selfie video filmed handheld on ⟨her|his⟩ phone's front camera at arm's length — "
+    "not on a gimbal, a tripod or a stand; the phone itself is not visible. ⟨She|He⟩ mostly "
+    "looks into the lens and the frame follows ⟨her|his⟩ hand. Natural light of the place "
+    "⟨she|he⟩ is in, casual and warm.")
 PROPPED_FRAMING = (
-    "Vertical video filmed on her phone's front camera propped up on a nearby surface at chest "
-    "height (leaning against the wall, a cup or a stand); the frame is static, not handheld; the "
-    "phone itself is not visible. Her hands are busy with what she is doing; she glances and "
-    "leans toward the lens while talking. Natural light of the place, casual and warm.")
-PHOTO_CONTINUES = ("The video continues this photo: the same woman, the same place, the same "
-                   "clothes and light.")
+    "Vertical video filmed on ⟨her|his⟩ phone's front camera propped up on a nearby surface at "
+    "chest height (leaning against the wall, a cup or a stand); the frame is static, not "
+    "handheld; the phone itself is not visible. ⟨Her|His⟩ hands are busy with what ⟨she|he⟩ is "
+    "doing; ⟨she|he⟩ glances and leans toward the lens while talking. Natural light of the "
+    "place, casual and warm.")
+PHOTO_CONTINUES = ("The video continues this photo: the same ⟨woman|man⟩, the same place, the "
+                   "same clothes and light.")
 LIGHT_WORDS = {
     Light.MORNING_DAYLIGHT: ("soft morning daylight", "soft morning daylight"),
     Light.DAYLIGHT: ("natural daylight from the window", "natural daylight"),
@@ -61,7 +64,7 @@ LIGHT_WORDS = {
     Light.NIGHT: ("dim warm night light, a single lamp", "night, street lights"),
 }
 AMBIENCE_SOUNDS = {
-    Ambience.NONE: "quiet, only her voice",
+    Ambience.NONE: "quiet, only ⟨her|his⟩ voice",
     Ambience.QUIET_HOME: "quiet room tone",
     Ambience.KITCHEN: "soft kitchen sounds, a fridge hum",
     Ambience.STREET: "distant street traffic",
@@ -80,7 +83,7 @@ PHONE_PHOTO = (
     "wide-angle distortion, light JPEG compression.")
 PHONE_VIDEO = (
     "Quality: an ordinary smartphone clip, not a cinematic shot — no stabilizer, no studio "
-    "light, autofocus and auto-exposure adjusting a little as she moves.")
+    "light, autofocus and auto-exposure adjusting a little as ⟨she|he⟩ moves.")
 LIGHT_QUALITY = {
     Light.EVENING_LAMP: "low indoor light: visible noise and grain, slightly soft focus, "
                         "warm uneven lamp light",
@@ -92,19 +95,21 @@ LIGHT_QUALITY = {
 # Video models smooth the camera by default: a video note came out as if from a gimbal (owner,
 # 2026-11-22). The motion of a real hand is spelled out, and «not smooth» said in so many words.
 HANDHELD_MOTION = (
-    "Camera motion: clearly handheld and unstabilized — a constant small shake of her hand, the "
-    "frame drifts and wobbles, her face slides a little off-centre and back, the horizon tilts "
-    "a few degrees and corrects, small jerky reframes when she shifts her grip; autofocus "
-    "briefly hunts when she moves. Not smooth, not a gimbal or drone shot.")
+    "Camera motion: clearly handheld and unstabilized — a constant small shake of ⟨her|his⟩ "
+    "hand, the frame drifts and wobbles, ⟨her|his⟩ face slides a little off-centre and back, "
+    "the horizon tilts a few degrees and corrects, small jerky reframes when ⟨she|he⟩ shifts "
+    "⟨her|his⟩ grip; autofocus briefly hunts when ⟨she|he⟩ moves. Not smooth, not a gimbal or "
+    "drone shot.")
 SHOW_AROUND = (
-    "Partway through she turns the phone away from her face to show what she is talking about "
-    "— a quick, slightly blurry pan to it, a second or two on it, then a pan back to her face.")
+    "Partway through ⟨she|he⟩ turns the phone away from ⟨her|his⟩ face to show what ⟨she|he⟩ is "
+    "talking about — a quick, slightly blurry pan to it, a second or two on it, then a pan back "
+    "to ⟨her|his⟩ face.")
 SHOW_WORDS = re.compile(
-    r"\b(show|showing|shows|pans?|turns? the (phone|camera)|look around|around her)\b|"
+    r"\b(show|showing|shows|pans?|turns? the (phone|camera)|look around|around (her|him))\b|"
     r"показ|покажу|вокруг|повора[чк]ива|перевод[ия]т? (камеру|кадр)|вид из окна",
     re.IGNORECASE)
 PROPPED_MOTION = ("The phone stands still but the frame is slightly crooked; exposure shifts "
-                  "when she leans in or moves away.")
+                  "when ⟨she|he⟩ leans in or moves away.")
 
 
 def realism_lines(scene: SceneCard | None, *, video: bool,
@@ -120,7 +125,7 @@ def realism_lines(scene: SceneCard | None, *, video: bool,
     activity = scene.activity.lower()
     moving = on_the_move(activity)
     if after_sport(activity):
-        lines.append("She has just finished running: flushed cheeks, messy hair, a little "
+        lines.append("⟨She|He⟩ has just finished running: flushed cheeks, messy hair, a little "
                      "sweat" + (", out of breath, speaking with short pauses." if video
                                 else "."))
     if video:
@@ -128,33 +133,39 @@ def realism_lines(scene: SceneCard | None, *, video: bool,
         if hold == CameraHold.PROPPED:
             lines.append(PROPPED_MOTION)
         else:
-            lines.append(HANDHELD_MOTION + (" The frame bounces with her steps." if moving
+            lines.append(HANDHELD_MOTION + (" The frame bounces with ⟨her|his⟩ steps." if moving
                                             else ""))
     elif moving:
-        lines.append("A little motion blur: she is on the move.")
+        lines.append("A little motion blur: ⟨she|he⟩ is on the move.")
     return lines
 
 
 # Production: a reference collage showed her with two friends and with gold hoops, bracelets and
 # a watch — the face drifted and the jewellery fought the constant details. Only she is taken.
-IDENTITY = ("The same woman as in the first {n} reference image(s): the same face, eye colour, "
-            "hair and build. Take only her face, hair and build from them — not their "
-            "jewellery, clothes or background; if a reference shows several people, she is "
-            "the woman who appears in all of them.")
+IDENTITY = ("The same ⟨woman|man⟩ as in the first {n} reference image(s): the same face, eye "
+            "colour, hair and build. Take only ⟨her|his⟩ face, hair and build from them — not "
+            "their jewellery, clothes or background; if a reference shows several people, "
+            "⟨she|he⟩ is the ⟨woman|man⟩ who appears in all of them.")
+# The owner (2026-12-06): «все детали очень важны: очки, обувь, сумка». A wardrobe look with its
+# photo (`life.wardrobe[].media_id`) sends the photo: the clothes come from it, not only from text.
+OUTFIT_REFS_LINE = (
+    "Reference image(s) {first}–{last}: ⟨her|his⟩ outfit — wear exactly these clothes, shoes, "
+    "glasses, bag and accessories, in the same colours, prints and fit; take only the outfit "
+    "from them, not the face, pose, place or light.")
 CONTINUITY = ("Reference image(s) {first}–{last}: the same room and the same clothes as this "
               "photo — keep the place and the outfit exactly as there.")
 CONTINUITY_CLOTHES = (
-    "Reference image(s) {first}–{last}: the same clothes as in this photo (she is somewhere "
-    "else now) — keep the outfit exactly as there.")
+    "Reference image(s) {first}–{last}: the same clothes as in this photo (⟨she|he⟩ is "
+    "somewhere else now) — keep the outfit exactly as there.")
 LOOK_LABELS = {"nails": "nails (manicure)", "earrings": "earrings",
                "jewelry": "jewellery and watch", "hair": "hair styling", "other": "also"}
-LOOK_LINE = ("Constant details, exactly the same on every photo and video of her — do not "
+LOOK_LINE = ("Constant details, exactly the same on every photo and video of ⟨her|him⟩ — do not "
              "change, add or remove them: {details}.")
-LOOK_SAME = ("Her manicure, earrings and jewellery are exactly the same as in the reference "
+LOOK_SAME = ("⟨Her|His⟩ manicure, earrings and jewellery are exactly the same as in the reference "
              "images; do not invent new ones.")
-VIDEO_LOOK = ("Her manicure, earrings and jewellery stay exactly as in the first frame"
+VIDEO_LOOK = ("⟨Her|His⟩ manicure, earrings and jewellery stay exactly as in the first frame"
               "{details}.")
-HOME_PLACE_LINE = ("Place: her own apartment — {room}{room_details}. The apartment: "
+HOME_PLACE_LINE = ("Place: ⟨her|his⟩ own apartment — {room}{room_details}. The apartment: "
                    "{home}.")
 # Production: the desk moved, the lamp changed its model and the view out of the window was new
 # on each photo of the same room. These three are spelled out apart and called fixed.
@@ -164,17 +175,17 @@ ROOM_FIXED_LINES = {
     "window_view": "Outside the window, always this same view: {}.",
 }
 ROOM_REFS_LINE = (
-    "Reference image(s) {first}–{last}: this same room of her apartment — keep the walls, "
-    "floor, furniture and where it stands, the lamps, the windows and the view out of them, "
-    "textiles and decor exactly as there; take only the room from them, not her clothes or "
-    "pose.")
+    "Reference image(s) {first}–{last}: this same room of ⟨her|his⟩ apartment — keep the "
+    "walls, floor, furniture and where it stands, the lamps, the windows and the view out of "
+    "them, textiles and decor exactly as there; take only the room from them, not ⟨her|his⟩ "
+    "clothes or pose.")
 FIXED_SCENE = ("The place, the clothes and the light above are fixed; ignore any other place "
                "or clothes mentioned in the pose line.")
 NEGATIVE = ("Avoid: a second phone, a phone in the other hand, extra hands or fingers, a "
             "different person from the references, text and watermarks.")
 VIDEO_NEGATIVE = "No second phone and no extra hands in the frame."
-SPEECH_LINE = ("She says in {language}, exactly: «{speech}». Her lips are in sync with the "
-               "words.")
+SPEECH_LINE = ("⟨She|He⟩ says in {language}, exactly: «{speech}». ⟨Her|His⟩ lips are in sync "
+               "with the words.")
 NO_OVERLAYS = "No subtitles, no music, no text on screen."
 
 Stage = Literal["image", "video"]
@@ -231,10 +242,11 @@ def _scene_lines(scene: SceneCard, shot: ShotType, *, video: bool, room: Room | 
     lines = [_place_line(scene, room, home)]
     if room is not None:
         lines += [ROOM_FIXED_LINES[key].format(value) for key, value in room.fixed()]
-    lines += [f"She is: {scene.activity}.",
-              f"She wears: {scene.outfit} — exactly this outfit.", f"Light: {light}."]
+    lines += [f"⟨She|He⟩ is: {scene.activity}.",
+              f"⟨She|He⟩ wears: {scene.outfit} — exactly this outfit.", f"Light: {light}."]
     if scene.with_whom and shot != ShotType.TAKEN_BY_OTHER:
-        lines.append(f"With her now: {', '.join(scene.with_whom)} (they may stay out of frame).")
+        lines.append(f"With ⟨her|him⟩ now: {', '.join(scene.with_whom)} "
+                     "(they may stay out of frame).")
     if video:
         lines.append(f"Sound: {AMBIENCE_SOUNDS[scene.ambience]}.")
     return lines
@@ -245,30 +257,48 @@ def media_prompt(*, stage: Stage, action: str, scene: SceneCard | None, shot: Sh
                  speech: str = "", language: str = "", round_note: bool = False,
                  camera: Camera | None = None, continuity_same_place: bool = True,
                  look: Look | None = None, room: Room | None = None, home: Home | None = None,
-                 room_refs: int = 0) -> str:
+                 room_refs: int = 0, outfit_refs: int = 0, gender: str = "") -> str:
     """The Broker prompt: `image` = the photo (also the first frame of a video), `video` = the
-    clip made from that photo. `room` = the room of her apartment (home.home_room), its earlier
-    photos are the last `room_refs` references."""
+    clip made from that photo. References go in this order: identity, the wardrobe look's photo
+    (`outfit_refs`), continuity, the room of her apartment (home.home_room, `room_refs`).
+    `gender` = persona.gender: «he» or «she» in the prompt (sim/domain/grammar.py)."""
+    return gendered(_media_prompt(
+        stage=stage, action=action, scene=scene, shot=shot, appearance=appearance,
+        identity_refs=identity_refs, continuity_refs=continuity_refs, speech=speech,
+        language=language, round_note=round_note, camera=camera,
+        continuity_same_place=continuity_same_place, look=look, room=room, home=home,
+        room_refs=room_refs, outfit_refs=outfit_refs), gender)
+
+
+def _media_prompt(*, stage: Stage, action: str, scene: SceneCard | None, shot: ShotType,
+                  appearance: str, identity_refs: int, continuity_refs: int, speech: str,
+                  language: str, round_note: bool, camera: Camera | None,
+                  continuity_same_place: bool, look: Look | None, room: Room | None,
+                  home: Home | None, room_refs: int, outfit_refs: int) -> str:
     action = " ".join(action.split())
     details = look_text(look)
     if stage == "video":
         return _video(action, scene, shot, speech=speech, language=language,
                       round_note=round_note, camera=camera or camera_for(scene),
                       details=details, room=room, home=home)
-    lines = [IDENTITY.format(n=identity_refs) if identity_refs else "A photo of a young woman."]
+    lines = [IDENTITY.format(n=identity_refs) if identity_refs
+             else "A photo of ⟨a young woman|a man⟩."]
     if appearance.strip():
-        lines.append(f"Her appearance (keep exactly): {' '.join(appearance.split())}")
+        lines.append(f"⟨Her|His⟩ appearance (keep exactly): {' '.join(appearance.split())}")
     lines.append(LOOK_LINE.format(details=details) if details else LOOK_SAME)
     who = ", ".join(scene.with_whom) if scene is not None and scene.with_whom else "a friend"
     lines.append(SHOT_LINES[shot].format(who=who))
     if scene is not None:
         lines += _scene_lines(scene, shot, video=False, room=room, home=home)
+    if outfit_refs:
+        lines.append(OUTFIT_REFS_LINE.format(first=identity_refs + 1,
+                                             last=identity_refs + outfit_refs))
+    before = identity_refs + outfit_refs          # the continuity photos come after these
     if continuity_refs:
         template = CONTINUITY if continuity_same_place else CONTINUITY_CLOTHES
-        lines.append(template.format(first=identity_refs + 1,
-                                     last=identity_refs + continuity_refs))
+        lines.append(template.format(first=before + 1, last=before + continuity_refs))
     if room is not None and room_refs:
-        first = identity_refs + continuity_refs + 1
+        first = before + continuity_refs + 1
         lines.append(ROOM_REFS_LINE.format(first=first, last=first + room_refs - 1))
     lines.append(f"Pose, action and expression: {action}")
     lines += realism_lines(scene, video=False)
