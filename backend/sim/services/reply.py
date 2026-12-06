@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.call_scope import call_scope
 from sim.db.models import Chat, Client, Persona, ReplyRun
 from sim.db.session import transaction
-from sim.domain.agent_prompts import PHOTO_ASKED_MARK
+from sim.domain.agent_prompts import CONCRETE_MARK, PHOTO_ASKED_MARK
 from sim.domain.agents import AgentKey, agent_config
 from sim.domain.ai_gate import AiBlock, ai_block
 from sim.domain.enums import EventKind, LlmPurpose, RunStatus
@@ -305,6 +305,8 @@ class ReplyService:
             decision.plan = asked_photo_plan(asked)
             decision.verdicts.append({"ok": True, "reason": ASKED_PHOTO_NOTE, "attempt": 0})
             return decision
+        if reason.startswith(CONCRETE_MARK):
+            return decision         # told to name it once; a vague answer beats silence
         decision.blocked = True
         return decision
 

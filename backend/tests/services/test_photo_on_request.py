@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.clock import FixedClock
 from sim.db.models import Generation, Message
-from sim.domain.agent_prompts import GUARD_PROMPT, PHOTO_ASKED_MARK
+from sim.domain.agent_prompts import CONCRETE_MARK, GUARD_PROMPT, PHOTO_ASKED_MARK
 from sim.domain.enums import Direction, MessageKind, RunStatus
 from sim.services.deps import Deps
 from sim.services.reply import ASKED_PHOTO_CAPTION, ReplyService, asked_photo_plan
@@ -23,7 +23,6 @@ from tests.services.factories import (
     all_rows,
     block_verdict,
     make_chat,
-    ok_verdict,
 )
 
 REFUSAL = json.dumps({"messages": [{"type": "text", "text": "Та не, давай по подсказкам)"}]},
@@ -76,3 +75,22 @@ async def test_another_block_still_holds_the_answer(db: AsyncSession, deps: Deps
 
     assert result.status != RunStatus.SENT
     assert await all_rows(db, select(Generation).where(Generation.chat_id == chat.id)) == []
+
+
+async def test_a_dodged_question_is_sent_back_once_then_answered(
+        db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock) -> None:
+    """Rule 7 (2026-12-06: «название не запоминал» about the film he watches): the guard sends
+    the dodge back once; a second vague answer still goes — silence would be worse."""
+    chat = await make_chat(db)
+    await add_message(db, chat, "какой фильм последний смотрел?",
+                      at=clock.now() - timedelta(minutes=1))
+    vague = json.dumps({"messages": [{"type": "text", "text": "название не запоминал)"}]},
+                       ensure_ascii=False)
+    dodge = f"{CONCRETE_MARK}: назови конкретное"
+    fakes.llm.script("reply-model", vague, vague)
+    fakes.llm.script("guard-model", block_verdict(dodge), block_verdict(dodge))
+
+    result = await ReplyService(deps).run(chat.id)
+
+    assert result.status == RunStatus.SENT
+    assert "7. Собеседник прямо спрашивает о жизни персонажа" in GUARD_PROMPT
