@@ -28,6 +28,7 @@ MEDIA_LABELS = {
     MessageKind.VIDEO_NOTE: "кружок",
     MessageKind.FILE: "файл",
     MessageKind.STICKER: "стикер",
+    MessageKind.REACTION: "реакция",
 }
 TIMED_KINDS = (MessageKind.VOICE, MessageKind.VIDEO, MessageKind.VIDEO_NOTE)
 LINK_LABEL = "ролик по ссылке"
@@ -139,6 +140,9 @@ def _render_message(event: ChatEvent, data: dict[str, Any], rel: Related,
     if message is None:
         return None
     media = rel.media.get(message.media_id) if message.media_id else None
+    if message.kind == MessageKind.REACTION:
+        # Her emoji on his message (docs/reply.md, «Реакция»).
+        return f"{who.persona}: [реакция {one_line(message.text)} на его сообщение]"
     if message.kind == MessageKind.STICKER:
         speaker = who.client if event.kind == EventKind.MESSAGE_IN else who.persona
         if message.author == Author.OPERATOR:

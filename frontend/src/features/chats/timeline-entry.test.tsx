@@ -183,6 +183,12 @@ describe('TimelineEntry', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('her reaction is the emoji on his message, not a message of its own', () => {
+    show(item({ kind: 'message_out', message: message({ direction: 'out', author: 'persona', kind: 'reaction', text: '👍', status: 'sent' }) }));
+    expect(screen.getByRole('img', { name: 'Реакция 👍' })).toBeInTheDocument();
+    expect(screen.getByText(/реакция на его сообщение/)).toBeInTheDocument();
+  });
+
   it('her sticker (no file) is its emoji, large, with «стикер» — never an empty bubble', () => {
     show(item({ kind: 'message_out', message: message({ direction: 'out', author: 'persona', kind: 'sticker', text: '😘', status: 'sent' }) }));
     expect(screen.getByRole('img', { name: 'Стикер 😘' })).toHaveClass('text-4xl');

@@ -83,7 +83,7 @@ def test_the_facts_say_whether_she_may_call_herself() -> None:
     assert line(with_call_out(ALL, "")).endswith("; позвонить самой — да.")
     assert line(with_call_out(ALL, "твой последний звонок ему был совсем недавно")).endswith(
         "; позвонить самой — нет (твой последний звонок ему был совсем недавно).")
-    assert line(ALL).endswith("кружки — да; позвонить самой — нет.")
+    assert line(ALL).endswith("кружки — да; реакции на его сообщение — да; позвонить самой — нет.")
     caps = with_call_out(ALL, "в этом чате твои звонки ему выключены")
     assert (caps.call_out, caps.call_block) == (False, "в этом чате твои звонки ему выключены")
     assert caps.as_dict()["call_out"] is False

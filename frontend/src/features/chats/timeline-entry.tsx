@@ -76,12 +76,17 @@ function MessageBubble({ item, message, onExplain, channel }: {
         )}
       >
         {message.media && <MediaView media={message.media} messageKind={message.kind} />}
-        {message.kind === 'sticker' ? (
+        {message.kind === 'reaction' ? (
+          // Her emoji on his message (docs/reply.md, «Реакция»): not a message of its own.
+          <p className="text-muted-foreground">
+            <span role="img" aria-label={`Реакция ${text}`} className="text-lg">{text}</span> реакция на его сообщение
+          </p>
+        ) : message.kind === 'sticker' ? (
           <StickerLine emoji={text} large={!message.media} />
         ) : (
           text && <p className="break-words whitespace-pre-wrap">{text}</p>
         )}
-        {message.kind !== 'sticker' && !message.media && !text && (
+        {message.kind !== 'sticker' && message.kind !== 'reaction' && !message.media && !text && (
           <p className="text-muted-foreground italic">{MESSAGE_KIND_LABEL[message.kind] || 'Пустое сообщение'}</p>
         )}
       </div>

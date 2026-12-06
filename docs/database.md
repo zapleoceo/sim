@@ -157,7 +157,7 @@ Telegram пусто; `0009`, пишет `Inbox`), `ai_enabled` (переключ
 ### `message`
 Доставляемое сообщение в любую сторону: `chat_id`, `direction` (`in | out`), `author`
 (`client | persona | operator`), `kind` (`text | photo | video | voice | video_note | file |
-sticker`), `text` (текст или подпись к медиа; у голосового персонажа пусто — сказанное лежит в
+sticker | reaction`; `reaction` — её эмодзи на его сообщение, `reply_to_external_id`, `0020`), `text` (текст или подпись к медиа; у голосового персонажа пусто — сказанное лежит в
 `media_asset.description`), `media_id`, `status` (`received` у входящих; `pending → sent |
 failed` у исходящих), `external_id` (id в мессенджере; уникально `(chat_id, direction,
 external_id)` — это и есть идемпотентность входящих), `reply_to_external_id`, `reply_run_id`

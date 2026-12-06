@@ -15,6 +15,7 @@ from sim.domain.enums import MediaKind
 from sim.domain.plan import (
     MediaAction,
     PhotoAction,
+    ReactionAction,
     ReplyPlan,
     StickerAction,
     VideoAction,
@@ -85,7 +86,8 @@ def parse_plan(text: str) -> ReplyPlan:
 
 def plan_errors(plan: ReplyPlan, *, catalog: Mapping[int, MediaKind],
                 caps: Capabilities, stickers: AbstractSet[int] = frozenset()) -> list[str]:
-    errors = media_choice_errors(plan) + speech_errors(plan) + sticker_errors(plan, stickers)
+    errors = (media_choice_errors(plan) + speech_errors(plan) + sticker_errors(plan, stickers)
+              + reaction_errors(plan, caps))
     seen: set[int] = set()
     generations = 0
     for i, action in enumerate(plan.messages):
@@ -155,6 +157,16 @@ def photo_request_errors(plan: ReplyPlan, asked: str, caps: Capabilities) -> lis
     if any(isinstance(action, MediaAction) for action in plan.messages):
         return []
     return [PHOTO_ASKED]
+
+
+def reaction_errors(plan: ReplyPlan, caps: Capabilities) -> list[str]:
+    """An emoji on his message: only where the messenger has them, at most one per turn."""
+    reactions = [action for action in plan.messages if isinstance(action, ReactionAction)]
+    if reactions and not caps.reaction:
+        return ["реакций в этом мессенджере нет, ответь текстом или стикером"]
+    if len(reactions) > 1:
+        return ["не больше одной реакции за ход"]
+    return []
 
 
 def validated_plan(text: str, *, catalog: Mapping[int, MediaKind],

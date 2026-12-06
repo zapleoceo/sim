@@ -155,6 +155,14 @@ async def load_delivery(session: AsyncSession, message: Message,
         raise PortError("the sticker is gone from her account")
     if kind == MessageKind.STICKER.value:
         kind = MessageKind.FILE.value
+    if kind == MessageKind.REACTION.value:
+        # Her emoji on his message (docs/reply.md, «Реакция»): no file, no own message.
+        if not message.reply_to_external_id:
+            raise PortError("the reaction has no message to go on")
+        return Delivery(channel_id, OutboundMessage(peer=peer, kind=kind, text=message.text,
+                                                    key=message.id,
+                                                    target=message.reply_to_external_id),
+                        message.chat_id)
     if kind == MessageKind.TEXT.value:
         return Delivery(channel_id, OutboundMessage(peer=peer, kind=kind, text=message.text,
                                                     key=message.id), message.chat_id)
@@ -183,6 +191,8 @@ def action_seconds(outbound: OutboundMessage) -> float:
 
 
 async def show_action(messenger: MessengerPort, delivery: Delivery, sleep: Sleep) -> None:
+    if delivery.outbound.kind == MessageKind.REACTION.value:
+        return                  # a tap on his message: nobody sees her «typing» it
     action = chat_action_for(delivery.outbound.kind)
     remaining = action_seconds(delivery.outbound)
     while remaining > 0:
