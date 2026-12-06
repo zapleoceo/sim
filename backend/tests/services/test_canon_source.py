@@ -19,7 +19,7 @@ from sim.domain.plan import SelfFact
 from sim.ports import OwnMessage
 from sim.services.deps import Deps
 from sim.services.life.canon import INVENTED, VERA, fact_source
-from sim.services.life.render import CANON_HEADING, VERA_MARK, canon_block
+from sim.services.life.render import CANON_HEADING, canon_block
 from sim.services.life.store import LifeState
 from sim.services.memory.life import LIFE_NOTHING, recall_life
 from sim.services.reply import ReplyService
@@ -69,7 +69,9 @@ async def test_empty_vera_answer_shows_nothing_and_cites_nothing(settings) -> No
     assert life.request == {"query": "фильм", "found": 0, "events": []}
 
 
-def test_the_canon_block_marks_what_came_from_his_messages() -> None:
+def test_the_canon_block_never_shows_the_source() -> None:
+    """The owner, 2026-12-06: «Пометки не должны мешать диалогу» — the source stays in the
+    database; the persona tells a made-up fact as surely as one from Vera."""
     # canon_block reads only the canon of the state.
     state = cast(LifeState, SimpleNamespace(canon=[
         PersonaCanon(fact="Смотрел Дюну", source=VERA),
@@ -78,8 +80,9 @@ def test_the_canon_block_marks_what_came_from_his_messages() -> None:
     block = canon_block(state)
 
     assert block.startswith(f"{CANON_HEADING} (это уже рассказано")
-    assert f"- Смотрел Дюну{VERA_MARK}" in block
-    assert block.endswith("- Любит пиццу") and f"Любит пиццу{VERA_MARK}" not in block
+    assert block.endswith("- Смотрел Дюну\n- Любит пиццу")
+    for leak in ("vera", "invented", "из твоих сообщений", "Вер", "придума"):
+        assert leak not in block, leak
 
 
 async def test_the_reply_stores_each_fact_with_its_source(db: AsyncSession, deps: Deps,
