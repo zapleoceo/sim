@@ -162,18 +162,19 @@ async def plan_reviews(session: AsyncSession, now: datetime, pick: Pick | None =
 
 
 def plan_line(follow: FollowUp | None, now: datetime, tz: str) -> str:
-    """Her current decision in words, for her own context."""
+    """Her current decision in words, for her own context; no gendered words (the persona may
+    be a man, docs/context.md «Род персонажа»)."""
     if follow is None:
-        return "ещё не решала, когда напишешь ему первой"
+        return "ещё не решено, когда ты напишешь ему по своей инициативе"
     if not follow.write:
-        return f"решила пока не писать ему первой ({follow.why})"
+        return f"пока не пишешь ему по своей инициативе ({follow.why})"
     if follow.due_at is None:
-        return f"собиралась написать ему первой: «{follow.topic}»"
+        return f"твоё намерение — написать ему: «{follow.topic}»"
     local = to_local(follow.due_at, tz)
     when = (f"{WEEKDAYS[local.weekday()]} {local:%d.%m} в {local:%H:%M}"
             f" ({'через ' + human_gap(follow.due_at - now) if follow.due_at > now else 'сейчас'})")
     why = f" — {follow.why}" if follow.why else ""
-    return f"напишешь ему первой {when}: «{follow.topic}»{why}"
+    return f"напишешь ему по своей инициативе {when}: «{follow.topic}»{why}"
 
 
 async def lead_block(session: AsyncSession, chat: Chat, client: Client, persona: Persona,
@@ -192,7 +193,7 @@ async def lead_block(session: AsyncSession, chat: Chat, client: Client, persona:
     lines.append(f"- Твой план: {plan_line(follow_up_of(chat.follow_up), now, persona.timezone)}.")
     unanswered = await unanswered_touches(session, chat.id)
     if unanswered:
-        lines.append(f"- Ты уже писала ему первой {unanswered} раз(а) подряд, он не ответил.")
+        lines.append(f"- Твоих сообщений ему по своей инициативе подряд без ответа: {unanswered}.")
     return "\n".join([LEAD_HEADING, *lines])
 
 

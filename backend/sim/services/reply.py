@@ -11,7 +11,7 @@
 2. Decide (no transaction): the reply model returns a JSON plan (one repair retry when the
    JSON or the media choice is invalid). A plan with `recall` and no messages («а помнишь…?»)
    makes code look the days up (sim/services/memory/recall.py) and ask the model again with a
-   «Вспомнила» block — once per turn. The guard checks the plan; on a block the model tries
+   «Из памяти» block — once per turn. The guard checks the plan; on a block the model tries
    once more with the reason; a second block -> run blocked, chat needs an operator.
 3. Prepare (no transaction): slow per-action work (TTS, cutting a video to a circle), each
    announced by its Telegram status («записывает голосовое», «записывает кружок»...).
@@ -292,7 +292,7 @@ class ReplyService:
         return plan
 
     async def _recall(self, turn: _Turn, plan: ReplyPlan) -> str:
-        """«А помнишь…?»: the days she looks up, as the «Вспомнила» block."""
+        """«А помнишь…?»: the days she looks up, as the «Из памяти» block."""
         assert plan.recall is not None
         async with transaction(self.deps.sessions) as session:
             chat = await session.get(Chat, turn.chat_id)
@@ -309,7 +309,7 @@ class ReplyService:
         request: dict[str, Any] = {"messages": describe_messages(messages),
                                    "json_schema": "ReplyPlan"}
         if turn.recall is not None:
-            request["recall"] = turn.recall.request     # the second call, after «Вспомнила»
+            request["recall"] = turn.recall.request     # the second call, after «Из памяти»
         result = await logged_call(
             self.deps.sessions, purpose=LlmPurpose.REPLY, model=cfg.model,
             request=request,

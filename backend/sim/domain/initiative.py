@@ -43,19 +43,20 @@ class CallOutState:
 
 
 def call_out_block(state: CallOutState) -> str:
-    """Why she must not call now, in words for the reply model; "" = she may."""
+    """Why she must not call now, in words for the reply model; "" = she may. Worded without
+    her grammatical gender: the persona may be a man (docs/context.md, «Род персонажа»)."""
     if not state.switched_on:
-        return "в этом чате звонить самой нельзя"
+        return "в этом чате твои звонки ему выключены"
     if state.unavailable:
         return state.unavailable
     if state.pending:
-        return "звонок ему уже запланирован, ты наберёшь его сама"
+        return "звонок ему уже запланирован: наберёшь его в назначенное время"
     if quiet_hour(state.local.hour):
         return "сейчас слишком поздно или рано для звонка"
     if state.last_call_at is not None and state.now - state.last_call_at < CALL_GAP:
-        return "ты недавно уже звонила"
+        return "твой последний звонок ему был совсем недавно"
     if state.calls_today >= CALLS_PER_DAY:
-        return "сегодня ты уже звонила достаточно"
+        return "сегодня твоих звонков ему уже достаточно"
     return ""
 
 
@@ -65,5 +66,6 @@ def quiet_hour(hour: int) -> bool:
 
 
 def initiative_line(topic: str) -> str:
-    """How a due message contact reads in her timeline (a call speaks for itself)."""
-    return f"(ты решила написать первой: {topic})"
+    """How a due message contact reads in her timeline (a call speaks for itself); no gendered
+    words, the persona may be a man."""
+    return f"(твоё намерение — написать ему: {topic})"

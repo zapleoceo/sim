@@ -32,7 +32,7 @@ const CONTEXT_LABELS: [string, string][] = [
   ['catalog', 'Каталог медиа'],
   ['media', 'Каталог медиа'],
   ['media_catalog', 'Каталог медиа'],
-  ['recall_text', 'Вспомнила'],
+  ['recall_text', 'Из памяти'],
 ];
 
 export interface ContextDay {

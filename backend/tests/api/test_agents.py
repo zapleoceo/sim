@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.db.models import Persona
 from sim.domain.agent_prompts import GUARD_PROMPT
 from sim.domain.agents import AGENTS, HEYGEN_VIDEO_MODEL
+from sim.domain.grammar import both_forms
 from sim.ports import ModelInfo
 from sim.services.context.instructions import CALL_RULES, FORMAT_RULES
 from tests.api.fakes import FakeDeps
@@ -31,8 +32,10 @@ async def test_registry_lists_groups_agents_and_defaults(api: ApiClient) -> None
     agents = {a["key"]: a for a in body["agents"]}
     assert len(agents) == len(AGENTS)
     assert agents["reply"]["key_tier"] == "paid" and agents["reply"]["prompt"] is None
-    assert agents["reply"]["readonly_prompt"] == FORMAT_RULES
-    assert agents["live"]["readonly_prompt"] == CALL_RULES
+    assert agents["reply"]["readonly_prompt"] == both_forms(FORMAT_RULES)
+    assert "⟨" not in agents["reply"]["readonly_prompt"]
+    assert "занята/занят" in agents["live"]["readonly_prompt"]
+    assert agents["live"]["readonly_prompt"] == both_forms(CALL_RULES)
     assert agents["guard"]["prompt"] == GUARD_PROMPT
     assert agents["guard"]["placeholders"] == ["name", "language"]
     assert agents["guard"]["fallback"] == "reply" and agents["guard"]["max_tokens"] == 400

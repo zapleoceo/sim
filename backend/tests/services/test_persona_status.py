@@ -142,7 +142,7 @@ def test_a_running_turn_is_writing_and_a_stale_one_is_not() -> None:
     (("vision", "reply"), STEP_CHECKING),
     (("reply", "guard"), STEP_PREPARING),
     (("reply", "guard", "tts"), STEP_PREPARING),
-    (("reply", "guard", "reply"), STEP_CHECKING),       # a repair or «Вспомнила» is checked again
+    (("reply", "guard", "reply"), STEP_CHECKING),       # a repair or «Из памяти» is checked again
 ])
 def test_the_step_of_a_turn_follows_its_finished_calls(steps: tuple[str, ...],
                                                        step: Step) -> None:

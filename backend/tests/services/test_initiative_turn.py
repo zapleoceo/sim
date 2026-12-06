@@ -81,11 +81,11 @@ def test_the_facts_say_whether_she_may_call_herself() -> None:
         return next(row for row in text.splitlines() if row.startswith("- Сейчас можно"))
 
     assert line(with_call_out(ALL, "")).endswith("; позвонить самой — да.")
-    assert line(with_call_out(ALL, "ты недавно уже звонила")).endswith(
-        "; позвонить самой — нет (ты недавно уже звонила).")
+    assert line(with_call_out(ALL, "твой последний звонок ему был совсем недавно")).endswith(
+        "; позвонить самой — нет (твой последний звонок ему был совсем недавно).")
     assert line(ALL).endswith("кружки — да; позвонить самой — нет.")
-    caps = with_call_out(ALL, "в этом чате звонить самой нельзя")
-    assert (caps.call_out, caps.call_block) == (False, "в этом чате звонить самой нельзя")
+    caps = with_call_out(ALL, "в этом чате твои звонки ему выключены")
+    assert (caps.call_out, caps.call_block) == (False, "в этом чате твои звонки ему выключены")
     assert caps.as_dict()["call_out"] is False
 
 
@@ -97,7 +97,7 @@ def test_a_due_message_is_a_line_of_her_timeline() -> None:
                          created_at=NOW, data=data, actor="operator:1")
 
     assert render_event(event({"topic": " спросить\nпро отпуск "}), Related(), who) == (
-        "[21.11 20:30] (ты решила написать первой: спросить про отпуск)")
+        "[21.11 20:30] (твоё намерение — написать ему: спросить про отпуск)")
     assert render_event(event({"topic": ""}), Related(), who) is None
 
 
@@ -162,7 +162,7 @@ async def test_a_call_she_may_not_make_is_sent_back(db: AsyncSession, deps: Deps
     assert (await ReplyService(deps).run(chat.id)).status == RunStatus.SENT
 
     first = prompt(fakes)
-    assert "позвонить самой — нет (в этом чате звонить самой нельзя)" in first
+    assert "позвонить самой — нет (в этом чате твои звонки ему выключены)" in first
     repair = fakes.llm.calls_for("reply-model")[1]["messages"][-1].parts[0].text or ""
     assert "звонить сейчас нельзя" in repair
     assert await contacts_of(db, chat) == []
@@ -192,7 +192,7 @@ async def test_a_due_message_is_answered_without_a_client_message(db: AsyncSessi
 
     assert result.status == RunStatus.SENT
     user = prompt(fakes)
-    assert "(ты решила написать первой: спросить, как прошло собеседование)" in user
+    assert "(твоё намерение — написать ему: спросить, как прошло собеседование)" in user
     assert scopes == [f"reply-{chat.id}-event-{due.id}"]
     assert fakes.tasks.of("mark_read") == []            # nothing of his to read
     assert len(fakes.tasks.of("send")) == 1

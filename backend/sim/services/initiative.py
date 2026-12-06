@@ -5,7 +5,7 @@ the dashboard («Запланировать») or by her in a reply turn (the pl
 созвонимся» -> she dials within a minute). Every minute `agent.contacts_tick` starts the due
 ones (`start_due`):
 
-- a message: an `initiative` event («ты решила написать первой: <тема>») joins her timeline and
+- a message: an `initiative` event («твоё намерение — написать ему: <тема>») joins her timeline and
   a reply turn is asked for at once; the event waits for her answer like a client message
   (sim/services/turn_state.py), so the turn runs even with nothing new from the client;
 - a call: the row becomes `started` and the telegram process dials (`telegram:place_call`,

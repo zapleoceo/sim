@@ -127,7 +127,7 @@
 
 ```
 {"now": "суббота 21.11 20:10",
- "scene": {"activity", "place", "with_whom", "busy": "partial — занята", "until": "20:30"},
+ "scene": {"activity", "place", "with_whom", "busy": "partial — есть дела", "until": "20:30"},
  "allowed": [действия, разрешённые настройками],
  "chats": [{"chat_id", "name",
             "passport": {"stage", "temperature", "next_step", "about"},
@@ -151,7 +151,7 @@
 | `read_only` | «прочитано», ответа нет; следующее сообщение клиента — новое решение |
 | `leave_unread` | ничего (даже «прочитано») |
 | `call_back` | превращается в `text_after_missed_call`: перезвонить она может в ходе ответа (`call`, [initiative.md](initiative.md)) |
-| `text_after_missed_call` | ход ответа; в журнале — заметка для него: «(пропущенный звонок, ты была занята: сон, телефон в другой комнате)» |
+| `text_after_missed_call` | ход ответа; в журнале — заметка для него: «(пропущенный звонок, у тебя в это время: сон, телефон в другой комнате)» |
 
 Каждое решение — событие `attention` в журнале чата (`actor = persona`, `data`: `action`,
 `who` — имя персонажа, `reason`, `source` — `rule | agent | fallback`, `until_event_id`,

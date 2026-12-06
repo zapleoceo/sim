@@ -110,7 +110,7 @@ async def test_a_photo_of_her_is_told_to_her(db: AsyncSession, deps: Deps, fakes
     assert await Understanding(deps).understand(media.id) == UnderstandingStatus.DONE
 
     media = await understood(db, media)
-    assert media.description == (f"На фото — ты сама ({persona.name}). "
+    assert media.description == (f"На фото — ты ({persona.name}). "
                                  "Женщина с каре на белом диване.")
     [call] = fakes.llm.calls_for("vision-model")
     parts = call["messages"][0].parts
