@@ -60,3 +60,21 @@ async def test_room_photos_are_private_and_follow_a_clone(db: AsyncSession) -> N
     assert copies["стол у окна"].private
     without = await clone_persona(db, storage, dima.id, "Дима 3", [ClonePart.WORLD])
     assert without.life["home"]["rooms"][0]["media_ids"] == []
+
+
+async def test_the_photos_that_show_the_task_go_first(db: AsyncSession) -> None:
+    """The owner, 2026-12-07: «кадр с телека» is taken by the photos with the TV on them, not
+    by the first three of the room; a tie keeps his order."""
+    dima = await make_persona(db, name="Дима", gender="male")
+    desk = await make_media(db, dima.id, caption="Дом: стол у окна с ноутбуком и зеркалом")
+    bed = await make_media(db, dima.id, caption="Дом: кровать и балкон")
+    sofa = await make_media(db, dima.id, caption="Дом: диван и картина")
+    tv = await make_media(db, dima.id, caption="Дом: стена с телевизором на полке, кровать")
+    own = [desk.id, bed.id, sofa.id, tv.id]
+
+    found = await room_ids(db, dima.id, "Комната", skip=[], own=own,
+                           task="экран телевизора, на нём фильм, снято с кровати")
+    assert found == [tv.id, bed.id, desk.id]
+    laptop = await room_ids(db, dima.id, "Комната", skip=[], own=own, task="фильм на ноутбуке")
+    assert laptop[0] == desk.id
+    assert await room_ids(db, dima.id, "Комната", skip=[], own=own) == [desk.id, bed.id, sofa.id]

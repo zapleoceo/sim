@@ -23,6 +23,7 @@ queue `media` (sim/tasks/queue.py); a generation whose worker died is failed by 
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -154,9 +155,34 @@ def _room_photos(persona_id: int, room: str, skip: list[int]) -> Select[tuple[in
                    MediaAsset.id.not_in(skip or [0])))
 
 
+WORD = re.compile(r"\w+")
+STEM = 4            # «телевизор» ~ «телевизора», «ноутбук» ~ «ноутбуком»
+
+
+def stems(text: str) -> set[str]:
+    return {word[:STEM] for word in WORD.findall(text.lower()) if len(word) >= STEM}
+
+
+async def by_task(session: AsyncSession, ids: Sequence[int], task: str) -> list[int]:
+    """The owner's room photos ordered by how much of the task their caption shows (stable:
+    ties keep his order). The owner, 2026-12-07: a picture «с телека» is taken by the photos
+    that show the TV, not by the first three of the room."""
+    if not task or len(ids) < 2:
+        return list(ids)
+    captions = dict((await session.execute(
+        select(MediaAsset.id, MediaAsset.caption).where(MediaAsset.id.in_(ids)))).tuples().all())
+    wanted = stems(task)
+
+    def score(media_id: int) -> int:
+        return len(wanted & stems(captions.get(media_id) or ""))
+
+    return sorted(ids, key=score, reverse=True)
+
+
 async def room_ids(session: AsyncSession, persona_id: int, room: str,
-                   skip: list[int], own: Sequence[int] = ()) -> list[int]:
-    """The owner's own photos of the room (`Room.media_ids`) first; then earlier generated
+                   skip: list[int], own: Sequence[int] = (), task: str = "") -> list[int]:
+    """The owner's own photos of the room (`Room.media_ids`) first, those whose caption fits
+    the task (`by_task`) ahead; then earlier generated
     photos of this room of her apartment, not already among `skip`: the ones the owner pinned
     as the room's reference (`scene.room_ref`, newest first), then the latest one; with
     nothing pinned, the FIRST one (it fixed how the room looks) and the latest.
@@ -168,7 +194,8 @@ async def room_ids(session: AsyncSession, persona_id: int, room: str,
         .order_by(MediaAsset.id.desc()).limit(ROOM_REFS)))
     latest = await session.scalar(photos.order_by(MediaAsset.id.desc()).limit(1))
     first = None if pinned else await session.scalar(photos.order_by(MediaAsset.id).limit(1))
-    found = [*(i for i in own if i not in skip), *pinned, first, latest]
+    mine = await by_task(session, [i for i in own if i not in skip], task)
+    found = [*mine, *pinned, first, latest]
     return list(dict.fromkeys(i for i in found if i is not None))[:ROOM_REFS]
 
 
@@ -336,7 +363,8 @@ class GenerationService:
             scene = life.scene() if life.has_life else None
             identity = list(generation.ref_media_ids or [])
             room = home_room(life.life.home, scene, generation.prompt)
-            rooms = (await room_ids(session, persona.id, room.name, identity, room.media_ids)
+            rooms = (await room_ids(session, persona.id, room.name, identity, room.media_ids,
+                                    generation.prompt)
                      if room is not None else [])
             outfit = await outfit_ids(session, persona.id, life.life.wardrobe, scene, identity)
             continuity = [media_id for media_id in (
