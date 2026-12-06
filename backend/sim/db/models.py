@@ -233,6 +233,24 @@ class PersonaCanon(Base):
     vera_event_ids: Mapped[list[int]] = jsonb_list()
 
 
+class PersonaFilm(Base):
+    """A film she has seen (docs/persona-life.md, «Фильмотека»; migration 0021): many of them,
+    so a table, not the prompt. `title_key` — the title lowercased, spaces squeezed; `year` 0
+    when unknown; `source` — where it came from: "nas" (his film shelf), "vera", "owner"."""
+
+    __tablename__ = "persona_film"
+    __table_args__ = (UniqueConstraint("persona_id", "title_key", "year"),)
+
+    persona_id: Mapped[int] = mapped_column(ForeignKey("persona.id", ondelete="CASCADE"),
+                                            index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    title_key: Mapped[str] = mapped_column(String(300))
+    year: Mapped[int] = mapped_column(Integer, default=0)
+    genres: Mapped[str] = mapped_column(String(200), default="")
+    source: Mapped[str] = mapped_column(String(16), default="owner")
+    favorite: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 # --- people and chats ------------------------------------------------------------------------
 
 

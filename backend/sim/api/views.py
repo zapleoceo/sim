@@ -23,6 +23,7 @@ from sim.db.models import (
     PersonaArc,
     PersonaCanon,
     PersonaDay,
+    PersonaFilm,
     ReplyRun,
 )
 from sim.domain.enums import EventKind
@@ -238,6 +239,11 @@ def diary_view(row: ChatDay | ChatWeek) -> Json:
             "source": row.source, "model": row.model, "error": row.error,
             "first_event_id": row.first_event_id, "last_event_id": row.last_event_id,
             "updated_at": row.updated_at}
+
+
+def film_view(film: PersonaFilm) -> Json:
+    return {"id": film.id, "title": film.title, "year": film.year or None,
+            "genres": film.genres, "source": film.source, "favorite": film.favorite}
 
 
 def canon_view(item: PersonaCanon) -> Json:

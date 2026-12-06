@@ -46,13 +46,14 @@ client_per_persona = load("migration_0015",
                           BACKEND / "migrations" / "versions" / "0015_client_per_persona.py")
 reaction_kind = load("migration_0020",
                      BACKEND / "migrations" / "versions" / "0020_reaction_kind.py")
+films = load("migration_0021", BACKEND / "migrations" / "versions" / "0021_persona_film.py")
 ENUM_CHECKS = {**initial.ENUM_CHECKS, **video_note.ENUM_CHECKS, **life.ENUM_CHECKS,
                **leads.ENUM_CHECKS, **agents.ENUM_CHECKS, **attention.ENUM_CHECKS,
                **day_memory.ENUM_CHECKS, **channels.ENUM_CHECKS, **initiative.ENUM_CHECKS,
                **client_merge.ENUM_CHECKS, **reaction_kind.ENUM_CHECKS}
 # Tables in creation order over all revisions.
 TABLES = (*initial.TABLES, *life.TABLES, *day_memory.TABLES, *initiative.TABLES,
-          *stickers.TABLES, *client_merge.TABLES)
+          *stickers.TABLES, *client_merge.TABLES, *films.TABLES)
 smoke = load("ci_postgres_smoke", BACKEND / "scripts" / "ci_postgres_smoke.py")
 
 
@@ -64,7 +65,7 @@ def scripts() -> ScriptDirectory:
 def test_two_branches_sim_and_procrastinate(scripts):
     assert len(scripts.get_heads()) == 2        # hence `alembic upgrade heads` everywhere
     sim_head = scripts.get_revision("sim@head")
-    assert sim_head is not None and sim_head.revision == "0020"
+    assert sim_head is not None and sim_head.revision == "0021"
     procrastinate_head = scripts.get_revision("procrastinate@head")
     assert procrastinate_head is not None
     assert procrastinate_head.revision.startswith("procrastinate_")
@@ -357,3 +358,13 @@ def test_reaction_kind_follows_private_media(scripts):
     revision = scripts.get_revision("0020")
     assert revision is not None and revision.down_revision == "0019"
     assert reaction_kind.ENUM_CHECKS[("message", "kind")][1][-1] == "reaction"
+
+
+def test_films_follow_reaction_kind(scripts):
+    """docs/persona-life.md «Фильмотека»: her films are a table, one film once per persona."""
+    revision = scripts.get_revision("0021")
+    assert revision is not None and revision.down_revision == "0020"
+    assert films.TABLES == ("persona_film",)
+    table = Base.metadata.tables["persona_film"]
+    assert {"persona_id", "title", "title_key", "year", "genres", "source", "favorite"} <= set(
+        table.columns.keys())

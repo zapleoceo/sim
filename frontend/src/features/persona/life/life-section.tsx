@@ -8,6 +8,7 @@ import { qk } from '@/lib/query';
 import { ArcsEditor } from './arcs-editor';
 import { CanonList } from './canon-list';
 import { DayCard } from './day-timeline';
+import { FilmsTab } from './films-tab';
 import { usePersonaId } from '../persona-scope';
 import { lifeApi } from './life-api';
 import { addDays } from './life-logic';
@@ -46,7 +47,7 @@ function DaysTab() {
   );
 }
 
-/** «Жизнь»: her world, story arcs, her day and canon (docs/persona-life.md). */
+/** «Жизнь»: her world, story arcs, her day, canon and films (docs/persona-life.md). */
 export function LifeSection() {
   const personaId = usePersonaId();
   const world = useQuery({ queryKey: qk.life(personaId), queryFn: () => lifeApi.world(personaId) });
@@ -64,6 +65,7 @@ export function LifeSection() {
           <TabsTrigger value="world">Мир</TabsTrigger>
           <TabsTrigger value="arcs">Истории</TabsTrigger>
           <TabsTrigger value="canon">Канон</TabsTrigger>
+          <TabsTrigger value="films">Кино</TabsTrigger>
         </TabsList>
         <TabsContent value="day" forceMount className="data-[state=inactive]:hidden">
           <DaysTab />
@@ -76,6 +78,9 @@ export function LifeSection() {
         </TabsContent>
         <TabsContent value="canon" forceMount className="data-[state=inactive]:hidden">
           {canon.data ? <CanonList items={canon.data.items} /> : <Loading query={canon} />}
+        </TabsContent>
+        <TabsContent value="films" className="data-[state=inactive]:hidden">
+          <FilmsTab />
         </TabsContent>
       </Tabs>
     </Section>
