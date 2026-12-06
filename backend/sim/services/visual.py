@@ -84,6 +84,11 @@ VIEW_FRAMING = {
 # life (the owner, 2026-12-06: «Убери размытие экрана… дай полный доступ»).
 VIEW_SCREENS = ("Any TV, monitor or phone screen in the picture shows its picture sharp and "
                 "clear, as a phone camera sees a real screen: what the prompt says is on it.")
+# The owner, 2026-12-06: «Кто так смотрит фильмы издалека?» — a film is shot from where one
+# watches it, close.
+VIEW_SCREEN_SPOT = ("A film or show on a screen is shot from where ⟨she|he⟩ watches it (the bed, "
+                    "the sofa, the chair), close: the screen fills most of the frame; "
+                    "⟨her|his⟩ knees or a blanket may show at the bottom edge.")
 VIEW_QUALITY = ("Quality: an ordinary amateur smartphone photo, not a professional shoot — "
                 "slightly imperfect casual framing (a little tilt or off-centre), light JPEG "
                 "compression.")
@@ -227,7 +232,9 @@ ROOM_REFS_LINE = (
     "Reference image(s) {first}–{last}: this same room of ⟨her|his⟩ apartment — keep the "
     "walls, floor, furniture and where it stands, the lamps, the windows and the view out of "
     "them, textiles and decor exactly as there; take only the room from them, not ⟨her|his⟩ "
-    "clothes or pose.")
+    "clothes or pose. Show only what these photos show: never add walls, windows, doors "
+    "or furniture that are not in them; if the asked part of the room is not in them, take "
+    "the picture from the viewpoint of the closest reference photo.")
 FIXED_SCENE = ("The place, the clothes and the light above are fixed; ignore any other place "
                "or clothes mentioned in the pose line.")
 NEGATIVE = ("Avoid: a second phone, a phone in the other hand, extra hands or fingers, a "
@@ -404,7 +411,8 @@ def _view_photo(action: str, scene: SceneCard | None, *, room: Room | None, home
         lines.append(f"Light quality: {LIGHT_QUALITY[scene.light]}.")
     if room is not None and room_refs:
         lines.append(ROOM_REFS_LINE.format(first=1, last=room_refs))
-    lines += [f"What is in the picture: {action}", VIEW_SCREENS, VIEW_QUALITY, VIEW_NEGATIVE]
+    lines += [f"What is in the picture: {action}", VIEW_SCREENS, VIEW_SCREEN_SPOT, VIEW_QUALITY,
+              VIEW_NEGATIVE]
     return "\n".join(lines)
 
 

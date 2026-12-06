@@ -20,6 +20,7 @@ from typing import Any, Protocol
 from sim.domain.agent_prompts import (
     APPEARANCE_PROMPT,
     ATTENTION_PROMPT,
+    CRITIC_PROMPT,
     GUARD_PROMPT,
     MEMORY_PROMPT,
     PASSPORT_PROMPT,
@@ -61,6 +62,7 @@ class AgentKey(StrEnum):
     TTS = "tts"
     IMAGE = "image"
     VIDEO = "video"
+    CRITIC = "critic"
     LIVE = "live"
     LIFE = "life"
     PASSPORT = "passport"
@@ -160,6 +162,12 @@ AGENTS: tuple[AgentSpec, ...] = (
     AgentSpec(AgentKey.VIDEO, "Видеограф", AgentGroup.MEDIA,
               "Оживляет фото в видео и кружки (нужен и Фотограф).",
               BrokerPort.VIDEO, (ModelMatch(output=("video",)),), KeyTier.PAID),
+    AgentSpec(AgentKey.CRITIC, "Критик кадра", AgentGroup.MEDIA,
+              "Смотрит её новый кадр перед отправкой: то ли снято, что просили, с места ли "
+              "человека, та ли квартира; если нет — одна пересъёмка.",
+              BrokerPort.CHAT, (ModelMatch(input=("image",)),), KeyTier.PAID,
+              fallback=AgentKey.VISION, prompt=CRITIC_PROMPT, placeholders=("name",),
+              max_tokens=400),
     AgentSpec(AgentKey.LIVE, "Звонок", AgentGroup.CALLS,
               "Говорит её голосом в звонке в реальном времени.",
               BrokerPort.LIVE, (ModelMatch(capabilities=("live",)),
