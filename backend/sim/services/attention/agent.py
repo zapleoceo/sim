@@ -37,7 +37,8 @@ class AgentAnswer:
 
 
 def attention_messages(persona: Persona, payload: dict[str, Any]) -> list[ChatMessage]:
-    system = render_prompt(agent_config(persona, AgentKey.ATTENTION).prompt, name=persona.name)
+    system = render_prompt(agent_config(persona, AgentKey.ATTENTION).prompt, name=persona.name,
+                           gender=persona.gender)
     user = json.dumps(payload, ensure_ascii=False, indent=1)
     return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
             ChatMessage(role="user", parts=[ChatPart(text=user)])]

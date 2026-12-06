@@ -250,8 +250,8 @@ def client_timezone(client: Client) -> str | None:
 
 
 def catalog_text(available: Iterable[MediaAsset], sent: Iterable[tuple[MediaAsset, datetime]],
-                 tz: str) -> str:
-    lines = ["Можно отправить (ещё не отправляла в этот чат):"]
+                 tz: str, gender: str = "female") -> str:
+    lines = [gendered("Можно отправить (ещё не ⟨отправляла|отправлял⟩ в этот чат):", gender)]
     offer = [
         f"- id {asset.id} · {KIND_WORDS.get(asset.kind, 'медиа')} · "
         f"{one_line(asset.caption or asset.description or asset.file_name) or 'без подписи'}"
@@ -265,7 +265,8 @@ def catalog_text(available: Iterable[MediaAsset], sent: Iterable[tuple[MediaAsse
         for asset, at in sent
     ]
     if sent_lines:
-        lines.append("Уже отправляла в этот чат (повторно не отправлять):")
+        lines.append(gendered("Уже ⟨отправляла|отправлял⟩ в этот чат (повторно не отправлять):",
+                              gender))
         lines.extend(sent_lines)
     return "\n".join(lines)
 
@@ -449,7 +450,7 @@ class ContextBuilder:
         if persona is None:
             raise ChatNotFound(f"chat {chat_id} has no persona")
         available, sent = await catalog_for_chat(session, persona.id, chat.id)
-        catalog = catalog_text(available, sent, persona.timezone)
+        catalog = catalog_text(available, sent, persona.timezone, persona.gender)
         stickers = await chat_stickers(session, chat)
         sticker_text = stickers_block(stickers)
         rules = FORMAT_RULES + (LIFE_RULE if life_author(self.settings, persona.id) else "")
@@ -468,7 +469,7 @@ class ContextBuilder:
         chat, persona = know.chat, know.persona
         stable = "\n\n".join([*know.shared_blocks(), know.timeline_block()])
         style = style_block(know.writing, no_refusals=chat.no_refusals,
-                            channel=know.channel_kind)
+                            channel=know.channel_kind, gender=persona.gender)
         user = "\n\n".join([stable, *know.volatile_blocks(), style,
                             f"# Каталог медиа\n{catalog}",
                             *([frame.stickers] if frame.stickers else []), REPLY_TURN])

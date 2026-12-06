@@ -23,8 +23,9 @@ TOPIC_KEY = "topic"
 SOURCE_KEY = "source"
 KIND_KEY = "kind"
 
-NO_ANSWER_TOPIC = ("ты звонила ему ({topic}), он не взял трубку — напиши коротко, зачем "
-                   "звонила")
+# Neutral wording: the persona may be a man (an audit, 2026-12-06).
+NO_ANSWER_TOPIC = ("твой звонок ему ({topic}) остался без ответа — напиши коротко, "
+                   "зачем был звонок")
 NO_ANSWER_RESULTS = {"no_answer": "не взял трубку", "declined": "сбросил звонок",
                      "busy": "занято"}
 

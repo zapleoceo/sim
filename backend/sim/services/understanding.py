@@ -51,6 +51,7 @@ from sim.domain.enums import (
     MessageKind,
     UnderstandingStatus,
 )
+from sim.domain.grammar import gendered
 from sim.domain.links import is_link_key
 from sim.events import append_event
 from sim.ports import ChatMessage, ChatPart, PortError
@@ -67,12 +68,13 @@ FRAMES_NOTE = ("Это {n} кадров видео по порядку, чере
                "видео целиком). Опиши видео по ним; звука нет.")
 DOCUMENT_TEXT_LIMIT = 6_000
 SELF_REFS = 2             # her own reference photos shown with a client's photo
-SELF_NOTE = ("После присланного изображения — {n} фото {name}: это она сама, та, кому прислали "
-             "изображение. Если на присланном изображении есть человек, сравни его лицо, волосы "
-             "и фигуру с ней и последней отдельной строкой напиши ровно одно: «Это она: да», "
-             "«Это она: нет» или «Это она: не видно» (людей нет или лица не разобрать). Её фото "
-             "не описывай.")
-SELF_MARK = re.compile(r"\s*Это она:\s*(да|нет|не видно)\W*$", re.IGNORECASE)
+# In the persona's grammatical gender (an audit, 2026-12-06: СимДима read «это она сама»).
+SELF_NOTE = ("После присланного изображения — {n} фото {name}: это ⟨она сама, та|он сам, тот⟩, "
+             "кому прислали изображение. Если на присланном изображении есть человек, сравни "
+             "его лицо, волосы и фигуру с ⟨ней|ним⟩ и последней отдельной строкой напиши ровно "
+             "одно: «Это ⟨она|он⟩: да», «Это ⟨она|он⟩: нет» или «Это ⟨она|он⟩: не видно» (людей "
+             "нет или лица не разобрать). ⟨Её|Его⟩ фото не описывай.")
+SELF_MARK = re.compile(r"\s*Это (?:она|он):\s*(да|нет|не видно)\W*$", re.IGNORECASE)
 SELF_SEEN = "На фото — ты ({name})."   # no gendered «сама»: the persona may be a man
 
 
@@ -105,6 +107,7 @@ class Attachment:
     hearing: AgentConfig            # «Слух»
     link: str = ""                  # a clip by its link, downloaded before it is understood
     persona_name: str = ""
+    persona_gender: str = "female"
     self_refs: tuple[tuple[bytes, str], ...] = ()   # her reference photos (a client's photo)
 
     def prompt(self, section: str) -> str:
@@ -173,7 +176,7 @@ class Understanding:
                 file_name=media.file_name, data=data,
                 vision=agent_config(persona, AgentKey.VISION),
                 hearing=agent_config(persona, AgentKey.TRANSCRIBE), link=link,
-                persona_name=persona.name,
+                persona_name=persona.name, persona_gender=persona.gender,
                 self_refs=await self._self_refs(session, persona.id)
                 if message.kind == MessageKind.PHOTO else (),
             )
@@ -269,7 +272,8 @@ class Understanding:
             return await self._vision(att, VISION_PHOTO, data, mime)
         refs = [await self.deps.tools.image_for_model(d, m) for d, m in att.self_refs]
         text = await self._look(att, VISION_PHOTO, [(data, mime), *refs],
-                                note=SELF_NOTE.format(n=len(refs), name=att.persona_name))
+                                note=gendered(SELF_NOTE.format(n=len(refs), name=att.persona_name),
+                                             att.persona_gender))
         return with_self(text, att.persona_name)
 
     async def _video(self, att: Attachment) -> str:
