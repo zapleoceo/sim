@@ -23,6 +23,7 @@ from sim.db.models import (
     ReplyRun,
 )
 from sim.db.session import transaction
+from sim.domain.agent_prompts import SILENT_MARK
 from sim.domain.enums import (
     Author,
     Direction,
@@ -39,6 +40,7 @@ from sim.domain.plan import reply_plan_schema
 from sim.events import append_event
 from sim.ports import PortError
 from sim.services.deps import Deps
+from sim.services.guard import SILENCE_LINE
 from sim.services.reply import ReplyService, turn_scope_name
 from tests.services.conftest import Fakes
 from tests.services.factories import (
@@ -364,15 +366,41 @@ async def test_an_archived_persona_does_not_answer(db: AsyncSession, deps: Deps,
     assert fakes.llm.calls == [] and fakes.tasks.calls == []
 
 
-async def test_empty_plan_is_silence_without_a_guard_call(db: AsyncSession, deps: Deps,
-                                                          fakes: Fakes,
-                                                          clock: FixedClock) -> None:
+async def test_silence_on_his_message_is_checked_by_the_guard(db: AsyncSession, deps: Deps,
+                                                              fakes: Fakes,
+                                                              clock: FixedClock) -> None:
+    """2026-12-07: «кадр с телека» got an empty answer that no one checked (rule 4)."""
     chat = await setup_chat(db, clock)
     fakes.llm.script("reply-model", plan_json())
+    fakes.llm.script("guard-model", ok_verdict())
     result = await ReplyService(deps).run(chat.id)
     assert result.status == RunStatus.SENT
-    assert fakes.llm.calls_for("guard-model") == []
+    [guard] = fakes.llm.calls_for("guard-model")
+    assert SILENCE_LINE in (guard["messages"][1].parts[0].text or "")
     assert await outgoing(db, chat) == []
+
+
+async def test_silence_on_a_question_is_sent_back_once(db: AsyncSession, deps: Deps,
+                                                       fakes: Fakes, clock: FixedClock) -> None:
+    chat = await setup_chat(db, clock)
+    fakes.llm.script("reply-model", plan_json(), plan_json(TEXT))
+    fakes.llm.script("guard-model", block_verdict(f"{SILENT_MARK}: ответь на вопрос"),
+                     ok_verdict())
+    result = await ReplyService(deps).run(chat.id)
+    assert result.status == RunStatus.SENT
+    second = fakes.llm.calls_for("reply-model")[1]["messages"][-1].parts[0].text or ""
+    assert SILENT_MARK in second
+    assert len(await outgoing(db, chat)) == 1
+
+
+async def test_silent_twice_stays_silent_not_blocked(db: AsyncSession, deps: Deps,
+                                                     fakes: Fakes, clock: FixedClock) -> None:
+    chat = await setup_chat(db, clock)
+    fakes.llm.script("reply-model", plan_json(), plan_json())
+    fakes.llm.script("guard-model", block_verdict(f"{SILENT_MARK}: ответь"),
+                     block_verdict(f"{SILENT_MARK}: ответь"))
+    result = await ReplyService(deps).run(chat.id)
+    assert result.status == RunStatus.SENT and await outgoing(db, chat) == []
 
 
 async def test_retryable_broker_error_fails_the_run_and_raises(db: AsyncSession, deps: Deps,
@@ -443,6 +471,7 @@ async def test_silence_cancels_the_status(db: AsyncSession, deps: Deps, fakes: F
                                           clock: FixedClock) -> None:
     chat = await setup_chat(db, clock)
     fakes.llm.script("reply-model", plan_json())
+    fakes.llm.script("guard-model", ok_verdict())
     await ReplyService(deps).run(chat.id)
     assert fakes.tasks.actions() == ["typing", "cancel"]
 

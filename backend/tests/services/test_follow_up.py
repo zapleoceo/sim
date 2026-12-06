@@ -232,6 +232,7 @@ async def test_a_reply_without_next_keeps_the_previous_decision(
     await add_message(db, chat, "до связи", at=clock.now() - timedelta(seconds=30),
                       direction=Direction.IN)
     fakes.llm.script("reply-model", json.dumps({"messages": []}))
+    fakes.llm.script("guard-model", ok_verdict())      # «до связи»: silence is checked, it may go
 
     assert (await ReplyService(deps).run(chat.id)).status == RunStatus.SENT
 

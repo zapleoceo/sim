@@ -34,6 +34,8 @@ NO_RULES = "(дополнительных запретов нет)"
 MEDIA_WORDS: dict[type, str] = {PhotoAction: "фото", VideoAction: "видео",
                                 VideoNoteAction: "кружок"}
 UNREADABLE_REASON = "проверка вернула неразборчивый ответ"
+# An empty answer to his message goes to the guard too (rule 4, `SILENT_MARK`).
+SILENCE_LINE = "(персонаж молчит — ничего не отправляет)"
 
 
 def outgoing_lines(plan: ReplyPlan) -> list[str]:
@@ -71,7 +73,7 @@ def guard_messages(persona: Persona, facts: Facts, client_lines: Sequence[str],
         f"# Факты\n{facts.text}",
         f"# Запреты\n{persona.guard_rules.strip() or NO_RULES}",
         "# Последние сообщения собеседника\n" + ("\n".join(client_lines) or "(нет)"),
-        "# Ответ персонажа\n" + "\n".join(outgoing_lines(plan)),
+        "# Ответ персонажа\n" + ("\n".join(outgoing_lines(plan)) or SILENCE_LINE),
     ])
     return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
             ChatMessage(role="user", parts=[ChatPart(text=user)])]
