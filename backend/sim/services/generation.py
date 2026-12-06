@@ -5,7 +5,8 @@ appearance references and writes `generation_started`; the `agent.run_generation
 calls `GenerationService.run`. When it starts, the scene of this moment is fixed on the row
 (`generation.scene`, sim/services/life/scene.py) and the prompt is built by ONE function
 (`sim.services.visual.media_prompt`): appearance + scene + shot type + the model's pose line;
-the latest photos of the same event are added as continuity references, her constant details
+the photo of her wardrobe look (`life.wardrobe[].media_id`) and the latest photos of the same
+event are added as references, her constant details
 (`persona.life.look`) go into every prompt, and a picture at home names the room of her one
 apartment with that room's earlier photos as references (docs/persona-life.md, «Облик и дом»).
 - photo: image model with the references -> media library (generated, caption, tags) -> send;
@@ -41,6 +42,7 @@ from sim.domain.enums import (
     MediaSource,
     MessageKind,
 )
+from sim.domain.life import Outfit, outfit_photo
 from sim.domain.plan import GenerateSpec
 from sim.domain.presence import busy_with
 from sim.domain.scene import Camera, CameraHold, SceneCard
@@ -91,6 +93,19 @@ async def reference_ids(session: AsyncSession, persona_id: int) -> list[int]:
         .limit(APPEARANCE_REFS)
     )
     return list(rows.scalars())
+
+
+async def outfit_ids(session: AsyncSession, persona_id: int, wardrobe: list[Outfit],
+                     scene: SceneCard | None, skip: list[int]) -> list[int]:
+    """The photo of the wardrobe look she wears in this scene (docs/persona-life.md,
+    «Гардероб»): one of her own library photos, not already a reference."""
+    media_id = outfit_photo(wardrobe, scene.outfit) if scene is not None else None
+    if media_id is None or media_id in skip:
+        return []
+    asset = await session.get(MediaAsset, media_id)
+    if asset is None or asset.persona_id != persona_id or asset.kind != MediaKind.PHOTO:
+        return []
+    return [media_id]
 
 
 async def continuity_ids(session: AsyncSession, persona_id: int, scene: SceneCard) -> list[int]:
@@ -270,9 +285,10 @@ class GenerationService:
             room = home_room(life.life.home, scene, generation.prompt)
             rooms = (await room_ids(session, persona.id, room.name, identity)
                      if room is not None else [])
+            outfit = await outfit_ids(session, persona.id, life.life.wardrobe, scene, identity)
             continuity = [media_id for media_id in (
                 await continuity_ids(session, persona.id, scene) if scene is not None else [])
-                if media_id not in rooms and media_id not in identity]
+                if media_id not in rooms and media_id not in identity and media_id not in outfit]
             here = scene is not None and await same_place(
                 session, continuity, scene, room.name if room is not None else None)
             spoken = generation.kind == GenerationKind.VIDEO_NOTE or bool(generation.speech)
@@ -286,10 +302,11 @@ class GenerationService:
                                 **({"camera": camera.hold.value, "camera_reason": camera.reason}
                                    if spoken else {}),
                                 **({"room": room.name} if room is not None else {})}
-            generation.ref_media_ids = identity + continuity + rooms
-            refs = await self._references(session, identity + continuity + rooms)
+            generation.ref_media_ids = identity + outfit + continuity + rooms
+            refs = await self._references(session, generation.ref_media_ids)
             prompt_args = {"action": generation.prompt, "scene": scene, "shot": shot,
-                           "look": life.life.look, "room": room, "home": life.life.home}
+                           "look": life.life.look, "room": room, "home": life.life.home,
+                           "gender": persona.gender}
             video_agent = agent_config(persona, AgentKey.VIDEO)
             if generation.kind in VIDEO_KINDS:
                 # A provider switch affects new jobs, not already queued video jobs.
@@ -299,8 +316,8 @@ class GenerationService:
                 chat_id=generation.chat_id, reply_run_id=generation.reply_run_id,
                 image_prompt=media_prompt(
                     stage="image", appearance=persona.appearance, identity_refs=len(identity),
-                    continuity_refs=len(continuity), continuity_same_place=here,
-                    room_refs=len(rooms), **prompt_args),
+                    outfit_refs=len(outfit), continuity_refs=len(continuity),
+                    continuity_same_place=here, room_refs=len(rooms), **prompt_args),
                 video_prompt=media_prompt(
                     stage="video", speech=generation.speech or "",
                     language=persona.language or "",

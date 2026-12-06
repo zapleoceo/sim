@@ -91,7 +91,7 @@ export const newRoom = (): Room => ({ name: '', details: '', layout: '', lamps: 
 export const EMPTY_LOOK: Look = { nails: '', earrings: '', jewelry: '', hair: '', other: '' };
 export const EMPTY_HOME: Home = { details: '', rooms: [] };
 export const EMPTY_LOCATION: LifeLocation = { city: '', country: '', climate: '' };
-export const newOutfit = (): Outfit => ({ name: '', outfit: '', occasions: '' });
+export const newOutfit = (): Outfit => ({ name: '', outfit: '', occasions: '', media_id: null });
 export const EMPTY_LIFE: PersonaLife = {
   routine: [], people: [], hobbies: [], places: [], look: EMPTY_LOOK, home: EMPTY_HOME, location: EMPTY_LOCATION, wardrobe: [],
 };

@@ -44,12 +44,19 @@ export function LocationEditor({ location, onChange }: { location: LifeLocation;
 
 /** Her real looks: the planner dresses her only in these, word for word; photos wear exactly that. */
 export function WardrobeEditor({ wardrobe, onChange }: { wardrobe: Outfit[]; onChange: (wardrobe: Outfit[]) => void }) {
+  const withPhoto = wardrobe.filter((item) => item.media_id !== null && item.media_id !== undefined).length;
   return (
     <section className="flex flex-col gap-3" aria-label="Гардероб">
       <p className="text-sm text-muted-foreground">
         План дня одевает персонажа только в эти образы, дословно, а фото и видео берут одежду из плана. Пишите всё, что видно:
         вещи, цвета, обувь, очки, сумку. Пустой гардероб — одежду придумывает план дня.
       </p>
+      {wardrobe.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          С фото: {withPhoto} из {wardrobe.length}. Фото образа лежит в медиатеке и уходит в генерацию вместе с лицом — одежда,
+          обувь, очки и сумка берутся с него.
+        </p>
+      )}
       <RowsEditor title="Гардероб" rows={wardrobe} columns={OUTFIT_COLUMNS} onChange={onChange}
         newRow={newOutfit} addLabel="Добавить образ" emptyText="Образов нет." />
     </section>

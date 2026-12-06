@@ -27,7 +27,7 @@ Look         {nails, earrings, jewelry, hair, other}  — постоянные �
 Home         {details, rooms: [Room]}                  — её квартира, всегда одна и та же
 Room         {name, details}                           — комната (до 12), первая — «по умолчанию»
 Location     {city, country, climate}                  — где живёт («Место и климат»)
-Outfit       {name, outfit, occasions}                 — один настоящий образ (до 40, «Гардероб»)
+Outfit       {name, outfit, occasions, media_id}       — один настоящий образ и его фото (до 40, «Гардероб»)
 ```
 
 Загрузить готовый мир из файла: `python scripts/load_life.py life.json [--persona-id 1]` —
@@ -361,6 +361,12 @@ Seed шума берётся из `event_id`, поэтому голосовые 
   из гардероба. Без плана — тоже из гардероба (см. «Карточка сцены»).
 - Постоянные детали (часы, цепочка, очки, сумка) — ещё и в «Облике» (`life.look`): они на
   каждом фото.
+- **Фото образа** (`media_id` — фото персонажа из медиатеки): когда сцена в этом образе
+  (`outfit_photo`: outfit сцены дословно совпал с образом), фото уходит в модель картинок сразу
+  после референсов лица, со строкой «Reference image(s) N–N: his/her outfit — wear exactly these
+  clothes, shoes, glasses, bag and accessories … take only the outfit». Порядок референсов: лицо,
+  образ, непрерывность, комната (`generation.ref_media_ids`). Привязать фото — положить его в
+  медиатеку персонажа и записать его id в образ; в «Гардеробе» видно, у скольких образов есть фото.
 
 ## Промт планировщика без рода
 
@@ -369,3 +375,11 @@ Seed шума берётся из `event_id`, поэтому голосовые 
 и «дочки». Блоки сообщения, где род нужен («# Кто он/она», «Одет был / Одета была», «Что он/она
 уже рассказывал(а)»), написаны пометками рода и собираются по `persona.gender`
 ([context.md](context.md), «Род персонажа»).
+
+## Промт фото и видео: мужчина или женщина
+
+Промт картинок и видео (`sim/services/visual.media_prompt`) писался для Марины: «The same woman
+as in the first N reference image(s)», «her phone», «She wears». Для СимДимы модель картинок
+получала «ту же женщину». Теперь слова рода в нём — пометки (`⟨woman|man⟩`, `⟨her|his⟩`,
+`⟨She|He⟩`, sim/domain/grammar.py), и промт собирается по `persona.gender`: «The same man…»,
+«his phone's front camera», «He wears: …», «He says in Russian…». Для Марины текст прежний.
