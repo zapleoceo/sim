@@ -66,3 +66,12 @@ async def test_the_film_on_the_shelf_reaches_the_picture_and_the_critic(
     assert "it is «Брат» (1997)" in fakes.image_gen.calls[0]["prompt"]
     [call] = fakes.llm.calls_for(CRITIC_MODEL)
     assert "«Брат» (1997)" in (call["messages"][1].parts[0].text or "")
+
+
+def test_no_silence_on_a_request_and_a_question_is_not_a_photo_request() -> None:
+    """2026-12-07: «кадр с телека» got an empty answer, and «какой фильм последний смотрел?» was
+    returned by the guard as a photo request (earlier messages asked for frames)."""
+    rules = " ".join(FORMAT_RULES.split())
+    assert "На его вопрос или просьбу не молчи: ответь или сделай." in rules
+    guard = " ".join(GUARD_PROMPT.split())
+    assert "Смотри только на ПОСЛЕДНЕЕ сообщение: вопрос («какой фильм смотрел?»" in guard
