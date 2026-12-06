@@ -24,8 +24,6 @@ ROUTINE_HEADING = "# ТВОЙ РАСПОРЯДОК"
 NOW_HEADING = "# ТВОИ ТОЧНЫЕ ДАННЫЕ НА СЕЙЧАС"
 ARCS_HEADING = "# Твои истории сейчас"
 CANON_HEADING = "# Канон о тебе"
-# A canon fact taken from the real person's own messages (docs/memory.md, «Память Веры»).
-VERA_MARK = " (из твоих сообщений)"
 ROUTINE_MAX_CHARS = 9000
 NOW_MAX_CHARS = 5000
 ARCS_MAX_CHARS = 3000
@@ -238,8 +236,10 @@ def arcs_block(state: LifeState) -> str:
 def canon_block(state: LifeState) -> str:
     if not state.canon:
         return ""
-    lines = [f"- {one_line(item.fact)}" + (VERA_MARK if item.source == "vera" else "")
-             for item in state.canon]
+    # The source of a fact (vera / invented) is ours, for the audit: the persona tells every
+    # fact of its canon with the same confidence (the owner, 2026-12-06: «Пометки не должны
+    # мешать диалогу»).
+    lines = [f"- {one_line(item.fact)}" for item in state.canon]
     return clip(f"{CANON_HEADING} (это уже рассказано — держись этого)\n"
                 + "\n".join(lines), CANON_MAX_CHARS)
 
