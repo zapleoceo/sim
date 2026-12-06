@@ -23,6 +23,7 @@ class ShotType(StrEnum):
     FRONT_SELFIE = "front_selfie"       # her phone's front camera at arm's length
     MIRROR_SELFIE = "mirror_selfie"     # the phone is seen only in the mirror
     TAKEN_BY_OTHER = "taken_by_other"   # someone she is with took it
+    VIEW = "view"                       # her phone's rear camera on what she sees; not her
 
 
 class CameraHold(StrEnum):

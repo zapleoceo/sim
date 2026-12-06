@@ -45,7 +45,7 @@ from sim.domain.enums import (
 from sim.domain.life import Outfit, outfit_photo
 from sim.domain.plan import GenerateSpec
 from sim.domain.presence import busy_with
-from sim.domain.scene import Camera, CameraHold, SceneCard
+from sim.domain.scene import Camera, CameraHold, SceneCard, ShotType
 from sim.events import append_event
 from sim.ports import MediaResult, PortError
 from sim.services.deps import Deps
@@ -294,6 +294,8 @@ class GenerationService:
             spoken = generation.kind == GenerationKind.VIDEO_NOTE or bool(generation.speech)
             hint = str((generation.scene or {}).get("shot_hint", ""))
             shot = choose_shot(scene, hint, spoken=spoken)
+            if shot == ShotType.VIEW:      # she is not in it: no face, look or earlier photos
+                identity, outfit, continuity = [], [], []
             camera = camera_for(scene)
             if camera.hold == CameraHold.IMPOSSIBLE:     # the scene moved on since the plan
                 camera = Camera(CameraHold.PROPPED, f"телефон прислонён ({camera.reason})")
