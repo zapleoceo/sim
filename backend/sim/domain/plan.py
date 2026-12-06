@@ -178,15 +178,20 @@ class ReplyPlan(_Strict):
 
 def reply_plan_schema() -> dict[str, Any]:
     """The schema the reply model answers by (`response_format: json_schema`): `ReplyPlan`
-    with `next` required and never null. Parsing stays lenient (`ReplyPlan.next` may be
-    missing: the previous decision is kept), but the model is told it must decide — with
-    `next` optional, Gemini left it out of all six first reviews on 2026-12-05."""
+    with EVERY field required — `messages`, `remember`, `canon` may be empty lists, `recall`
+    and `call` null — and `next` never null. Parsing stays lenient (a missing field takes its
+    default; a plan without `next` keeps the previous decision).
+
+    Gemini writes only the required fields as a rule: with `next` alone required it left
+    `messages` out of 9 of 11 turns on 2026-12-05 (she «answered» in `next.why` and sent
+    nothing); with nothing required it left `next` out of all six first reviews."""
     schema = ReplyPlan.model_json_schema()
     field = schema["properties"]["next"]
     field.pop("anyOf", None)
-    field.pop("default", None)
     field["$ref"] = "#/$defs/NextSpec"
-    schema["required"] = [*schema.get("required", []), "next"]
+    for prop in schema["properties"].values():
+        prop.pop("default", None)
+    schema["required"] = list(schema["properties"])
     return schema
 
 
