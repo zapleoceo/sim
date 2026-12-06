@@ -103,10 +103,10 @@ def test_personas_leads_revision_follows_the_life_one(scripts):
 def test_agents_revision_follows_the_personas_leads_one(scripts):
     revision = scripts.get_revision("0005")
     assert revision is not None and revision.down_revision == "0004"
-    # Every old model column moves to its agent («Портретист» and the later «Внимание» had no
-    # column), and no column of the model is left behind.
+    # Every old model column moves to its agent («Портретист» and the later «Внимание» and
+    # «Критик кадра» had no column), and no column of the model is left behind.
     assert set(agents.COLUMN_AGENTS.values()) == {spec.key.value for spec in AGENTS} - {
-        "appearance", "attention"}
+        "appearance", "attention", "critic"}
     persona = Base.metadata.tables["persona"]
     assert "agents" in persona.columns
     assert not set(agents.COLUMN_AGENTS) & set(persona.columns.keys())

@@ -91,8 +91,9 @@ async def test_another_block_still_holds_the_answer(db: AsyncSession, deps: Deps
 
 
 def test_the_guard_has_no_rule_on_dodged_questions() -> None:
-    """The owner (2026-12-06): the guard rules are the same core for every persona; no rule 7."""
-    assert "7. " not in GUARD_PROMPT and "НЕ УВИЛИВАЙ" not in GUARD_PROMPT
+    """The owner (2026-12-06): the guard rules are the same core for every persona; no rule on
+    «не помню» answers (its rule 7 is now «слова и действие», test_frame_critic.py)."""
+    assert "НЕ УВИЛИВАЙ" not in GUARD_PROMPT and "не помню" not in GUARD_PROMPT
 
 
 def test_the_kind_he_asks_for_counts() -> None:

@@ -30,11 +30,13 @@ from datetime import datetime
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from sim.db.models import Chat, Generation, MediaAsset, Persona
+from sim.db.models import Chat, Generation, MediaAsset, Message, Persona
 from sim.db.session import transaction
+from sim.domain.agent_prompts import render_prompt
 from sim.domain.agents import AgentConfig, AgentKey, agent_config
 from sim.domain.enums import (
     Author,
+    Direction,
     EventKind,
     GenerationKind,
     GenerationStatus,
@@ -46,10 +48,11 @@ from sim.domain.enums import (
 from sim.domain.life import Outfit, outfit_photo
 from sim.domain.plan import GenerateSpec
 from sim.domain.presence import busy_with
-from sim.domain.scene import Camera, CameraHold, SceneCard, ShotType
+from sim.domain.scene import Camera, CameraHold, SceneCard, ShotType, shot_words
 from sim.events import append_event
 from sim.ports import MediaResult, PortError
 from sim.services.deps import Deps
+from sim.services.frame_critic import FIX_LINE, check_frame
 from sim.services.generation_state import IN_PROGRESS
 from sim.services.life.home import home_room
 from sim.services.life.store import load_life
@@ -169,6 +172,18 @@ async def room_ids(session: AsyncSession, persona_id: int, room: str,
     return list(dict.fromkeys(i for i in found if i is not None))[:ROOM_REFS]
 
 
+async def last_asked(session: AsyncSession, generation: Generation) -> str:
+    """His last message before the generation was planned: what the picture answers."""
+    if generation.chat_id is None:
+        return ""
+    text = await session.scalar(
+        select(Message.text).where(Message.chat_id == generation.chat_id,
+                                   Message.direction == Direction.IN,
+                                   Message.created_at <= generation.created_at)
+        .order_by(Message.id.desc()).limit(1))
+    return text or ""
+
+
 async def start_generation(session: AsyncSession, *, persona: Persona, chat_id: int | None,
                            reply_run_id: int | None, kind: GenerationKind,
                            spec: GenerateSpec) -> Generation:
@@ -209,6 +224,13 @@ class _Job:
     image_agent: AgentConfig        # «Фотограф»
     video_agent: AgentConfig        # «Видеограф»
     references: list[tuple[bytes, str]]
+    critic_agent: AgentConfig       # «Критик кадра», prompt rendered
+    asked: str                      # his last message before the generation
+    task: str                       # what the picture must show, in words
+    room_refs: int                  # the last references are the photos of her room
+
+    def rooms(self) -> list[tuple[bytes, str]]:
+        return self.references[len(self.references) - self.room_refs:]
 
 
 @dataclass
@@ -254,6 +276,7 @@ class GenerationService:
         await self._busy(job)
         photo = await self._image(job)
         spent.usd += photo.usage.cost_usd or 0.0
+        photo, verdicts = await self._checked(job, photo, spent)
         async with transaction(self.deps.sessions) as session:
             photo_asset = await self._store(session, job, photo, MediaKind.PHOTO)
             photo_id = photo_asset.id
@@ -267,7 +290,33 @@ class GenerationService:
             note, duration = await self.deps.tools.to_video_note(final.data)
             final = replace(final, data=note, mime=VIDEO_NOTE_MIME)
         return await self._finish(job, final, final_kind, photo_id, broker_job, spent.usd,
-                                  duration)
+                                  duration, verdicts)
+
+    async def _checked(self, job: _Job, photo: MediaResult,
+                       spent: _Spent) -> tuple[MediaResult, list[dict[str, object]]]:
+        """«Критик кадра»: a picture that is not what he asked for, not taken from where a
+        person would take it or not in her apartment is made once more with the reason; the
+        second one goes either way. A failing critic never holds the picture back."""
+        verdicts: list[dict[str, object]] = []
+        for attempt in (1, 2):
+            try:
+                verdict = await check_frame(
+                    self.deps, agent=job.critic_agent, asked=job.asked, task=job.task,
+                    frame=await self.deps.tools.image_for_model(photo.data, photo.mime),
+                    rooms=job.rooms(), chat_id=job.chat_id, reply_run_id=job.reply_run_id,
+                    generation_id=job.id)
+            except PortError as exc:
+                log.warning("generation %s: the critic failed: %s", job.id, exc)
+                return photo, verdicts
+            if verdict is None:
+                return photo, verdicts
+            verdicts.append({**verdict.model_dump(), "attempt": attempt})
+            if verdict.ok or attempt == 2:
+                return photo, verdicts
+            await self._busy(job)
+            photo = await self._image(job, fix=verdict.reason)
+            spent.usd += photo.usage.cost_usd or 0.0
+        return photo, verdicts
 
     async def _busy(self, job: _Job) -> None:
         if job.chat_id is not None:
@@ -318,6 +367,7 @@ class GenerationService:
                            "look": life.life.look, "room": room, "home": life.life.home,
                            "gender": persona.gender, "framing": framing}
             video_agent = agent_config(persona, AgentKey.VIDEO)
+            critic = agent_config(persona, AgentKey.CRITIC)
             if generation.kind in VIDEO_KINDS:
                 # A provider switch affects new jobs, not already queued video jobs.
                 video_agent = replace(video_agent, model=generation.model)
@@ -337,6 +387,11 @@ class GenerationService:
                 image_agent=agent_config(persona, AgentKey.IMAGE),
                 video_agent=video_agent,
                 references=refs,
+                critic_agent=replace(critic, prompt=render_prompt(
+                    critic.prompt, name=persona.name, gender=persona.gender)),
+                asked=await last_asked(session, generation),
+                task=f"{generation.prompt} (кадр: {shot_words(shot.value, framing or '')})",
+                room_refs=len(rooms),
             )
 
     async def _references(self, session: AsyncSession,
@@ -350,14 +405,15 @@ class GenerationService:
             refs.append(await self.deps.tools.image_for_model(data, asset.mime))
         return refs
 
-    async def _image(self, job: _Job) -> MediaResult:
+    async def _image(self, job: _Job, *, fix: str = "") -> MediaResult:
         agent = job.image_agent
+        prompt = job.image_prompt + ("\n" + FIX_LINE.format(reason=fix) if fix else "")
         return await logged_call(
             self.deps.sessions, purpose=LlmPurpose.IMAGE, model=agent.model,
-            request={"prompt": job.image_prompt, "references": len(job.references),
+            request={"prompt": prompt, "references": len(job.references),
                      "generation_id": job.id},
             call=lambda: self.deps.image_gen.generate_image(
-                prompt=job.image_prompt, references=job.references, model=agent.model,
+                prompt=prompt, references=job.references, model=agent.model,
                 key_tier=agent.key_tier),
             chat_id=job.chat_id, reply_run_id=job.reply_run_id, key_tier=agent.key_tier,
         )
@@ -388,7 +444,8 @@ class GenerationService:
         )
 
     async def _finish(self, job: _Job, final: MediaResult, kind: MediaKind, photo_id: int,
-                      broker_job: str | None, cost: float, duration: float | None) -> int | None:
+                      broker_job: str | None, cost: float, duration: float | None,
+                      verdicts: list[dict[str, object]]) -> int | None:
         async with transaction(self.deps.sessions) as session:
             generation = await session.get(Generation, job.id)
             if generation is None:
@@ -400,6 +457,8 @@ class GenerationService:
                 if asset.duration_s is None:
                     asset.duration_s = duration
                 result_id = asset.id
+            if verdicts:
+                generation.scene = {**(generation.scene or {}), "critic": verdicts}
             generation.status = GenerationStatus.DONE
             generation.result_media_id = result_id
             generation.broker_job_id = broker_job

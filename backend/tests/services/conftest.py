@@ -23,6 +23,8 @@ from tests.fakes.ai import (
     RecordingQueue,
 )
 
+CRITIC_MODEL = "critic-model"           # PERSONA_MODELS["critic"], tests/services/factories.py
+
 
 @dataclass
 class Fakes:
@@ -39,7 +41,9 @@ class Fakes:
 
 @pytest.fixture
 def fakes() -> Fakes:
-    return Fakes(llm=FakeLlm(), transcriber=FakeTranscriber(), speech=FakeSpeech(),
+    # «Критик кадра» passes every picture unless a test scripts it (test_frame_critic.py).
+    llm = FakeLlm().always(CRITIC_MODEL, '{"ok": true, "reason": ""}')
+    return Fakes(llm=llm, transcriber=FakeTranscriber(), speech=FakeSpeech(),
                  image_gen=FakeImageGen(), video_gen=FakeVideoGen(), live=FakeLive(),
                  storage=MemoryStorage(), tools=FakeMediaTools(), tasks=RecordingQueue())
 
