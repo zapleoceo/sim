@@ -42,7 +42,25 @@ SHOT_LINES = {
     ShotType.TAKEN_BY_OTHER: (
         "Shot: a casual phone photo of ⟨her|him⟩ taken by {who}, who is not in the picture. "
         "⟨She|He⟩ is not holding a phone."),
+    ShotType.VIEW: (
+        "Shot: a casual photo taken with ⟨her|his⟩ phone's rear camera of what ⟨she|he⟩ sees "
+        "right now. ⟨She|He⟩ is NOT in the picture — at most ⟨her|his⟩ hand, knees or feet at "
+        "the edge of the frame."),
 }
+# «Пришли кадр с телека» (owner, 2026-12-06): the persona refused three times, the generator
+# could only draw her. A view photo shows the place without her; a screen in it is never a real
+# film frame or a real person.
+VIEW_SCREENS = ("Any TV, monitor or phone screen in the picture shows a soft, blurry, "
+                "unrecognizable image — no readable text or logos, no recognizable film frame, no "
+                "real person's face.")
+VIEW_QUALITY = ("Quality: an ordinary amateur smartphone photo, not a professional shoot — "
+                "slightly imperfect casual framing (a little tilt or off-centre), light JPEG "
+                "compression.")
+VIEW_NEGATIVE = ("Avoid: ⟨her|his⟩ face or body in the picture, ⟨her|his⟩ reflection in a mirror "
+                 "or a screen, text and watermarks.")
+VIEW_CONTINUES = ("The video continues this photo: the same place and light through ⟨her|his⟩ "
+                  "phone's rear camera, the phone moves a little in ⟨her|his⟩ hand; ⟨she|he⟩ "
+                  "is not in the frame.")
 SELFIE_FRAMING = (
     "Vertical selfie video filmed handheld on ⟨her|his⟩ phone's front camera at arm's length — "
     "not on a gimbal, a tripod or a stand; the phone itself is not visible. ⟨She|He⟩ mostly "
@@ -207,10 +225,13 @@ def camera_for(scene: SceneCard | None) -> Camera:
 
 
 def choose_shot(scene: SceneCard | None, hint: str, *, spoken: bool) -> ShotType:
-    """A spoken video (video note) is always a front selfie; a photo «by someone» needs someone
-    from the scene; a mirror selfie when asked; otherwise a front selfie."""
+    """A spoken video (video note) is always a front selfie; a view (what she sees, she is not
+    in it) when asked; a photo «by someone» needs someone from the scene; a mirror selfie when
+    asked; otherwise a front selfie."""
     if spoken:
         return ShotType.FRONT_SELFIE
+    if hint == "view":
+        return ShotType.VIEW
     if hint == "by_other" and scene is not None and scene.with_whom:
         return ShotType.TAKEN_BY_OTHER
     if hint == "mirror":
@@ -242,9 +263,11 @@ def _scene_lines(scene: SceneCard, shot: ShotType, *, video: bool, room: Room | 
     lines = [_place_line(scene, room, home)]
     if room is not None:
         lines += [ROOM_FIXED_LINES[key].format(value) for key, value in room.fixed()]
-    lines += [f"⟨She|He⟩ is: {scene.activity}.",
-              f"⟨She|He⟩ wears: {scene.outfit} — exactly this outfit.", f"Light: {light}."]
-    if scene.with_whom and shot != ShotType.TAKEN_BY_OTHER:
+    if shot != ShotType.VIEW:            # a view: she is not in it, only the place and light
+        lines += [f"⟨She|He⟩ is: {scene.activity}.",
+                  f"⟨She|He⟩ wears: {scene.outfit} — exactly this outfit."]
+    lines.append(f"Light: {light}.")
+    if scene.with_whom and shot not in (ShotType.TAKEN_BY_OTHER, ShotType.VIEW):
         lines.append(f"With ⟨her|him⟩ now: {', '.join(scene.with_whom)} "
                      "(they may stay out of frame).")
     if video:
@@ -281,6 +304,8 @@ def _media_prompt(*, stage: Stage, action: str, scene: SceneCard | None, shot: S
         return _video(action, scene, shot, speech=speech, language=language,
                       round_note=round_note, camera=camera or camera_for(scene),
                       details=details, room=room, home=home)
+    if shot == ShotType.VIEW:
+        return _view_photo(action, scene, room=room, home=home, room_refs=room_refs)
     lines = [IDENTITY.format(n=identity_refs) if identity_refs
              else "A photo of ⟨a young woman|a man⟩."]
     if appearance.strip():
@@ -308,6 +333,20 @@ def _media_prompt(*, stage: Stage, action: str, scene: SceneCard | None, shot: S
     return "\n".join(lines)
 
 
+def _view_photo(action: str, scene: SceneCard | None, *, room: Room | None, home: Home | None,
+                room_refs: int) -> str:
+    """What she sees, she is not in it: the place and light of her scene, no face or clothes
+    references (generation.py drops them for a view)."""
+    lines = [SHOT_LINES[ShotType.VIEW]]
+    if scene is not None:
+        lines += _scene_lines(scene, ShotType.VIEW, video=False, room=room, home=home)
+        lines.append(f"Light quality: {LIGHT_QUALITY[scene.light]}.")
+    if room is not None and room_refs:
+        lines.append(ROOM_REFS_LINE.format(first=1, last=room_refs))
+    lines += [f"What is in the picture: {action}", VIEW_SCREENS, VIEW_QUALITY, VIEW_NEGATIVE]
+    return "\n".join(lines)
+
+
 def _video(action: str, scene: SceneCard | None, shot: ShotType, *, speech: str, language: str,
            round_note: bool, camera: Camera, details: str = "", room: Room | None = None,
            home: Home | None = None) -> str:
@@ -316,12 +355,15 @@ def _video(action: str, scene: SceneCard | None, shot: ShotType, *, speech: str,
     # or propped up when her hands are busy (camera_for).
     if round_note or words:
         framing = PROPPED_FRAMING if camera.hold == CameraHold.PROPPED else SELFIE_FRAMING
+    elif shot == ShotType.VIEW:
+        framing = VIEW_CONTINUES
     else:
         framing = PHOTO_CONTINUES
     lines = [framing, f"Scene: {action}"]
     if scene is not None:
         lines += _scene_lines(scene, shot, video=True, room=room, home=home)
-    lines.append(VIDEO_LOOK.format(details=f" ({details})" if details else ""))
+    if shot != ShotType.VIEW:
+        lines.append(VIDEO_LOOK.format(details=f" ({details})" if details else ""))
     if words:
         lines.append(SPEECH_LINE.format(
             language=LANGUAGE_NAMES.get(language, "the chat language"), speech=words))
