@@ -47,6 +47,7 @@ class CloneJob:
     source: Persona
     target: Persona
     new_keys: list[str] = field(default_factory=list)
+    copied_media: dict[int, int] = field(default_factory=dict)     # source id -> clone id
 
 
 class Copier(Protocol):
@@ -94,8 +95,9 @@ class CanonCopier:
 
 
 class MediaCopier:
-    """Library photos and videos with caption, tags and the reference flag. Every file is
-    copied to a new storage key; the avatar follows its copy."""
+    """Library photos and videos with caption, tags, the reference and private flags. Every
+    file is copied to a new storage key; the avatar and the wardrobe looks follow their copies
+    (`relink_media`)."""
 
     async def copy(self, job: CloneJob) -> None:
         assets = list(await job.session.scalars(
@@ -109,15 +111,15 @@ class MediaCopier:
             job.new_keys.append(key)
             clone = MediaAsset(
                 persona_id=job.target.id, source=MediaSource.LIBRARY, kind=asset.kind,
-                is_reference=asset.is_reference, storage_key=key, mime=asset.mime,
+                is_reference=asset.is_reference, private=asset.private, storage_key=key,
+                mime=asset.mime,
                 file_name=asset.file_name, size_bytes=asset.size_bytes, sha256=asset.sha256,
                 width=asset.width, height=asset.height, duration_s=asset.duration_s,
                 caption=asset.caption, tags=list(asset.tags or []),
                 description=asset.description, understanding=asset.understanding)
             job.session.add(clone)
             await job.session.flush()
-            if job.source.avatar_media_id == asset.id:
-                job.target.avatar_media_id = clone.id
+            job.copied_media[asset.id] = clone.id
 
 
 COPIERS: dict[ClonePart, Copier] = {
@@ -137,6 +139,21 @@ COPIERS: dict[ClonePart, Copier] = {
         "reply_delay_s")),
     ClonePart.CANON: CanonCopier(),
 }
+def relink_media(job: CloneJob) -> None:
+    """After every part: the clone's avatar and wardrobe looks point to the clone's own copies
+    of the files, never to the source persona's (an audit, 2026-12-06: a clone of СимДима got
+    the owner's wardrobe photos by the source ids). A file that was not copied (no «Медиатека»
+    part) is dropped from the look; the look itself stays as text."""
+    copied = job.copied_media
+    avatar = job.source.avatar_media_id
+    job.target.avatar_media_id = copied.get(avatar) if avatar is not None else None
+    life = dict(job.target.life or {})
+    if life.get("wardrobe"):
+        life["wardrobe"] = [{**look, "media_id": copied.get(look.get("media_id"))}
+                            for look in life["wardrobe"]]
+        job.target.life = life
+
+
 # What the dialog ticks by default: everything except the canon (her chats' inventions).
 DEFAULT_PARTS: tuple[ClonePart, ...] = tuple(p for p in ClonePart if p != ClonePart.CANON)
 
@@ -162,6 +179,7 @@ async def clone_persona(session: AsyncSession, storage: MediaStoragePort, source
         for part in ClonePart:
             if part in wanted:
                 await COPIERS[part].copy(job)
+        relink_media(job)
         await session.flush()
     except BaseException:
         await drop_files(storage, job.new_keys)

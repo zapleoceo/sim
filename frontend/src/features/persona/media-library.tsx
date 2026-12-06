@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { House, ImagePlus, Images, Pencil, Play, Star, Trash2, Upload, X } from 'lucide-react';
+import { House, ImagePlus, Images, Lock, Pencil, Play, Star, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/confirm';
@@ -185,6 +185,7 @@ function MediaUploader() {
 const PATCH_TOASTS: [keyof MediaPatch, (patch: MediaPatch) => string][] = [
   ['is_room_ref', (p) => (p.is_room_ref ? 'Фото стало эталоном комнаты' : 'Фото больше не эталон комнаты')],
   ['is_reference', (p) => (p.is_reference ? 'Фото стало референсом внешности' : 'Отметка референса снята')],
+  ['private', (p) => (p.private ? 'Фото приватное: его не отправят никому' : 'Фото снова можно отправлять')],
 ];
 
 /** One media file's PATCH with its toast; the library refreshes after it. */
@@ -202,13 +203,14 @@ function useMediaPatch(media: Media, onSaved?: () => void) {
 }
 
 /**
- * «Референс лица» (any photo: her face for every generation) and «эталон комнаты» (a generated
- * photo of a room of her apartment: sent first among the room's references).
+ * «Референс лица» (any photo: her face for every generation), «приватное» (never offered to send,
+ * a reference only — the owner's wardrobe photos are private by themselves) and «эталон комнаты»
+ * (a generated photo of a room of her apartment: sent first among the room's references).
  */
 export function ReferenceSwitches({ media, className }: { media: Media; className?: string }) {
   const update = useMediaPatch(media);
   if (media.kind !== 'photo') return null;
-  const saving = (key: 'is_reference' | 'is_room_ref'): boolean | undefined =>
+  const saving = (key: 'is_reference' | 'is_room_ref' | 'private'): boolean | undefined =>
     update.variables && key in update.variables ? Boolean(update.variables[key]) : undefined;
   const room = media.source === 'generated' ? media.scene?.room : undefined;
   return (
@@ -221,6 +223,16 @@ export function ReferenceSwitches({ media, className }: { media: Media; classNam
         label="референс лица"
         title="Уходит в каждую генерацию как образец лица, причёски и фигуры"
         aria-label="Референс внешности"
+        className="gap-1.5 text-xs text-muted-foreground"
+      />
+      <MutationSwitch
+        checked={media.private}
+        pending={update.isPending}
+        pendingValue={saving('private')}
+        onCheckedChange={(v) => update.mutate({ private: v })}
+        label="приватное"
+        title="Никому не отправляется, только образец для генерации (фото образов гардероба — сами)"
+        aria-label="Приватное фото"
         className="gap-1.5 text-xs text-muted-foreground"
       />
       {room && (
@@ -276,6 +288,12 @@ function MediaTile({ media, onOpen }: { media: Media; onOpen: () => void }) {
           <Badge variant="warning" className="bg-background/90">
             <Star />
             лицо
+          </Badge>
+        )}
+        {media.private && (
+          <Badge variant="secondary" className="bg-background/90">
+            <Lock />
+            приватное
           </Badge>
         )}
         {media.scene?.room_ref && (

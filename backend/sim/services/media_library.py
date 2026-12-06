@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from sim.db.models import Generation, MediaAsset, Message, Persona
+from sim.db.models import Generation, MediaAsset, Message
 from sim.domain.enums import (
     Direction,
     MediaKind,
@@ -21,7 +21,6 @@ from sim.domain.enums import (
     UnderstandingStatus,
 )
 from sim.ports import MediaStoragePort, MediaToolsPort, PortError
-from sim.services.life.world import life_of
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +113,7 @@ async def update_media(
     tags: Sequence[str] | None = None,
     is_reference: bool | None = None,
     is_room_ref: bool | None = None,
+    private: bool | None = None,
 ) -> MediaAsset:
     asset = await get_media(session, media_id)
     if is_reference and asset.kind != MediaKind.PHOTO:
@@ -126,6 +126,8 @@ async def update_media(
         asset.tags = normalize_tags(tags)
     if is_reference is not None:
         asset.is_reference = is_reference
+    if private is not None:
+        asset.private = private
     await session.flush()
     return asset
 
@@ -178,9 +180,9 @@ async def catalog_for_chat(
     """(photos/videos the persona may still send to this chat, already sent ones with time).
 
     "Sent" = an outgoing message of this chat with this media that is sent or still pending;
-    a failed delivery does not count, so the media is offered again. The photos of her wardrobe
-    looks (`life.wardrobe[].media_id`) are never offered: they are the owner's private photos,
-    references for the clothes only (docs/persona-life.md, «Гардероб»)."""
+    a failed delivery does not count, so the media is offered again. A private file
+    (`media_asset.private`: the owner's wardrobe photos, references only; docs/persona-life.md,
+    «Гардероб») is never offered."""
     sent_at = func.max(func.coalesce(Message.sent_at, Message.created_at))
     sent_rows = (await session.execute(
         select(MediaAsset, sent_at)
@@ -196,21 +198,33 @@ async def catalog_for_chat(
     query = (
         select(MediaAsset)
         .where(MediaAsset.persona_id == persona_id, MediaAsset.source.in_(CATALOG_SOURCES),
-               MediaAsset.kind.in_(CATALOG_KINDS))
+               MediaAsset.kind.in_(CATALOG_KINDS), MediaAsset.private.is_(False))
         .order_by(MediaAsset.id.desc())
         .limit(CATALOG_LIMIT)
     )
-    hidden = [*sent_ids, *await wardrobe_photo_ids(session, persona_id)]
-    if hidden:
-        query = query.where(MediaAsset.id.not_in(hidden))
+    if sent_ids:
+        query = query.where(MediaAsset.id.not_in(sent_ids))
     available = list((await session.execute(query)).scalars())
     available.sort(key=lambda asset: asset.id)
     return available, sent
 
 
-async def wardrobe_photo_ids(session: AsyncSession, persona_id: int) -> list[int]:
-    """The library photos her wardrobe looks point to: private, never sent to anyone."""
-    persona = await session.get(Persona, persona_id)
-    if persona is None:
-        return []
-    return [item.media_id for item in life_of(persona).wardrobe if item.media_id is not None]
+class ForeignMedia(ValueError):
+    """A media id that is not in this persona's library."""
+
+
+async def make_private(session: AsyncSession, persona_id: int, media_ids: Sequence[int]) -> None:
+    """Her wardrobe looks' photos (docs/persona-life.md, «Гардероб»): files of her own library,
+    from now on private — never offered to send. ForeignMedia for a file of another persona
+    or not in the library."""
+    wanted = set(media_ids)
+    if not wanted:
+        return
+    assets = list(await session.scalars(select(MediaAsset).where(MediaAsset.id.in_(wanted))))
+    foreign = wanted - {asset.id for asset in assets
+                        if asset.persona_id == persona_id and asset.source == MediaSource.LIBRARY}
+    if foreign:
+        raise ForeignMedia(f"не из медиатеки этого персонажа: {sorted(foreign)}")
+    for asset in assets:
+        asset.private = True
+    await session.flush()

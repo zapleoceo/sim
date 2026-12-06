@@ -224,7 +224,7 @@ Canon = {id, fact, status: "active"|"rejected", chat_id, event_id, created_at}
 |---|---|---|
 | GET | `/personas/{id}/media?source=library\|generated\|incoming&kind=photo\|video` | → `{items: [Media]}`; по умолчанию медиатека и сгенерированное этого персонажа; `incoming` — вложения клиентов из её чатов |
 | POST | `/personas/{id}/media` | multipart: `file`, `caption`, `tags` (через запятую), `is_reference` → `Media` (201) |
-| PATCH | `/media/{id}` | `{caption?, tags?, is_reference?, is_room_ref?}` → `Media` (id файла глобальный). `is_reference` — референс лица: только фото (загруженное или сгенерированное), иначе 400. `is_room_ref` — эталон комнаты: только сгенерированное фото, снятое в комнате её квартиры (`scene.room`), иначе 400 «Эталоном комнаты может быть только…»; пишется в `generation.scene.room_ref` |
+| PATCH | `/media/{id}` | `{caption?, tags?, is_reference?, private?, is_room_ref?}` → `Media` (id файла глобальный). `private` — никому не отправляется, только образец для генерации (миграция `0019`; фото образа гардероба становится приватным само, [persona-life.md](persona-life.md) «Гардероб»); в каталог «Можно отправить» приватные не попадают. `is_reference` — референс лица: только фото (загруженное или сгенерированное), иначе 400. `is_room_ref` — эталон комнаты: только сгенерированное фото, снятое в комнате её квартиры (`scene.room`), иначе 400 «Эталоном комнаты может быть только…»; пишется в `generation.scene.room_ref` |
 | DELETE | `/media/{id}` | → 204 |
 | GET | `/media/{id}/file` | содержимое файла (только для вошедших) |
 
