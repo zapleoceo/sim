@@ -10,7 +10,7 @@ import { PersonaIdProvider } from './persona-scope';
 function media(id: number, patch: Partial<Media> = {}): Media {
   return {
     id, kind: 'photo', mime: 'image/png', url: `/api/media/${id}/file`, caption: `фото ${id}`, tags: [], description: '',
-    source: 'generated', is_reference: false, width: null, height: null, duration_s: null, file_name: '',
+    source: 'generated', is_reference: false, private: false, width: null, height: null, duration_s: null, file_name: '',
     created_at: '2026-11-22T15:34:18Z', scene: null, ...patch,
   };
 }
@@ -51,6 +51,15 @@ describe('media library', () => {
     const patch = log.find((r) => r.method === 'PATCH');
     expect(patch?.path).toBe('/api/media/26');
     expect(patch?.body).toEqual({ is_room_ref: true });
+  });
+
+  it('marks a photo private: never sent, only a reference (docs/api.md «Медиатека»)', async () => {
+    const log = await show();
+    await userEvent.click(screen.getByRole('button', { name: 'Открыть: На кухне' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('switch', { name: 'Приватное фото' }));
+    await waitFor(() => expect(log.filter((r) => r.method === 'PATCH')).toHaveLength(1));
+    expect(log.find((r) => r.method === 'PATCH')?.body).toEqual({ private: true });
   });
 
   it('a room reference only for a generated photo of her room', async () => {

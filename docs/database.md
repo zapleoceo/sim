@@ -173,6 +173,7 @@ external_id)` — это и есть идемпотентность входящ
 Один файл — одна строка, для всего: медиатека персонажа, сгенерированное, присланное
 клиентом. `persona_id` (у файлов клиента `NULL`), `source` (`library | generated | incoming`),
 `kind` (`photo | video | audio | file`, по mime), `is_reference` (фото внешности для генерации),
+`private` (`0019`: никому не отправляется, только образец — фото образов гардероба),
 `storage_key` (уникальный), `mime`, `file_name`, `size_bytes`, `sha256`, `width`, `height`,
 `duration_s`, `caption`, `tags`, `description` (что распознала модель или что сказано в
 голосовом), `understanding` (`pending | done | failed | skipped`), `understanding_error`,

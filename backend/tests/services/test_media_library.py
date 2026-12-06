@@ -20,6 +20,7 @@ from sim.services.media_library import (
     catalog_for_chat,
     delete_media,
     kind_from_mime,
+    make_private,
     normalize_tags,
     update_media,
 )
@@ -96,9 +97,8 @@ async def test_the_photos_of_her_wardrobe_are_never_offered(db: AsyncSession) ->
     chat = await make_chat(db, persona)
     look = await make_media(db, persona.id, caption="аэропорт")
     selfie = await make_media(db, persona.id, caption="селфи")
-    persona.life = {"wardrobe": [{"name": "Гавайская", "outfit": "гавайская рубашка",
-                                  "media_id": look.id}]}
-    await db.flush()
+    # The dashboard links the photo to a look (PUT /life): it becomes private.
+    await make_private(db, persona.id, [look.id])
 
     available, _ = await catalog_for_chat(db, persona.id, chat.id)
 

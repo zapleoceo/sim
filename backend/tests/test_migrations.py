@@ -62,7 +62,7 @@ def scripts() -> ScriptDirectory:
 def test_two_branches_sim_and_procrastinate(scripts):
     assert len(scripts.get_heads()) == 2        # hence `alembic upgrade heads` everywhere
     sim_head = scripts.get_revision("sim@head")
-    assert sim_head is not None and sim_head.revision == "0018"
+    assert sim_head is not None and sim_head.revision == "0019"
     procrastinate_head = scripts.get_revision("procrastinate@head")
     assert procrastinate_head is not None
     assert procrastinate_head.revision.startswith("procrastinate_")
@@ -338,3 +338,13 @@ def test_canon_source_starts_as_invented(scripts):
     columns = Base.metadata.tables["persona_canon"].columns
     assert str(columns["source"].server_default.arg) == "'invented'"
     assert not columns["source"].nullable and not columns["vera_event_ids"].nullable
+
+
+def test_media_private_marks_the_wardrobe_photos(scripts):
+    """docs/persona-life.md «Гардероб»: the photos the looks point to become private."""
+    revision = scripts.get_revision("0019")
+    assert revision is not None and revision.down_revision == "0018"
+    assert "UPDATE media_asset SET private = true" in revision.module.MARK_WARDROBE
+    assert "life->'wardrobe'" in revision.module.MARK_WARDROBE
+    column = Base.metadata.tables["media_asset"].columns["private"]
+    assert not column.nullable and str(column.server_default.arg) == "false"

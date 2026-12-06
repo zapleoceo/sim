@@ -8,7 +8,7 @@ import { MediaLightbox } from './media-lightbox';
 function media(id: number, patch: Partial<Media> = {}): Media {
   return {
     id, kind: 'photo', mime: 'image/png', url: `/api/media/${id}/file`, caption: `фото ${id}`, tags: [], description: '',
-    source: 'generated', is_reference: false, width: 1024, height: 1536, duration_s: null, file_name: '',
+    source: 'generated', is_reference: false, private: false, width: 1024, height: 1536, duration_s: null, file_name: '',
     created_at: '2026-11-22T15:34:18Z', scene: null, ...patch,
   };
 }

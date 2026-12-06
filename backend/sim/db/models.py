@@ -441,6 +441,9 @@ class MediaAsset(Base):
     kind: Mapped[MediaKind] = enum_col(MediaKind)
     # Library photo of the persona's own appearance: sent to generation as a face/body reference.
     is_reference: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Never offered to send, only a reference (the owner's wardrobe photos), migration 0019.
+    private: Mapped[bool] = mapped_column(Boolean, default=False,
+                                          server_default=text("false"))
     storage_key: Mapped[str] = mapped_column(String(255), unique=True)
     mime: Mapped[str] = mapped_column(String(100))
     file_name: Mapped[str] = mapped_column(String(255), default="")

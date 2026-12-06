@@ -67,6 +67,8 @@ export interface Media {
   description: string;
   source: MediaSource;
   is_reference: boolean;
+  /** Never offered to send, only a reference (the owner's wardrobe photos; docs/api.md «Медиатека»). */
+  private: boolean;
   width: number | null;
   height: number | null;
   duration_s: number | null;

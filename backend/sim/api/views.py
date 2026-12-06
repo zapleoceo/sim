@@ -45,7 +45,8 @@ def media_view(media: MediaAsset) -> Json:
         "id": media.id, "kind": media.kind, "mime": media.mime, "url": media_url(media.id),
         "caption": media.caption, "tags": list(media.tags or []),
         "description": media.description, "source": media.source,
-        "is_reference": media.is_reference, "width": media.width, "height": media.height,
+        "is_reference": media.is_reference, "private": media.private, "width": media.width,
+        "height": media.height,
         "duration_s": media.duration_s, "file_name": media.file_name,
         "created_at": media.created_at,
     }

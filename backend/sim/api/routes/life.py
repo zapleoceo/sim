@@ -23,6 +23,7 @@ from sim.domain.enums import ArcStatus, CanonStatus, DaySource
 from sim.domain.life import DAY_MAX_EVENTS, DayEvent, PersonaLife, day_errors
 from sim.services.context.facts import to_local
 from sim.services.life.world import life_of
+from sim.services.media_library import ForeignMedia, make_private
 
 Json = dict[str, Any]
 MAX_DAYS_RANGE = 62
@@ -53,6 +54,12 @@ async def update_life(persona_id: int, data: dict[str, Any], db: AsyncSession) -
         life = PersonaLife.model_validate(data)
     except ValidationError as exc:
         raise ClientException(detail=pydantic_errors(exc)) from exc
+    # A look's photo: a file of her own library, private from now on (docs/persona-life.md).
+    try:
+        await make_private(db, persona.id, [item.media_id for item in life.wardrobe
+                                            if item.media_id is not None])
+    except ForeignMedia as exc:
+        raise ClientException(detail=f"Гардероб: фото {exc}") from exc
     persona.life = life.model_dump(mode="json")
     await db.flush()
     return life.model_dump(mode="json")

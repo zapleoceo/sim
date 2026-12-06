@@ -47,6 +47,8 @@ class MediaPatchIn(Struct):
     tags: Tags | UnsetType = UNSET
     is_reference: bool | UnsetType = UNSET
     is_room_ref: bool | UnsetType = UNSET
+    # Never offered to send, only a reference (docs/api.md, «Медиатека»).
+    private: bool | UnsetType = UNSET
 
 
 Short = Annotated[str, Meta(max_length=300)]
