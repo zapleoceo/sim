@@ -11,8 +11,9 @@ import pytest
 from sim.adapters.vera import VeraMemory, message_text
 from sim.ports import OwnMessage, PortError
 
-PREVIEW = ("Author: Я [self] From: Dima (@someone) Chat: Друзья (user) "
-           "Date: 2026-06-28T12:24:56+00:00 Direction: sent --- вчера смотрели Дюну, огонь )")
+# Vera's real preview shape (checked on prod 2026-12-06): header lines, «---», the text.
+PREVIEW = ("Author: Я [self]\nFrom: Dima (@someone)\nChat: Друзья (user)\n"
+           "Date: 2026-06-28T12:24:56+00:00\nDirection: sent\n---\nвчера смотрели Дюну,\nогонь )")
 
 
 def memory(handler) -> VeraMemory:
@@ -22,9 +23,11 @@ def memory(handler) -> VeraMemory:
 
 def test_the_preview_header_is_dropped() -> None:
     assert message_text(PREVIEW) == "вчера смотрели Дюну, огонь )"
-    assert message_text("Author: Я --- [voice] --- голосовое  про\nпиццу") == \
-        "[voice] голосовое про пиццу"
-    assert message_text("просто текст") == "просто текст"
+    assert message_text("Author: Я\nDirection: sent\n---\n[voice]\n---\nголосовое  про\nпиццу") \
+        == "[voice] голосовое про пиццу"
+    assert message_text("Author: Я --- в одну строку") == "в одну строку"
+    assert message_text("Author: Я\n---") == ""
+    assert message_text("просто текст, без---разделителя") == "просто текст, без---разделителя"
 
 
 async def test_asks_for_his_own_messages_only_without_an_llm_answer() -> None:
