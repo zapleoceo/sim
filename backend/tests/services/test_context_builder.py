@@ -278,7 +278,9 @@ async def test_call_context(db: AsyncSession, clock: FixedClock, settings: Setti
 
     ctx = await ContextBuilder(clock, settings).for_call(db, chat.id)
 
-    assert ctx.greeting == "Алло?" and ctx.language == "ru"
+    assert ctx.greeting.startswith("(Ты взяла трубку. Скажи только «Алло?»")
+    assert ctx.language == "ru"
+    assert ctx.nudge.startswith("(Он молчит. Скажи только «Алло?»")
     assert ctx.voice == "Vindemiatrix" and ctx.model == "live-model"
     assert ctx.key_tier == "paid"                       # «Звонок» runs on paid keys
     assert ctx.max_seconds == settings.call_max_seconds
@@ -310,6 +312,8 @@ async def test_a_male_persona_speaks_about_himself_as_a_man(
     assert "уже говорил в них" in his_call.system and "уже говорила в них" in her_call.system
     his_own = await builder.for_call(db, him.id, outgoing_topic="соскучился")
     assert "# Это ты позвонил\n- Ты сам набрал его. Повод: соскучился." in his_own.system
+    assert his_call.greeting.startswith("(Ты взял трубку. Скажи только «Алло?»")
+    assert her_call.greeting.startswith("(Ты взяла трубку") and his_own.greeting == ""
 
     her_reply, his_reply = (context_text(await builder.for_reply(db, her.id)),
                             context_text(await builder.for_reply(db, him.id)))

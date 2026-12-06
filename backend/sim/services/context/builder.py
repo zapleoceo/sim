@@ -55,9 +55,13 @@ from sim.services.context.budget import estimate_tokens, fit_newest, lines_token
 from sim.services.context.diary import Diary, load_diary, usable
 from sim.services.context.facts import Facts, FactsInput, compute_facts, stamp, to_local
 from sim.services.context.instructions import (
+    CALL_NUDGE,
     CALL_OUT_ANY,
     CALL_OUT_RULES,
+    CALL_PICKUP,
     CALL_RULES,
+    DEFAULT_NUDGE,
+    DEFAULT_PICKUP,
     FORMAT_RULES,
     REPLY_TURN,
 )
@@ -82,8 +86,6 @@ from sim.services.writing import style_block, writing_mode
 
 MIN_TIMELINE_TOKENS = 2_000
 GUARD_CLIENT_LINES = 6
-CALL_GREETINGS = {"ru": "Алло?", "uk": "Алло?"}
-DEFAULT_GREETING = "Hello?"
 KIND_WORDS = {MediaKind.PHOTO: "фото", MediaKind.VIDEO: "видео"}
 
 # The verbatim window (docs/memory.md): her whole local day, plus the conversation that crossed
@@ -218,6 +220,7 @@ class CallContext:
     speed: float = 1.0              # persona.voice_speed: her speech is stretched in the call
     record: bool = False            # persona.call_recording: the talk is recorded
     phone_sound: bool = False       # persona.call_phone_sound: her voice sounds like a phone
+    nudge: str = ""                 # one more short «алло» when he is silent at the start
 
 
 def _text_message(role: str, text: str) -> ChatMessage:
@@ -504,7 +507,9 @@ class ContextBuilder:
         return CallContext(
             system="\n\n".join(blocks),
             greeting=("" if outgoing_topic is not None
-                      else CALL_GREETINGS.get(persona.language, DEFAULT_GREETING)),
+                      else gendered(CALL_PICKUP.get(persona.language, DEFAULT_PICKUP),
+                                    persona.gender)),
+            nudge=CALL_NUDGE.get(persona.language, DEFAULT_NUDGE),
             language=persona.language, voice=persona.voice_id, model=live.model,
             max_seconds=self.settings.call_max_seconds, key_tier=live.key_tier,
             speed=float(persona.voice_speed or 1.0), record=bool(persona.call_recording),

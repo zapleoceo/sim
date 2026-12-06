@@ -133,10 +133,14 @@ class FakeVideoGen:
 class FakeLiveSession:
     def __init__(self, events: Sequence[LiveEvent] = ()) -> None:
         self.sent: list[bytes] = []
+        self.texts: list[str] = []
         self._events = list(events)
 
     async def send_audio(self, pcm16k: bytes) -> None:
         self.sent.append(pcm16k)
+
+    async def send_text(self, text: str) -> None:
+        self.texts.append(text)
 
     async def events(self) -> AsyncIterator[LiveEvent]:
         for event in self._events:

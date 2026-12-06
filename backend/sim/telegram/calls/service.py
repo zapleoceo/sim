@@ -373,6 +373,8 @@ class CallService:
                 call, session, max_seconds=max_seconds, monotonic=self.mono,
                 speed=float(getattr(ring.context, "speed", 1.0) or 1.0),
                 phone=bool(getattr(ring.context, "phone_sound", False)),
+                nudge=str(getattr(ring.context, "nudge", "") or ""),
+                she_starts=bool(getattr(ring.context, "greeting", "")),
                 tempo=self.tempo, recorder=recorder).run()
         except Exception as exc:          # never leave the row open
             outcome = Outcome("bridge_error", short(exc), [])

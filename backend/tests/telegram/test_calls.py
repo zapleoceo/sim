@@ -285,6 +285,6 @@ def test_refuse_reason_order():
 
 def test_fake_context_matches_the_shared_contract():
     fields = {"system", "greeting", "language", "voice", "model", "max_seconds", "key_tier",
-              "speed", "record", "phone_sound"}
+              "speed", "record", "phone_sound", "nudge"}
     assert set(vars(FakeCallContext())) == fields
     assert {f.name for f in dataclasses.fields(CallContext)} == fields
