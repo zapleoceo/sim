@@ -16,6 +16,7 @@ from sim.services.persona_clone import (
     DEFAULT_PARTS,
     FieldsCopier,
     PersonaNameTaken,
+    VoiceCopier,
     clone_persona,
 )
 from tests.fakes.ai import MemoryStorage
@@ -35,13 +36,18 @@ async def source(db: AsyncSession, **fields: Any) -> Persona:
         **fields)
 
 
+FIELD_PARTS = [p for p in ClonePart if isinstance(COPIERS[p], (FieldsCopier, VoiceCopier))]
+
+
 def fields_of(part: ClonePart) -> tuple[str, ...]:
     copier = COPIERS[part]
+    if isinstance(copier, VoiceCopier):
+        copier = copier.fields
     assert isinstance(copier, FieldsCopier)
     return copier.fields
 
 
-@pytest.mark.parametrize("part", [p for p in ClonePart if isinstance(COPIERS[p], FieldsCopier)])
+@pytest.mark.parametrize("part", FIELD_PARTS)
 async def test_each_field_part_copies_only_its_fields(db: AsyncSession, part: ClonePart) -> None:
     src = await source(db)
     clone = await clone_persona(db, MemoryStorage(), src.id, "Оля", [part])
@@ -50,7 +56,7 @@ async def test_each_field_part_copies_only_its_fields(db: AsyncSession, part: Cl
     await db.flush()
     for name in fields_of(part):
         assert getattr(clone, name) == getattr(src, name), name
-    others = {f for p in ClonePart if isinstance(COPIERS[p], FieldsCopier) for f in fields_of(p)}
+    others = {f for p in FIELD_PARTS for f in fields_of(p)}
     for name in others - set(fields_of(part)):
         assert getattr(clone, name) == getattr(blank, name), name
 
@@ -158,3 +164,16 @@ async def test_a_failed_clone_deletes_the_copied_files(db: AsyncSession) -> None
     with pytest.raises(OSError, match="disk full"):
         await clone_persona(db, storage, src.id, "Оля", [ClonePart.MEDIA])
     assert sorted(storage.files) == ["library/ONE", "library/TWO"]
+
+
+async def test_a_cloned_voice_is_never_handed_to_the_copy(db: AsyncSession) -> None:
+    """docs/reply.md «Голоса»: a real person's cloned voice is given per persona; the copy speaks
+    with its prebuilt stand-in (an audit, 2026-12-06)."""
+    dima = await make_persona(db, name="Дима", gender="male", voice_id="voice_pj4pw8ivyagl")
+    marina = await make_persona(db, name="Марина 2", voice_id="Kore")
+
+    his = await clone_persona(db, MemoryStorage(), dima.id, "Дима копия", [ClonePart.VOICE])
+    hers = await clone_persona(db, MemoryStorage(), marina.id, "Марина копия", [ClonePart.VOICE])
+
+    assert his.voice_id == "Achird" and dima.voice_id == "voice_pj4pw8ivyagl"
+    assert hers.voice_id == "Kore"
