@@ -272,6 +272,7 @@ class OwnMessage:
 
     day: str            # ISO date, "" when unknown
     text: str
+    event_id: int | None = None     # Vera's event: the canon cites it (docs/memory.md)
 
 
 class LifeMemoryPort(Protocol):

@@ -75,7 +75,7 @@ async def test_his_own_messages_and_how_to_answer(settings: Settings) -> None:
     assert "- 2026-06-28: вчера смотрели Дюну, огонь )" in life.text
     assert "Это ты сам писал" in life.text and "⟨" not in life.text
     assert "не говори, что не помнишь" in life.text and "запиши придуманное в canon" in life.text
-    assert life.request == {"query": "фильм", "found": 1}
+    assert life.request == {"query": "фильм", "found": 1, "events": []}
 
 
 async def test_vera_down_or_slow_still_answers_from_his_life(settings: Settings) -> None:

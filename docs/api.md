@@ -199,7 +199,7 @@ LoginStep = {channel: Channel,
 | GET | `/personas/{id}/days?from=&to=` | → `{today, now_minute, items: [Day]}`; по умолчанию вчера…завтра по её календарю, не больше 62 дней |
 | PUT | `/personas/{id}/days/{YYYY-MM-DD}` | `{events: [DayEvent], summary?}` → `Day` (`source = edited`; 400 — время не по порядку, наложения) |
 | POST | `/personas/{id}/days/{YYYY-MM-DD}/plan` | спланировать заново (задача `agent.plan_day`, `force`) → 202 `{queued, day}`; 400 — Планировщик выключен (у агента `life` нет модели) |
-| GET | `/personas/{id}/canon?status=active\|rejected` | → `{items: [Canon]}` от новых к старым |
+| GET | `/personas/{id}/canon?status=active\|rejected` | → `{items: [Canon]}` от новых к старым; `Canon` — `{id, fact, status, chat_id, event_id, source, vera_event_ids, created_at}` |
 | PATCH | `/personas/{id}/canon/{canon}` | `{fact?, status?}` → `Canon` |
 
 ```ts

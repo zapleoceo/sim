@@ -214,7 +214,8 @@ class PersonaDay(Base):
 
 
 class PersonaCanon(Base):
-    """A durable fact she invented about herself in a chat; shown in every chat."""
+    """A durable fact about herself she told in a chat (invented, or from Vera for a persona
+    built on a real person); shown in every chat."""
 
     __tablename__ = "persona_canon"
 
@@ -225,6 +226,11 @@ class PersonaCanon(Base):
                                                 nullable=True)
     event_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     status: Mapped[CanonStatus] = enum_col(CanonStatus, default=CanonStatus.ACTIVE)
+    # "invented" or "vera" (from the real person's own messages, migration 0018,
+    # sim/services/life/canon.py) and those messages' Vera event ids.
+    source: Mapped[str] = mapped_column(String(16), default="invented",
+                                        server_default=text("'invented'"))
+    vera_event_ids: Mapped[list[int]] = jsonb_list()
 
 
 # --- people and chats ------------------------------------------------------------------------

@@ -241,7 +241,8 @@ def diary_view(row: ChatDay | ChatWeek) -> Json:
 
 def canon_view(item: PersonaCanon) -> Json:
     return {"id": item.id, "fact": item.fact, "status": item.status, "chat_id": item.chat_id,
-            "event_id": item.event_id, "created_at": item.created_at}
+            "event_id": item.event_id, "source": item.source,
+            "vera_event_ids": list(item.vera_event_ids or []), "created_at": item.created_at}
 
 
 def channel_view(channel: Channel) -> Json:

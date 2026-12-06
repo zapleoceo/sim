@@ -60,6 +60,11 @@ function CanonRow({ item }: { item: CanonFact }) {
           {item.chat_id !== null && ` · чат ${item.chat_id}`}
         </span>
       </div>
+      {item.source === 'vera' && (
+        <Badge variant="muted" title={`Из его сообщений в Вере: событие ${item.vera_event_ids.join(', ')}`}>
+          из Веры
+        </Badge>
+      )}
       {rejected && <Badge variant="muted">отклонён</Badge>}
       <Button variant="ghost" size="icon-sm" onClick={() => setEditing(true)} aria-label={`Изменить: ${item.fact}`}>
         <Pencil />
