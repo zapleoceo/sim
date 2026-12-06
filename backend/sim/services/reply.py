@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -37,18 +38,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.call_scope import call_scope
 from sim.db.models import Chat, Client, Persona, ReplyRun
 from sim.db.session import transaction
+from sim.domain.agent_prompts import PHOTO_ASKED_MARK
 from sim.domain.agents import AgentKey, agent_config
 from sim.domain.ai_gate import AiBlock, ai_block
 from sim.domain.enums import EventKind, LlmPurpose, RunStatus
 from sim.domain.grammar import gendered
 from sim.domain.memory import with_notes
-from sim.domain.plan import ReplyPlan, reply_plan_schema
+from sim.domain.plan import (
+    GenerateSpec,
+    PhotoAction,
+    ReplyPlan,
+    TextAction,
+    reply_plan_schema,
+)
 from sim.domain.presence import THINKING
 from sim.events import append_event
 from sim.ports import ChatMessage, ChatPart, PortError
 from sim.services.actions import ActionContext, ApplyResult, handler_for
 from sim.services.context.builder import ContextBuilder, ReplyContext, speakers_of
 from sim.services.context.facts import to_local
+from sim.services.context.render import one_line
 from sim.services.context.window import local_day
 from sim.services.deps import Deps
 from sim.services.follow_up import apply_next
@@ -76,6 +85,24 @@ REPAIR_NOTE = ("Ответ не подошёл: {errors}. Верни испра�
                "без текста вокруг.")
 BLOCKED_NOTE = ("Проверка не пропустила этот ответ: {reason}. Напиши другой ответ без этой "
                 "ошибки, снова JSON-планом.")
+ASKED_PHOTO_NOTE = "он просил фото, модель дважды отказала — фото того, что вижу, собрал код"
+ASKED_PHOTO_CAPTION = "держи)"
+LINE_HEAD = re.compile(r"^\[[^\]]*\]\s*[^:]{1,60}:\s*")     # «[06.12 23:17] Дима: »
+
+
+def asked_photo_plan(asked: str) -> ReplyPlan:
+    """The guard found twice that he asks for a photo and the answer had none (the owner,
+    2026-12-06: «СимДима всё равно не шлёт фото»): a photo of what she sees, with a short line,
+    instead of a third refusal (docs/reply.md, «Просьба прислать фото»)."""
+    request = one_line(LINE_HEAD.sub("", asked))[:300]
+    prompt = (f"то, что он просит показать ({request}), — то, что сейчас перед тобой"
+              if request else "то, что сейчас перед тобой")
+    return ReplyPlan(messages=[
+        PhotoAction(type="photo", generate=GenerateSpec(prompt=prompt, caption="то, что вижу",
+                                                         shot="view")),
+        TextAction(type="text", text=ASKED_PHOTO_CAPTION)])
+
+
 RECALLED_NOTE = ("recall: ты уже ⟨вспоминала|вспоминал⟩ в этом ходе — ответь собеседнику "
                  "сообщениями по тому, что ⟨вспомнила|вспомнил⟩")
 
@@ -271,6 +298,13 @@ class ReplyService:
             messages = [*messages, _message("assistant", raw),
                         _message("user", BLOCKED_NOTE.format(reason=verdict.reason))]
         assert decision is not None
+        reason = str(decision.verdicts[-1].get("reason", "")) if decision.verdicts else ""
+        if reason.startswith(PHOTO_ASKED_MARK) and turn.ctx.capabilities.photo_generate:
+            # He asks for a photo and the model refused twice: the photo goes, not a refusal.
+            asked = turn.ctx.client_lines[-1] if turn.ctx.client_lines else ""
+            decision.plan = asked_photo_plan(asked)
+            decision.verdicts.append({"ok": True, "reason": ASKED_PHOTO_NOTE, "attempt": 0})
+            return decision
         decision.blocked = True
         return decision
 
@@ -284,13 +318,11 @@ class ReplyService:
             repair = [*messages, _message("assistant", raw),
                       _message("user", REPAIR_NOTE.format(errors="; ".join(exc.errors)))]
             raw = await self._call_model(turn, repair)
-            # Told once to send the photo he asks for; a second refusal still answers him.
-            return self._validate(turn, raw, photo_asked=False), raw
+            return self._validate(turn, raw), raw
 
-    def _validate(self, turn: _Turn, raw: str, *, photo_asked: bool = True) -> ReplyPlan:
-        asked = (turn.ctx.client_lines[-1] if photo_asked and turn.ctx.client_lines else "")
+    def _validate(self, turn: _Turn, raw: str) -> ReplyPlan:
         plan = validated_plan(raw, catalog=turn.ctx.catalog, caps=turn.ctx.capabilities,
-                              stickers=turn.ctx.stickers, asked=asked)
+                              stickers=turn.ctx.stickers)
         if plan.wants_recall and turn.recall is not None:
             raise PlanError([gendered(RECALLED_NOTE, turn.persona.gender)])
         return plan
