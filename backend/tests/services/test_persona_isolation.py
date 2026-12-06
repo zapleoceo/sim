@@ -53,7 +53,7 @@ async def two_personas(db: AsyncSession):
 
 async def test_each_context_catalog_and_voice_holds_only_its_own(
         db: AsyncSession, clock: FixedClock, settings: Settings) -> None:
-    marina, dima, her_chat, his_chat, (her_selfie, his_selfie, his_look) = await two_personas(db)
+    marina, dima, her_chat, his_chat, (her_selfie, his_selfie, _) = await two_personas(db)
     configured = settings.model_copy(update={"vera_memory": {dima.id: 18},
                                              "cloned_voice_personas": {CLONE: [dima.id]}})
     builder = ContextBuilder(clock, configured)
@@ -85,7 +85,7 @@ async def test_each_context_catalog_and_voice_holds_only_its_own(
 
 async def test_only_his_turn_asks_vera(db: AsyncSession, deps: Deps, fakes: Fakes,
                                        clock: FixedClock) -> None:
-    marina, dima, her_chat, his_chat, _ = await two_personas(db)
+    _, dima, her_chat, his_chat, _ = await two_personas(db)
     memory = FakeLifeMemory()
     vera = replace(deps, settings=deps.settings.model_copy(update={"vera_memory": {dima.id: 18}}),
                    life_memory=memory)
