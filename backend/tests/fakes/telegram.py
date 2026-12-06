@@ -335,6 +335,7 @@ class FakeCallContext:
     key_tier: str = "paid"
     speed: float = 1.0
     record: bool = False
+    phone_sound: bool = False
 
 
 class FakeContextBuilder:
@@ -532,8 +533,10 @@ class FakeTempo:
     """`Tempo` (sim/telegram/calls/tempo.py) without ffmpeg: keeps what a turn feeds and hands
     it to the sink at the call's rate on `flush`; `reset` drops it. `log` = the calls."""
 
-    def __init__(self, speed: float, in_hz: int, out_hz: int, sink: Any) -> None:
+    def __init__(self, speed: float, in_hz: int, out_hz: int, sink: Any, *,
+                 phone: bool = False) -> None:
         self.args = (speed, in_hz, out_hz)
+        self.phone = phone
         self.sink = sink
         self.pending = bytearray()
         self.log: list[str] = []
@@ -559,8 +562,9 @@ class FakeTempoFactory:
     def __init__(self) -> None:
         self.made: list[FakeTempo] = []
 
-    def __call__(self, speed: float, in_hz: int, out_hz: int, sink: Any) -> FakeTempo:
-        tempo = FakeTempo(speed, in_hz, out_hz, sink)
+    def __call__(self, speed: float, in_hz: int, out_hz: int, sink: Any, *,
+                 phone: bool = False) -> FakeTempo:
+        tempo = FakeTempo(speed, in_hz, out_hz, sink, phone=phone)
         self.made.append(tempo)
         return tempo
 

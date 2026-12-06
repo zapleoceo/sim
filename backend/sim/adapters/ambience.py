@@ -24,6 +24,10 @@ PHONE_MIC = (
     "acompressor=threshold=-22dB:ratio=4:attack=4:release=120:makeup=3,"
     "asoftclip=type=tanh:param=1.2"
 )
+# Her voice in a call «from a phone», not a studio (`persona.call_phone_sound`, docs/calls.md,
+# «Живой звук»): a small room around her and the same phone microphone. No background bed: a
+# messenger call suppresses noise, and between her phrases there is silence anyway.
+PHONE_CALL = f"aecho=0.8:0.7:11|23:0.12|0.07,{PHONE_MIC}"
 # Messenger voice notes are low-bitrate Opus.
 LOFI_OUT: tuple[str, ...] = ("-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "24k",
                              "-application", "voip", "-f", "ogg")

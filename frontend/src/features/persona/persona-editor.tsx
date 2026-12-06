@@ -206,6 +206,17 @@ export function PersonaEditor({ persona, voices }: PersonaEditorProps) {
           {/* Call recordings: copied with the voice part by «Клонировать». */}
           <div className="flex flex-col gap-3 border-t pt-2">
             <SwitchRow
+              id="persona-call_phone_sound"
+              label="Живой звук в звонке"
+              hint="Голос в звонке звучит как с телефона, а не как студийный: микрофон телефона и небольшая комната."
+            >
+              <Switch
+                id="persona-call_phone_sound"
+                checked={values.call_phone_sound}
+                onCheckedChange={(v) => set('call_phone_sound', v)}
+              />
+            </SwitchRow>
+            <SwitchRow
               id="persona-call_recording"
               label="Записывать звонки"
               hint="Разговор сохраняется в стерео: собеседник слева, Марина справа. Слушать — в ленте чата у звонка."

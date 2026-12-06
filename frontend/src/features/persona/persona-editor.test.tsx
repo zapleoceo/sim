@@ -13,7 +13,8 @@ const PERSONA: Persona = {
   id: 1, name: 'Марина', gender: 'female', language: 'ru', timezone: 'Europe/Kyiv', birth_date: '1998-04-02',
   avatar_media_id: null, prompt: 'Ты Марина.', is_active: true, appearance: '', voice_ambience_enabled: true,
   voice_id: 'Vindemiatrix', voice_style: '', voice_speed: 1, ai_enabled: true, voice_enabled: true, photo_enabled: true,
-  video_enabled: true, calls_enabled: false, call_recording: true, call_recording_days: 90, reply_delay_s: 8,
+  video_enabled: true, calls_enabled: false, call_recording: true, call_recording_days: 90, call_phone_sound: false,
+  reply_delay_s: 8,
 };
 
 const VOICES: Voice[] = [
@@ -160,6 +161,18 @@ describe('PersonaEditor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
     await waitFor(() => expect(log.filter((r) => r.method === 'PUT')).toHaveLength(1));
     expect(log.find((r) => r.method === 'PUT')?.body).toEqual({ call_recording: false, call_recording_days: 30 });
+  });
+
+  it('saves «Живой звук в звонке», off until the owner turns it on', async () => {
+    expect(toFormValues({ ...PERSONA, call_phone_sound: undefined } as unknown as Persona).call_phone_sound).toBe(false);
+    const log = fakeApi({ 'PUT /api/personas/1': (req: FakeRequest) => ({ ...PERSONA, ...(req.body as object) }) });
+    await renderWithApp(<PersonaEditor persona={PERSONA} voices={[]} />);
+    const phone = await screen.findByRole('switch', { name: 'Живой звук в звонке' });
+    expect(phone).not.toBeChecked();
+    await userEvent.click(phone);
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(log.filter((r) => r.method === 'PUT')).toHaveLength(1));
+    expect(log.find((r) => r.method === 'PUT')?.body).toEqual({ call_phone_sound: true });
   });
 
   it('«Удалить старые записи» asks: older than her period, or every recording', async () => {

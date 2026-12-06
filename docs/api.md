@@ -100,7 +100,7 @@ ClonePart = "basics"|"prompt"|"agents"|"voice"|"guard"|"appearance"|"world"|"arc
 
 `Persona` — поля таблицы `persona` (`docs/database.md`), кроме служебных, `life` и `agents`
 (свои пути ниже) и `guard_rules` (в «Агентах»); в том числе `appearance`,
-`voice_ambience_enabled`, `is_active`.
+`voice_ambience_enabled`, `call_phone_sound`, `is_active`.
 
 ## Агенты персонажа
 

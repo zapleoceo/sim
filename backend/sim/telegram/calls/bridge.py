@@ -7,7 +7,8 @@ at a time at real speed). The conversation ends when any of them stops: the call
 (uplink), the model finished or failed (downlink), or `max_seconds` passed. After a clean model
 finish her last buffered words still play (at most `DRAIN_LIMIT_S`).
 
-With a `Tempo` (persona.voice_speed, sim/telegram/calls/tempo.py) her audio goes through it
+With a `Tempo` (persona.voice_speed and the phone sound, persona.call_phone_sound,
+sim/telegram/calls/tempo.py) her audio goes through it
 instead of the plain resampling: fed per model turn, flushed at the turn end, dropped when the
 caller interrupts her.
 
@@ -83,7 +84,7 @@ class AudioBridge:
         self, call: CallAudio, session: LiveSession, *, max_seconds: float,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         monotonic: Callable[[], float] = time.monotonic,
-        speed: float = 1.0, tempo: TempoFactory | None = None,
+        speed: float = 1.0, phone: bool = False, tempo: TempoFactory | None = None,
         recorder: CallRecorder | None = None,
     ) -> None:
         self.call = call
@@ -98,7 +99,8 @@ class AudioBridge:
         self.frames_out = 0
         self.recorder = recorder
         self.tempo: Tempo | None = (
-            tempo(speed, LIVE_OUT_HZ, call.rate_hz, self.out.push) if tempo else None)
+            tempo(speed, LIVE_OUT_HZ, call.rate_hz, self.out.push, phone=phone) if tempo
+            else None)
 
     async def run(self) -> Outcome:
         tasks = {

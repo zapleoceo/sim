@@ -8,6 +8,10 @@ input, so her last words come out at once; an interruption kills it, so nothing 
 plays after the caller cut in. If ffmpeg can not start, she speaks at the model's pace
 (plain resampling) — a call never fails because of the speed.
 
+The same process gives her voice the sound of a phone, not a studio, when the persona asks for
+it (`phone`, `persona.call_phone_sound`, docs/calls.md, «Живой звук»): a small room and the
+phone microphone of the voice notes (`PHONE_CALL`, sim/adapters/ambience.py).
+
 `Tempo` is what the audio bridge sees; tests use a fake."""
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
+from sim.adapters.ambience import PHONE_CALL
 from sim.domain.speech import clamp_speed, is_normal
 from sim.telegram.calls.pcm import resample
 
@@ -43,19 +48,25 @@ class Tempo(Protocol):
         ...
 
 
-def tempo_args(speed: float, in_hz: int, out_hz: int, ffmpeg: str = "ffmpeg") -> list[str]:
-    """Raw mono s16le in, `atempo` (pitch kept) and the call's rate out, flushed per packet."""
+def tempo_args(speed: float, in_hz: int, out_hz: int, ffmpeg: str = "ffmpeg", *,
+               phone: bool = False) -> list[str]:
+    """Raw mono s16le in, `atempo` (pitch kept), the phone sound when `phone`, and the call's
+    rate out, flushed per packet. At the model's own pace a phone-only chain has no `atempo`."""
+    filters = [] if phone and is_normal(speed) else [f"atempo={clamp_speed(speed):.2f}"]
+    if phone:
+        filters.append(PHONE_CALL)
     return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-fflags", "nobuffer", "-probesize", "32", "-analyzeduration", "0",
             "-f", "s16le", "-ar", str(in_hz), "-ac", "1", "-i", "pipe:0",
-            "-af", f"atempo={clamp_speed(speed):.2f}", "-ar", str(out_hz), "-ac", "1",
+            "-af", ",".join(filters), "-ar", str(out_hz), "-ac", "1",
             "-flush_packets", "1", "-f", "s16le", "pipe:1"]
 
 
 class FfmpegTempo:
     def __init__(self, speed: float, *, in_hz: int, out_hz: int, sink: Sink,
-                 spawn: Spawn = asyncio.create_subprocess_exec, ffmpeg: str = "ffmpeg") -> None:
-        self.args = tempo_args(speed, in_hz, out_hz, ffmpeg)
+                 spawn: Spawn = asyncio.create_subprocess_exec, ffmpeg: str = "ffmpeg",
+                 phone: bool = False) -> None:
+        self.args = tempo_args(speed, in_hz, out_hz, ffmpeg, phone=phone)
         self.in_hz, self.out_hz = in_hz, out_hz
         self.sink = sink
         self.spawn = spawn
@@ -129,11 +140,15 @@ def _kill(proc: Any) -> None:
         proc.kill()
 
 
-TempoFactory = Callable[[float, int, int, Sink], Tempo | None]
+class TempoFactory(Protocol):
+    def __call__(self, speed: float, in_hz: int, out_hz: int, sink: Sink, *,
+                 phone: bool = False) -> Tempo | None: ...
 
 
-def ffmpeg_tempo(speed: float, in_hz: int, out_hz: int, sink: Sink) -> Tempo | None:
-    """None at the model's own pace (1.0): the bridge resamples directly, no process."""
-    if is_normal(speed):
+def ffmpeg_tempo(speed: float, in_hz: int, out_hz: int, sink: Sink, *,
+                 phone: bool = False) -> Tempo | None:
+    """None at the model's own pace (1.0) without the phone sound: the bridge resamples
+    directly, no process."""
+    if is_normal(speed) and not phone:
         return None
-    return FfmpegTempo(speed, in_hz=in_hz, out_hz=out_hz, sink=sink)
+    return FfmpegTempo(speed, in_hz=in_hz, out_hz=out_hz, sink=sink, phone=phone)

@@ -50,6 +50,7 @@ export const personaSchema = z.object({
   calls_enabled: flag,
   voice_ambience_enabled: flag,
   call_recording: flag,
+  call_phone_sound: flag,
   call_recording_days: intText(RECORDING_DAYS.min, RECORDING_DAYS.max),
   reply_delay_s: intText(0, REPLY_DELAY_MAX),
 });
@@ -89,6 +90,7 @@ export function toFormValues(p: Persona): PersonaFormValues {
     calls_enabled: p.calls_enabled,
     voice_ambience_enabled: p.voice_ambience_enabled,
     call_recording: p.call_recording ?? true,
+    call_phone_sound: p.call_phone_sound ?? false,
     call_recording_days: String(p.call_recording_days ?? RECORDING_DAYS.default),
     reply_delay_s: String(p.reply_delay_s),
   };
