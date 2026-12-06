@@ -315,8 +315,8 @@ class ReplyService:
             if decision is None:
                 decision = _Decision(plan=plan)
             decision.plan, decision.attempts = plan, attempt
-            if not plan.messages:
-                return decision         # silence needs no check
+            if not plan.messages and turn.last_in_message_id is None:
+                return decision         # nothing of his waits (she writes first): no check
             verdict = await self.guard.check(
                 persona=turn.persona, facts=turn.ctx.facts, client_lines=turn.ctx.client_lines,
                 plan=plan, chat_id=turn.chat_id, reply_run_id=turn.run_id,
@@ -338,6 +338,8 @@ class ReplyService:
             decision.verdicts.append({"ok": True, "reason": ASKED_MEDIA_NOTE.format(what=what),
                                       "attempt": 0})
             return decision
+        if not decision.plan.messages:
+            return decision         # silent twice (rule 4, SILENT_MARK): nothing to hold back
         decision.blocked = True
         return decision
 
