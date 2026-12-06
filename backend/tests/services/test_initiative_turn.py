@@ -209,7 +209,8 @@ async def test_the_context_of_her_own_call(db: AsyncSession, clock: FixedClock,
     builder = ContextBuilder(clock, settings)
 
     incoming = await builder.for_call(db, chat.id)
-    assert incoming.greeting == "Алло?" and "Это ты позвонила" not in incoming.system
+    assert incoming.greeting.startswith("(Ты взяла трубку")
+    assert "Это ты позвонила" not in incoming.system
     assert incoming.speed == 1.3
 
     mine = await builder.for_call(db, chat.id, outgoing_topic=f"  {TOPIC} ")

@@ -142,6 +142,20 @@ async def test_conversation_events_and_summary() -> None:
     assert await collect(session) == []             # later readers stop at once
 
 
+async def test_a_typed_turn_goes_as_a_text_message() -> None:
+    """The «алло» nudge of the opening (docs/calls.md, «Начало звонка»)."""
+    socket = FakeSocket(on_end=[json.dumps(DONE)])
+    session = await open_session(Connector(socket))
+    await session.send_text("(Он молчит. Скажи только «Алло?»)")
+    await session.send_text("  ")                   # nothing to say
+    assert json.loads(socket.sent[1]) == {"type": "text",
+                                          "text": "(Он молчит. Скажи только «Алло?»)"}
+    await session.finish()
+    sent = len(socket.sent)
+    await session.send_text("после конца")          # ignored after hang-up
+    assert len(socket.sent) == sent
+
+
 async def test_dropped_socket_ends_the_stream() -> None:
     socket = FakeSocket()
     session = await open_session(Connector(socket))

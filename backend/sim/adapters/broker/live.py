@@ -3,7 +3,7 @@
   -> {"type": "start", model, voice, system, language, greeting, max_seconds, workflow,
       key_tier (only "paid" / "free")}
   <- {"type": "ready", input_rate_hz: 16000, output_rate_hz: 24000, max_seconds}
-  -> binary 16 kHz mono s16le PCM ... {"type": "end"}
+  -> binary 16 kHz mono s16le PCM, {"type": "text", text} (a typed turn) ... {"type": "end"}
   <- binary 24 kHz PCM, {"type": "transcript", role, text}, {"type": "interrupted"} ...
   <- {"type": "done", transcript, duration_s, tokens_in, tokens_out, cost_usd, end_reason}
 A refusal is {"type": "error", code, detail} and a close with 4000 + HTTP status.
@@ -148,6 +148,16 @@ class BrokerLiveSession:
             return
         try:
             await self.ws.send(pcm16k)
+        except Exception as exc:
+            raise PortError(f"live: send failed: {type(exc).__name__}") from exc
+
+    async def send_text(self, text: str) -> None:
+        """A typed turn for the live model (`{"type": "text"}`): the «алло» nudge of the
+        opening (sim/telegram/calls/opening.py)."""
+        if self._finished or not text.strip():
+            return
+        try:
+            await self.ws.send(json.dumps({"type": "text", "text": text}, ensure_ascii=False))
         except Exception as exc:
             raise PortError(f"live: send failed: {type(exc).__name__}") from exc
 

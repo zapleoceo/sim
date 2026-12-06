@@ -336,6 +336,7 @@ class FakeCallContext:
     speed: float = 1.0
     record: bool = False
     phone_sound: bool = False
+    nudge: str = ""
 
 
 class FakeContextBuilder:
@@ -582,9 +583,13 @@ class FakeLiveSession:
         self.emitted = asyncio.Event()
         self.finished = asyncio.Event()
         self.audio_in: list[bytes] = []
+        self.texts: list[str] = []
 
     async def send_audio(self, pcm16k: bytes) -> None:
         self.audio_in.append(pcm16k)
+
+    async def send_text(self, text: str) -> None:
+        self.texts.append(text)
 
     async def events(self) -> AsyncIterator[LiveEvent]:
         for event in self.script:

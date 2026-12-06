@@ -13,7 +13,10 @@ instead of the plain resampling: fed per model turn, flushed at the turn end, dr
 caller interrupts her.
 
 With a `CallRecorder` (persona.call_recording, sim/telegram/calls/recording.py) every frame of
-the caller and every frame of hers that reached the call is recorded at the time it was heard."""
+the caller and every frame of hers that reached the call is recorded at the time it was heard.
+
+With a `nudge` (sim/telegram/calls/opening.py) a fourth task keeps the «алло» handshake: until
+the caller speaks, a quiet line gets one more short «Алло, слышно?» from her."""
 from __future__ import annotations
 
 import asyncio
@@ -25,6 +28,7 @@ from typing import Any
 
 from sim.ports import LiveSession
 from sim.telegram.calls.backend import CallAudio
+from sim.telegram.calls.opening import OPENING_SILENCE_S, OPENING_TICK_S, Opening
 from sim.telegram.calls.pcm import FRAME_MS, PcmBuffer, frame_bytes, resample
 from sim.telegram.calls.recording import CallRecorder
 from sim.telegram.calls.tempo import Tempo, TempoFactory
@@ -85,7 +89,8 @@ class AudioBridge:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         monotonic: Callable[[], float] = time.monotonic,
         speed: float = 1.0, phone: bool = False, tempo: TempoFactory | None = None,
-        recorder: CallRecorder | None = None,
+        recorder: CallRecorder | None = None, nudge: str = "", she_starts: bool = False,
+        silence_s: float = OPENING_SILENCE_S,
     ) -> None:
         self.call = call
         self.session = session
@@ -101,6 +106,10 @@ class AudioBridge:
         self.tempo: Tempo | None = (
             tempo(speed, LIVE_OUT_HZ, call.rate_hz, self.out.push, phone=phone) if tempo
             else None)
+        # The «алло» handshake (sim/telegram/calls/opening.py): `she_starts` = the greeting
+        # was sent, so her first words are on the way.
+        self.opening = Opening(nudge=nudge, started=self.started, her_turn=she_starts,
+                               silence_s=silence_s)
 
     async def run(self) -> Outcome:
         tasks = {
@@ -108,6 +117,8 @@ class AudioBridge:
             "downlink": asyncio.ensure_future(self.downlink()),
             "pacer": asyncio.ensure_future(self.pace()),
         }
+        # Not in `tasks`: the watch ends when the opening is over, and that must not end the call.
+        watch = asyncio.ensure_future(self.watch_opening())
         reason, error = TIME_LIMIT, None
         try:
             done, _ = await asyncio.wait(tasks.values(), timeout=self.max_seconds,
@@ -126,9 +137,9 @@ class AudioBridge:
             elif tasks["uplink"] in done:
                 reason = HUNG_UP
         finally:
-            for task in tasks.values():
+            for task in (*tasks.values(), watch):
                 task.cancel()
-            await asyncio.gather(*tasks.values(), return_exceptions=True)
+            await asyncio.gather(*tasks.values(), watch, return_exceptions=True)
             if self.tempo is not None:
                 await self.tempo.reset()
         return Outcome(reason, error, self.transcript.result(), self.frames_out)
@@ -147,8 +158,23 @@ class AudioBridge:
                 await self.session.send_audio(bytes(pending))
                 pending.clear()
 
+    async def watch_opening(self) -> None:
+        """Until the caller speaks: after `silence_s` of a quiet line, one more short «алло»
+        from her (at most `OPENING_NUDGES`). A failed nudge only ends the watch."""
+        while self.opening.active:
+            await self.sleep(OPENING_TICK_S)
+            playing = len(self.out) >= self.out.frame_size
+            if self.opening.due(self.mono(), playing=playing):
+                self.opening.sent(self.mono())
+                try:
+                    await self.session.send_text(self.opening.nudge)
+                except Exception as exc:     # the call goes on without the nudge
+                    log.warning("call opening: nudge not sent (%s)", type(exc).__name__)
+                    return
+
     async def downlink(self) -> None:
         async for event in self.session.events():
+            self.opening.event(event.kind, self.mono())
             if event.kind == "audio":
                 if self.tempo is not None:
                     await self.tempo.feed(event.audio)
