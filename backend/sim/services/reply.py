@@ -72,7 +72,7 @@ from sim.services.life.canon import add_canon
 from sim.services.life.films import films_section, search_films
 from sim.services.life.store import load_days
 from sim.services.llm_log import describe_messages, logged_call
-from sim.services.memory.life import LifeRecall, recall_life
+from sim.services.memory.life import NOT_REMEMBER_MARK, LifeRecall, guard_evidence, recall_life
 from sim.services.memory.recall import Recollection, recollect
 from sim.services.plan_check import MEDIA_RULES, PlanError, validated_plan
 from sim.services.presence import mark_read, show_busy, stop_busy
@@ -94,6 +94,9 @@ BLOCKED_NOTE = ("Проверка не пропустила этот ответ:
 ASKED_MEDIA_NOTE = ("он просил {what}, модель дважды отказала — {what} того, что вижу, "
                     "собрал код")
 ASKED_PHOTO_CAPTION = "держи)"
+# Twice a claim about his past with nothing in his memory on it (`NOT_REMEMBER_MARK`).
+NOT_REMEMBER_LINE = "не помню точно, если честно"
+NOT_REMEMBER_NOTE = "дважды утверждал о своём прошлом без памяти — ушло «не помню точно»"
 LINE_HEAD = re.compile(r"^\[[^\]]*\]\s*[^:]{1,60}:\s*")     # «[06.12 23:17] Дима: »
 # What the guard says he asks for (rule 6) → what code sends after a second refusal.
 ASKED_MEDIA: dict[str, type[MediaAction]] = {
@@ -163,6 +166,7 @@ class _Turn:
     trigger_event_id: int | None = None
     plan_today: date | None = None          # today has no plan: ask the planner for it
     recall: Recollection | None = None      # what she looked up this turn (once)
+    life: LifeRecall | None = None          # what his memory gave this turn (Vera asked)
 
 
 @dataclass
@@ -352,6 +356,7 @@ class ReplyService:
             verdict = await self.guard.check(
                 persona=turn.persona, facts=turn.ctx.facts, client_lines=turn.ctx.client_lines,
                 plan=plan, chat_id=turn.chat_id, reply_run_id=turn.run_id,
+                memory=guard_evidence(turn.ctx.self_known, turn.life),
             )
             decision.verdicts.append({**verdict.model_dump(), "attempt": attempt})
             if verdict.ok:
@@ -369,6 +374,12 @@ class ReplyService:
             what = MEDIA_WORDS[type(fallback.messages[0])]
             decision.verdicts.append({"ok": True, "reason": ASKED_MEDIA_NOTE.format(what=what),
                                       "attempt": 0})
+            return decision
+        if reason.startswith(NOT_REMEMBER_MARK):
+            # A claim about his past that his memory does not hold, twice: one honest line goes
+            # instead of a held answer (Главный, 2026-12-08).
+            decision.plan = ReplyPlan(messages=[TextAction(type="text", text=NOT_REMEMBER_LINE)])
+            decision.verdicts.append({"ok": True, "reason": NOT_REMEMBER_NOTE, "attempt": 0})
             return decision
         if not decision.plan.messages:
             return decision         # silent twice (rule 4, SILENT_MARK): nothing to hold back
@@ -418,6 +429,7 @@ class ReplyService:
                                     speakers_of(persona, client), self.deps.clock.now(),
                                     gender=persona.gender,
                                     life="\n\n".join(t for t in (life.text, films) if t))
+        turn.life = life if life.request else None
         turn.recall = (replace(found, request={**found.request, "life": life.request})
                        if life.request else found)
         return turn.recall.text

@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from sim.db.models import Persona
 from sim.domain.agent_prompts import render_prompt
-from sim.domain.agents import AgentKey, agent_config
+from sim.domain.agents import AgentConfig, AgentKey, agent_config
 from sim.domain.enums import LlmPurpose
 from sim.domain.plan import (
     GuardVerdict,
@@ -64,19 +65,30 @@ def outgoing_lines(plan: ReplyPlan) -> list[str]:
 
 
 def guard_messages(persona: Persona, facts: Facts, client_lines: Sequence[str],
-                   plan: ReplyPlan) -> list[ChatMessage]:
+                   plan: ReplyPlan, memory: str = "") -> list[ChatMessage]:
     """The guard's prompt (the owner's or the default, docs/agents.md) as the system message;
-    facts, the rule list and the planned answer as the user message."""
+    facts, the rule list and the planned answer as the user message. `memory`: in the owner's
+    own dialog of a persona built on a real person, the evidence a claim about his past is
+    checked against (`guard_evidence`; his excerpts are masked in the log)."""
     system = render_prompt(agent_config(persona, AgentKey.GUARD).prompt, name=persona.name,
                            language=persona.language, gender=persona.gender)
     user = "\n\n".join([
         f"# Факты\n{facts.text}",
         f"# Запреты\n{persona.guard_rules.strip() or NO_RULES}",
         "# Последние сообщения собеседника\n" + ("\n".join(client_lines) or "(нет)"),
+        *([memory] if memory else []),
         "# Ответ персонажа\n" + ("\n".join(outgoing_lines(plan)) or SILENCE_LINE),
     ])
     return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
             ChatMessage(role="user", parts=[ChatPart(text=user)])]
+
+
+def evidence_route(persona: Persona) -> AgentConfig:
+    """The guard's check with his evidence (excerpts of his memory, his canon) goes only where
+    his reply already goes (Dot #8365): the model and key tier of «Собеседник»; the guard's own
+    prompt and answer limit. Without the evidence the guard keeps its own model."""
+    guard, reply = agent_config(persona, AgentKey.GUARD), agent_config(persona, AgentKey.REPLY)
+    return replace(guard, model=reply.model, key_tier=reply.key_tier)
 
 
 def parse_verdict(text: str) -> GuardVerdict:
@@ -92,10 +104,11 @@ class Guard:
         self.sessions = sessions
 
     async def check(self, *, persona: Persona, facts: Facts, client_lines: Sequence[str],
-                    plan: ReplyPlan, chat_id: int, reply_run_id: int) -> GuardVerdict:
+                    plan: ReplyPlan, chat_id: int, reply_run_id: int,
+                    memory: str = "") -> GuardVerdict:
         """Fails closed: an unreadable answer is a block; a Broker error propagates."""
-        cfg = agent_config(persona, AgentKey.GUARD)
-        messages = guard_messages(persona, facts, client_lines, plan)
+        cfg = evidence_route(persona) if memory else agent_config(persona, AgentKey.GUARD)
+        messages = guard_messages(persona, facts, client_lines, plan, memory)
         result = await logged_call(
             self.sessions, purpose=LlmPurpose.GUARD, model=cfg.model,
             request={"messages": describe_messages(messages)},

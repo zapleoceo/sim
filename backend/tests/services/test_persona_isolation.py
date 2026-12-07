@@ -96,8 +96,9 @@ async def test_only_his_turn_asks_vera(db: AsyncSession, deps: Deps, fakes: Fake
                           at=clock.now() - timedelta(minutes=1))
     recall = json.dumps({"messages": [], "recall": {"query": "фильм"}})
     answer = json.dumps({"messages": [{"type": "text", "text": "Дюну )"}]}, ensure_ascii=False)
-    fakes.llm.script("reply-model", recall, answer, recall, answer)
-    fakes.llm.script("guard-model", ok_verdict(), ok_verdict())
+    fakes.llm.script("reply-model", recall, answer, recall, answer,
+                     ok_verdict())                 # the owner's guard: the reply's route
+    fakes.llm.script("guard-model", ok_verdict())
 
     await ReplyService(vera).run(her_chat.id)
     assert memory.asked == []

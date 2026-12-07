@@ -46,7 +46,11 @@ async def test_only_where_the_messenger_has_them_and_one_per_turn(db: AsyncSessi
 
 
 async def test_the_reaction_goes_on_his_last_message(db: AsyncSession, deps: Deps,
-                                                     fakes: Fakes, clock: FixedClock) -> None:
+                                                     fakes: Fakes, clock: FixedClock,
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    # The «phone» types with a randomness seeded by the run id, which depends on the order of
+    # tests: here only the reaction matters, so the text goes as written.
+    monkeypatch.setattr("sim.services.actions.text.humanize", lambda text, writing, rng: text)
     chat = await make_chat(db)
     old, _ = await add_message(db, chat, "привет", at=clock.now() - timedelta(minutes=5))
     last, _ = await add_message(db, chat, "смотри какой закат!",

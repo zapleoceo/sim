@@ -67,7 +67,8 @@ async def test_empty_vera_answer_shows_nothing_and_cites_nothing(settings) -> No
                              "male")
 
     assert LIFE_NOTHING in life.text and re.search(r"\[событие \d", life.text) is None
-    assert life.request == {"query": "фильм", "think": False, "found": 0, "events": []}
+    assert life.request == {"query": "фильм", "think": False, "found": 0, "events": [],
+                            "covered": False}
 
 
 def test_the_canon_block_never_shows_the_source() -> None:
@@ -107,7 +108,7 @@ async def test_the_reply_stores_each_fact_with_its_source(db: AsyncSession, deps
     fakes.llm.script("reply-model",
                      json.dumps({"messages": [], "recall": {"query": "фильм"}}),
                      json.dumps(answer, ensure_ascii=False))
-    fakes.llm.script("guard-model", ok_verdict())
+    fakes.llm.script("reply-model", ok_verdict())     # the guard: the reply's route (owner)
 
     await ReplyService(vera_deps).run(chat.id)
 

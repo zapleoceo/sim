@@ -102,7 +102,8 @@ async def test_his_own_messages_and_how_to_answer(settings: Settings) -> None:
     assert "Это ты сам писал" in life.text and "⟨" not in life.text
     assert "Предложил фильм — не значит посмотрел" in life.text
     assert "запиши придуманное в canon" not in life.text
-    assert life.request == {"query": "фильм", "think": False, "found": 1, "events": []}
+    assert life.request == {"query": "фильм", "think": False, "found": 1, "events": [],
+                            "covered": False}         # «фильм» is not in «смотрели Дюну»
 
 
 async def test_vera_down_or_slow_dima_does_not_invent(settings: Settings) -> None:
@@ -148,7 +149,7 @@ async def test_the_reply_recalls_his_life_and_answers(db: AsyncSession, deps: De
     fakes.llm.script("reply-model",
                      json.dumps({"messages": [], "recall": {"query": "фильм"}}),
                      plan_json({"type": "text", "text": "Дюну пересматривал, огонь )"}))
-    fakes.llm.script("guard-model", ok_verdict())
+    fakes.llm.script("reply-model", ok_verdict())     # the guard: the reply's route (owner)
 
     result = await ReplyService(vera_deps).run(chat.id)
 
@@ -263,7 +264,7 @@ async def test_the_reply_log_has_no_text_from_vera(db: AsyncSession, deps: Deps,
     fakes.llm.script("reply-model",
                      json.dumps({"messages": [], "recall": {"query": "фильм"}}),
                      plan_json({"type": "text", "text": "Дюну пересматривал, огонь )"}))
-    fakes.llm.script("guard-model", ok_verdict())
+    fakes.llm.script("reply-model", ok_verdict())     # the guard: the reply's route (owner)
 
     await ReplyService(vera_deps).run(chat.id)
 
