@@ -29,6 +29,7 @@ from tests.services.test_context_builder import context_text
 from tests.services.test_life_memory import FakeLifeMemory
 
 CLONE = "voice_pj4pw8ivyagl"
+HIS_TG = "555000"        # his chat is the owner's own: Vera there and only there (Dot #8341)
 
 
 async def two_personas(db: AsyncSession):
@@ -47,7 +48,7 @@ async def two_personas(db: AsyncSession):
                              status=CanonStatus.ACTIVE, source="vera", vera_event_ids=[501])])
     await db.flush()
     her_chat = await make_chat(db, marina, name="Петя")
-    his_chat = await make_chat(db, dima, name="Олег")
+    his_chat = await make_chat(db, dima, name="Олег", external_id=HIS_TG)
     return marina, dima, her_chat, his_chat, (her_selfie, his_selfie, his_look)
 
 
@@ -55,6 +56,7 @@ async def test_each_context_catalog_and_voice_holds_only_its_own(
         db: AsyncSession, clock: FixedClock, settings: Settings) -> None:
     marina, dima, her_chat, his_chat, (her_selfie, his_selfie, _) = await two_personas(db)
     configured = settings.model_copy(update={"vera_memory": {dima.id: 18},
+                                             "vera_owners": {dima.id: HIS_TG},
                                              "cloned_voice_personas": {CLONE: [dima.id]}})
     builder = ContextBuilder(clock, configured)
 
@@ -87,8 +89,8 @@ async def test_only_his_turn_asks_vera(db: AsyncSession, deps: Deps, fakes: Fake
                                        clock: FixedClock) -> None:
     _, dima, her_chat, his_chat, _ = await two_personas(db)
     memory = FakeLifeMemory()
-    vera = replace(deps, settings=deps.settings.model_copy(update={"vera_memory": {dima.id: 18}}),
-                   life_memory=memory)
+    vera = replace(deps, settings=deps.settings.model_copy(update={
+        "vera_memory": {dima.id: 18}, "vera_owners": {dima.id: HIS_TG}}), life_memory=memory)
     for chat in (her_chat, his_chat):
         await add_message(db, chat, "какой фильм последний смотрел?",
                           at=clock.now() - timedelta(minutes=1))

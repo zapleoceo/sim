@@ -70,8 +70,12 @@ class FakeLifeMemory:
                                                            limit=limit))
 
 
+OWNER_TG = "555000"          # the owner's own Telegram id: Vera only in his chat (Dot #8341)
+
+
 def vera_settings(settings: Settings, persona_id: int, **extra: object) -> Settings:
-    return settings.model_copy(update={"vera_memory": {persona_id: 18}, **extra})
+    return settings.model_copy(update={"vera_memory": {persona_id: 18},
+                                       "vera_owners": {persona_id: OWNER_TG}, **extra})
 
 
 async def test_only_a_persona_in_the_config_reaches_vera(settings: Settings) -> None:
@@ -96,18 +100,20 @@ async def test_his_own_messages_and_how_to_answer(settings: Settings) -> None:
     assert life.text.startswith(LIFE_HEADING)
     assert "- 2026-06-28: вчера смотрели Дюну, огонь )" in life.text
     assert "Это ты сам писал" in life.text and "⟨" not in life.text
-    assert "не говори, что не помнишь" in life.text and "запиши придуманное в canon" in life.text
+    assert "Предложил фильм — не значит посмотрел" in life.text
+    assert "запиши придуманное в canon" not in life.text
     assert life.request == {"query": "фильм", "think": False, "found": 1, "events": []}
 
 
-async def test_vera_down_or_slow_still_answers_from_his_life(settings: Settings) -> None:
+async def test_vera_down_or_slow_dima_does_not_invent(settings: Settings) -> None:
     down = await recall_life(FakeLifeMemory(error=PortError("Вера не ответила")),
                              vera_settings(settings, 2), 2, "еда", "male")
     slow = await recall_life(FakeLifeMemory(delay_s=1.0),
                              vera_settings(settings, 2, vera_timeout_s=0.05), 2, "еда", "male")
 
     for life in (down, slow):
-        assert LIFE_NOTHING in life.text and "уверенно и правдоподобно додумай" in life.text
+        assert LIFE_NOTHING in life.text and "не помню точно" in life.text
+        assert "уверенно и правдоподобно додумай" not in life.text
         assert life.request["found"] == 0 and life.request["error"]
 
 
@@ -116,13 +122,16 @@ async def test_the_rule_is_only_in_the_rules_of_a_vera_persona(
     marina = await make_persona(db)
     dima = await make_persona(db, name="Дима", gender="male", prompt="Ты Дима.")
     marina_chat = await make_chat(db, marina)
-    dima_chat = await make_chat(db, dima, name="Олег")
+    dima_chat = await make_chat(db, dima, name="Дима", external_id=OWNER_TG)
+    stranger = await make_chat(db, dima, name="Олег")
     builder = ContextBuilder(clock, vera_settings(settings, dima.id))
 
     dima_frame = await builder.reply_frame(db, dima_chat.id)
     marina_frame = await builder.reply_frame(db, marina_chat.id)
+    stranger_frame = await builder.reply_frame(db, stranger.id)
 
     assert "## Твоя настоящая жизнь" in dima_frame.system
+    assert "## Твоя настоящая жизнь" not in stranger_frame.system      # not the owner's chat
     assert "## Твоя настоящая жизнь" not in marina_frame.system
     assert LIFE_RULE.strip().splitlines()[0] == "## Твоя настоящая жизнь"
 
@@ -130,7 +139,7 @@ async def test_the_rule_is_only_in_the_rules_of_a_vera_persona(
 async def test_the_reply_recalls_his_life_and_answers(db: AsyncSession, deps: Deps,
                                                       fakes: Fakes, clock: FixedClock) -> None:
     dima = await make_persona(db, name="Дима", gender="male", prompt="Ты Дима.")
-    chat = await make_chat(db, dima, name="Олег")
+    chat = await make_chat(db, dima, name="Дима", external_id=OWNER_TG)
     await add_message(db, chat, "какой фильм последний смотрел?",
                       at=clock.now() - timedelta(minutes=1))
     memory = FakeLifeMemory()
@@ -246,7 +255,7 @@ async def test_the_reply_log_has_no_text_from_vera(db: AsyncSession, deps: Deps,
                                                    clock: FixedClock) -> None:
     """Audit К3: the model sees his messages, `llm_call.request` only their count and size."""
     dima = await make_persona(db, name="Дима", gender="male", prompt="Ты Дима.")
-    chat = await make_chat(db, dima, name="Олег")
+    chat = await make_chat(db, dima, name="Дима", external_id=OWNER_TG)
     await add_message(db, chat, "какой фильм последний смотрел?",
                       at=clock.now() - timedelta(minutes=1))
     vera_deps = replace(deps, settings=vera_settings(deps.settings, dima.id),
@@ -289,3 +298,8 @@ async def test_marina_never_sees_anything_of_vera(db: AsyncSession, deps: Deps, 
     for text in texts:
         assert LIFE_HEADING not in text and "Твоя настоящая жизнь" not in text
         assert "[событие" not in text and "vera_events" not in text
+
+async def test_strict_memory_is_not_inherited_by_other_personas(settings: Settings) -> None:
+    life = await recall_life(FakeLifeMemory(), vera_settings(settings, 42), 42, "фильм", "male")
+    assert "запиши придуманное в canon" in life.text
+    assert "Предложил фильм — не значит посмотрел" not in life.text

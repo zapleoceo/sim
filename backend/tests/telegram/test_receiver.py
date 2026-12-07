@@ -271,3 +271,11 @@ async def test_attach_starts_a_catch_up_sweep():
     await receiver.attach(CHANNEL, client)
     await asyncio.wait_for(receiver.sweeps[CHANNEL], 1)       # not connected: one pass, stop
     assert [m.external_id for m in inbox.ingested] == ["75"]
+
+
+async def test_a_group_message_of_the_owner_makes_no_chat():
+    """Dot #8346: Vera's facts only in the owner's private dialog — a group where he writes is
+    never a chat of SIM, so nothing of Vera can reach it."""
+    inbox = await receive(FakeTgMessage(17, "x"), sender=FakeUser(id=555000), is_private=False,
+                          chat_id=-100)
+    assert inbox.ingested == []

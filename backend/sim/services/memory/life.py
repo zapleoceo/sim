@@ -14,7 +14,12 @@ from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from sim.channels.delivery import peer_of
 from sim.config import Settings
+from sim.db.models import Channel, Chat
+from sim.domain.enums import ChannelKind
 from sim.domain.grammar import gendered
 from sim.ports import LifeAnswer, LifeMemoryPort, OwnMessage, PortError
 from sim.services.context.facts import plural_ru
@@ -98,6 +103,57 @@ def life_author(settings: Settings, persona_id: int) -> int | None:
     return settings.vera_memory.get(persona_id)
 
 
+# The factual policy applies to the owner-authorized SIM Dima only (catalogue persona 2).
+# Other role-play personas keep their existing behavior and no new memory access is granted.
+FACTUAL_PERSONA_IDS = frozenset({2})
+FACT_RULE = """
+## Проверяемые факты
+- Не выдавай предположение, пример, план или анонс за то, что реально случилось. Сводка Веры,
+чужие слова и канон с вымышленными деталями не подтверждают факты о твоей реальной жизни.
+- Сверяй человека, дату и смысл. Свежая явная поправка собеседника важнее старой записи.
+Если источники расходятся, факт устарел или поиск не ответил, коротко скажи «не помню точно»
+или задай один вопрос. Не называй наугад имена, даты, места, суммы или договорённости.
+- В канон не добавляй догадки; факт из Веры привязывай к исходному сообщению с номером события.
+"""
+FACT_NOTE = (
+    "Это ты ⟨сама писала|сам писал⟩. Для факта используй только прямое подтверждение в "
+    "исходном сообщении. Сводка — подсказка, не доказательство. Предложил фильм — не значит "
+    "посмотрел. При конфликте, давности, пустом ответе или таймауте скажи «не помню точно» "
+    "или уточни; ничего не додумывай и не записывай догадки в canon. "
+    'Подтверждённый факт сохраняй с source "vera" и показанными номерами в vera_events.'
+)
+
+def use_factual_life(settings: Settings, persona_id: int) -> bool:
+    return persona_id in FACTUAL_PERSONA_IDS and life_author(settings, persona_id) is not None
+
+
+# The call (docs/memory.md, «Звонок»; the owner 2026-12-08, Dot #8328): a call asks no source
+# while it goes, so his life is only what the call prompt holds — the same factual rule.
+CALL_LIFE_RULE = ("\n## Твоя настоящая жизнь в звонке\n- О своей жизни говори только то, что "
+                  "есть в этом промпте: канон, распорядок, истории, переписка." + FACT_RULE)
+
+
+async def owner_chat(session: AsyncSession, settings: Settings, persona_id: int,
+                     chat: Chat) -> bool:
+    """This very chat is the owner's own private Telegram dialog (Dot #8346): the persona's
+    chat on a Telegram account channel, and the person it talks to — the identity delivery
+    addresses (`peer_of`) — has the owner's Telegram id from the server config
+    (`SIM_VERA_OWNERS`). Not by client: the same client in Instagram or WhatsApp is another
+    chat and gets nothing. Groups never become chats (the receiver takes private messages
+    only), and a call runs in the chat of its Telegram dialog. Unknown — not his (fail closed)."""
+    owner = settings.vera_owners.get(persona_id)
+    if not owner or chat.persona_id != persona_id:
+        return False
+    channel = await session.get(Channel, chat.channel_id)
+    if channel is None or channel.kind != ChannelKind.TELEGRAM_USER:
+        return False
+    try:
+        peer = await peer_of(session, chat)
+    except PortError:
+        return False
+    return peer.external_id == str(owner)
+
+
 @dataclass(frozen=True)
 class LifeRecall:
     text: str = ""                                          # "" = not a Vera persona
@@ -121,7 +177,7 @@ def _lines(found: list[OwnMessage]) -> list[str]:
 async def recall_life(memory: LifeMemoryPort | None, settings: Settings, persona_id: int,
                       query: str, gender: str) -> LifeRecall:
     """His own messages about `query`, as the «Из твоей жизни» section. Vera slow or down:
-    the section still tells him to answer from his life and canon, never «не помню»."""
+    the section distinguishes factual personas from fictional role-play."""
     author = life_author(settings, persona_id)
     if author is None or memory is None or not query.strip():
         return LifeRecall()
@@ -141,7 +197,8 @@ async def recall_life(memory: LifeMemoryPort | None, settings: Settings, persona
     summary = redact(one_line(answer.summary))[:LIFE_SUMMARY_CHARS]
     body = ([SUMMARY_LINE.format(summary=summary)] if summary else []) + (
         _lines(shown) or [LIFE_NOTHING])
-    return LifeRecall(text="\n".join([LIFE_HEADING, *body, gendered(LIFE_NOTE, gender)]),
+    note = FACT_NOTE if use_factual_life(settings, persona_id) else LIFE_NOTE
+    return LifeRecall(text="\n".join([LIFE_HEADING, *body, gendered(note, gender)]),
                       request=request)
 
 

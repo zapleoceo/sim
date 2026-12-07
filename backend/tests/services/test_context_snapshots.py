@@ -22,7 +22,7 @@ from sim.clock import FixedClock
 from sim.config import Settings
 from sim.services.context.builder import ContextBuilder, ReplyContext
 from tests.services.factories import add_message
-from tests.services.test_persona_isolation import CLONE, two_personas
+from tests.services.test_persona_isolation import CLONE, HIS_TG, two_personas
 
 SNAPSHOTS = Path(__file__).parent / "snapshots"
 MEDIA_ID = re.compile(r"\bid (\d+)")
@@ -66,6 +66,7 @@ async def test_reply_contexts_match_the_snapshots(db: AsyncSession, clock: Fixed
                                                   settings: Settings) -> None:
     _, dima, her_chat, his_chat, _ = await two_personas(db)
     configured = settings.model_copy(update={"vera_memory": {dima.id: 18},
+                                             "vera_owners": {dima.id: HIS_TG},
                                              "cloned_voice_personas": {CLONE: [dima.id]}})
     await add_message(db, her_chat, "привет) как прошёл день?", at=clock.now())
     await add_message(db, his_chat, "здорово, что смотришь сейчас?", at=clock.now())

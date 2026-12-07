@@ -31,7 +31,7 @@ from tests.services.factories import (
     make_persona,
     ok_verdict,
 )
-from tests.services.test_life_memory import FakeLifeMemory, vera_settings
+from tests.services.test_life_memory import OWNER_TG, FakeLifeMemory, vera_settings
 
 SHOWN = frozenset({501, 502})
 
@@ -57,7 +57,8 @@ async def test_the_life_section_numbers_his_messages(settings) -> None:
 
     assert "- 2026-06-28 [событие 501]: вчера смотрели Дюну, огонь )" in life.text
     assert "- бургер на вынос, некогда" in life.text
-    assert 'source "vera"' in life.text and 'source "invented"' in life.text
+    assert 'source "vera"' in life.text and 'vera_events' in life.text
+    assert 'source "invented"' not in life.text
     assert life.request["events"] == [501]
 
 
@@ -89,7 +90,7 @@ async def test_the_reply_stores_each_fact_with_its_source(db: AsyncSession, deps
                                                           fakes: Fakes,
                                                           clock: FixedClock) -> None:
     dima = await make_persona(db, name="Дима", gender="male", prompt="Ты Дима.")
-    chat = await make_chat(db, dima, name="Олег")
+    chat = await make_chat(db, dima, name="Олег", external_id=OWNER_TG)   # the owner's chat
     await add_message(db, chat, "какой фильм последний смотрел?",
                       at=clock.now() - timedelta(minutes=1))
     memory = FakeLifeMemory(found=[OwnMessage(day="2026-06-28", text="пересмотрел Дюну",

@@ -13,7 +13,7 @@ person writes to her in other messengers too, what he wrote there follows the di
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -78,10 +78,19 @@ from sim.services.context.window import day_start, local_day
 from sim.services.follow_up import lead_block
 from sim.services.generation_state import active_generations, recent_shots
 from sim.services.initiative import her_call_block
+from sim.services.life.canon import VERA as VERA_SOURCE
+from sim.services.life.films import FilmShelf
 from sim.services.life.render import LifeBlocks, life_blocks
 from sim.services.life.store import load_life
 from sim.services.media_library import catalog_for_chat
-from sim.services.memory.life import LIFE_RULE, life_author
+from sim.services.memory.life import (
+    CALL_LIFE_RULE,
+    FACT_RULE,
+    LIFE_RULE,
+    life_author,
+    owner_chat,
+    use_factual_life,
+)
 from sim.services.stickers import chat_stickers, stickers_block
 from sim.services.voices import voice_for_calls
 from sim.services.writing import style_block, writing_mode
@@ -355,9 +364,10 @@ class ContextBuilder:
     # --- shared knowledge ----------------------------------------------------------------
 
     async def knowledge(self, session: AsyncSession, chat_id: int, *,
-                        fixed_tokens: int = 0) -> Knowledge:
+                        fixed_tokens: int = 0, source_facts: bool = True) -> Knowledge:
         """`fixed_tokens`: what the caller adds around the knowledge (prompt, catalog); the
-        timeline gets the rest of the budget."""
+        timeline gets the rest of the budget. `source_facts=False`: facts taken from a private
+        source (canon and films from Vera) stay out — a call outside the owner's chat."""
         chat = await session.get(Chat, chat_id)
         if chat is None:
             raise ChatNotFound(f"chat {chat_id} not found")
@@ -368,6 +378,9 @@ class ContextBuilder:
         now = self.clock.now()
         speakers = speakers_of(persona, client)
         state = await load_life(session, persona, now, full=True)
+        if not source_facts:
+            state = replace(state, films=FilmShelf(),
+                            canon=[c for c in state.canon if c.source != VERA_SOURCE])
         channel = await session.get(Channel, chat.channel_id)
         kind = ChannelKind(channel.kind) if channel is not None else ChannelKind.TELEGRAM_USER
         caps = with_camera(capabilities_of(persona, kind),
@@ -442,6 +455,14 @@ class ContextBuilder:
 
     # --- reply ----------------------------------------------------------------------------
 
+    async def vera_scope(self, session: AsyncSession, persona_id: int,
+                         chat: Chat) -> tuple[bool, bool]:
+        """(a persona built on a real person, this chat is the owner's own private Telegram
+        dialog): Vera — her search and the facts taken from her — only when both hold (fail
+        closed; `owner_chat`)."""
+        real = life_author(self.settings, persona_id) is not None
+        return real, real and await owner_chat(session, self.settings, persona_id, chat)
+
     async def reply_frame(self, session: AsyncSession, chat_id: int) -> ReplyFrame:
         """Knowledge sized for the reply prompt (persona prompt + rules + catalog). The memory
         step uses the same frame, so "does not fit" means the same thing for both."""
@@ -455,10 +476,16 @@ class ContextBuilder:
         catalog = catalog_text(available, sent, persona.timezone, persona.gender)
         stickers = await chat_stickers(session, chat)
         sticker_text = stickers_block(stickers)
-        rules = FORMAT_RULES + (LIFE_RULE if life_author(self.settings, persona.id) else "")
+        # Vera only in the owner's own chat (docs/memory.md, «Звонок»; Dot #8341): elsewhere no
+        # «вспомни» rule and no facts taken from her.
+        real, own = await self.vera_scope(session, persona.id, chat)
+        rules = FORMAT_RULES + (LIFE_RULE if own else "")
+        if use_factual_life(self.settings, persona.id):
+            rules += "\n" + FACT_RULE
         system = f"{persona.prompt.strip()}\n\n{gendered(rules, persona.gender)}".strip()
         know = await self.knowledge(
-            session, chat_id, fixed_tokens=estimate_tokens(system + catalog + sticker_text))
+            session, chat_id, fixed_tokens=estimate_tokens(system + catalog + sticker_text),
+            source_facts=own or not real)
         return ReplyFrame(knowledge=know, system=system, catalog=catalog,
                           allowed={asset.id: asset.kind for asset in available},
                           stickers=sticker_text,
@@ -506,8 +533,14 @@ class ContextBuilder:
         rules = CALL_RULES if outgoing_topic is None else (
             CALL_RULES + "\n" + CALL_OUT_RULES.format(topic=outgoing_topic.strip()
                                                       or CALL_OUT_ANY))
+        # A persona built on a real person (docs/memory.md, «Звонок»): facts from Vera only in
+        # the owner's own chat; SIM Dima also gets the factual rule in the call.
+        real, own = await self.vera_scope(session, persona.id, chat)
+        if use_factual_life(self.settings, persona.id):
+            rules += CALL_LIFE_RULE
         head = f"{persona.prompt.strip()}\n\n{gendered(rules, persona.gender)}".strip()
-        know = await self.knowledge(session, chat_id, fixed_tokens=estimate_tokens(head))
+        know = await self.knowledge(session, chat_id, fixed_tokens=estimate_tokens(head),
+                                    source_facts=own or not real)
         blocks = [head, *know.shared_blocks(), know.timeline_block(), *know.volatile_blocks()]
         live = agent_config(persona, AgentKey.LIVE)
         return CallContext(
