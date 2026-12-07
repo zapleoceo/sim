@@ -455,6 +455,13 @@ class ContextBuilder:
 
     # --- reply ----------------------------------------------------------------------------
 
+    async def vera_scope(self, session: AsyncSession, persona_id: int,
+                         client_id: int) -> tuple[bool, bool]:
+        """(a persona built on a real person, this chat is the owner's own): Vera — her search
+        and the facts taken from her — only when both hold (fail closed)."""
+        real = life_author(self.settings, persona_id) is not None
+        return real, real and await owner_chat(session, self.settings, persona_id, client_id)
+
     async def reply_frame(self, session: AsyncSession, chat_id: int) -> ReplyFrame:
         """Knowledge sized for the reply prompt (persona prompt + rules + catalog). The memory
         step uses the same frame, so "does not fit" means the same thing for both."""
@@ -468,12 +475,16 @@ class ContextBuilder:
         catalog = catalog_text(available, sent, persona.timezone, persona.gender)
         stickers = await chat_stickers(session, chat)
         sticker_text = stickers_block(stickers)
-        rules = FORMAT_RULES + (LIFE_RULE if life_author(self.settings, persona.id) else "")
+        # Vera only in the owner's own chat (docs/memory.md, «Звонок»; Dot #8341): elsewhere no
+        # «вспомни» rule and no facts taken from her.
+        real, own = await self.vera_scope(session, persona.id, chat.client_id)
+        rules = FORMAT_RULES + (LIFE_RULE if own else "")
         if use_factual_life(self.settings, persona.id):
             rules += "\n" + FACT_RULE
         system = f"{persona.prompt.strip()}\n\n{gendered(rules, persona.gender)}".strip()
         know = await self.knowledge(
-            session, chat_id, fixed_tokens=estimate_tokens(system + catalog + sticker_text))
+            session, chat_id, fixed_tokens=estimate_tokens(system + catalog + sticker_text),
+            source_facts=own or not real)
         return ReplyFrame(knowledge=know, system=system, catalog=catalog,
                           allowed={asset.id: asset.kind for asset in available},
                           stickers=sticker_text,
@@ -523,10 +534,9 @@ class ContextBuilder:
                                                       or CALL_OUT_ANY))
         # A persona built on a real person (docs/memory.md, «Звонок»): facts from Vera only in
         # the owner's own chat; SIM Dima also gets the factual rule in the call.
-        real = life_author(self.settings, persona.id) is not None
+        real, own = await self.vera_scope(session, persona.id, chat.client_id)
         if use_factual_life(self.settings, persona.id):
             rules += CALL_LIFE_RULE
-        own = real and await owner_chat(session, self.settings, persona.id, chat.client_id)
         head = f"{persona.prompt.strip()}\n\n{gendered(rules, persona.gender)}".strip()
         know = await self.knowledge(session, chat_id, fixed_tokens=estimate_tokens(head),
                                     source_facts=own or not real)

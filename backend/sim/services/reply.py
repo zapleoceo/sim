@@ -72,7 +72,7 @@ from sim.services.life.canon import add_canon
 from sim.services.life.films import films_section, search_films
 from sim.services.life.store import load_days
 from sim.services.llm_log import describe_messages, logged_call
-from sim.services.memory.life import recall_life
+from sim.services.memory.life import LifeRecall, recall_life
 from sim.services.memory.recall import Recollection, recollect
 from sim.services.plan_check import MEDIA_RULES, PlanError, validated_plan
 from sim.services.presence import mark_read, show_busy, stop_busy
@@ -399,15 +399,19 @@ class ReplyService:
         gets its own messages about the topic (docs/memory.md, «Память Веры»)."""
         assert plan.recall is not None
         persona = turn.persona
-        life = await recall_life(self.deps.life_memory, self.deps.settings, persona.id,
-                                 plan.recall.query, persona.gender)
+        async with transaction(self.deps.sessions) as session:
+            real, own = await self.builder.vera_scope(session, persona.id, turn.ctx.client_id)
+        # Vera and the facts taken from her only in the owner's own chat (Dot #8341).
+        life = (await recall_life(self.deps.life_memory, self.deps.settings, persona.id,
+                                  plan.recall.query, persona.gender)
+                if own else LifeRecall())
         async with transaction(self.deps.sessions) as session:
             chat = await session.get(Chat, turn.chat_id)
             client = await session.get(Client, chat.client_id) if chat is not None else None
             if client is None:
                 raise PlanError(["чат пропал"])
-            films = films_section(await search_films(session, persona.id, plan.recall.query),
-                                  persona.gender)
+            films = (films_section(await search_films(session, persona.id, plan.recall.query),
+                                   persona.gender) if own or not real else "")
             found = await recollect(session, turn.chat_id, plan.recall,
                                     speakers_of(persona, client), self.deps.clock.now(),
                                     gender=persona.gender,

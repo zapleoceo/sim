@@ -3,6 +3,10 @@ reliable current source beats general memory — a call never makes up a fact of
 facts taken from Vera (canon, films) are only for the owner's own chat. Synthetic data only."""
 from __future__ import annotations
 
+import json
+from dataclasses import replace
+from datetime import timedelta
+
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,9 +16,14 @@ from sim.db.models import PersonaCanon
 from sim.domain.enums import CanonStatus
 from sim.domain.grammar import gendered
 from sim.services.context.builder import ContextBuilder
+from sim.services.deps import Deps
 from sim.services.life.films import FilmItem, import_films
-from sim.services.memory.life import CALL_LIFE_RULE
-from tests.services.factories import make_chat, make_persona
+from sim.services.memory.life import CALL_LIFE_RULE, LIFE_HEADING
+from sim.services.reply import ReplyService
+from tests.services.conftest import Fakes
+from tests.services.factories import add_message, make_chat, make_persona, ok_verdict
+from tests.services.test_context_builder import context_text
+from tests.services.test_life_memory import FakeLifeMemory
 
 OWNER_TG = "555000"
 
@@ -90,3 +99,44 @@ async def test_no_owner_configured_means_no_vera_facts_in_any_call(
         assert "пересматривал Дюну" not in system and "Джентльмены" not in system
         assert "кофе без сахара" in system and "## Проверяемые факты" in system
 
+
+
+async def test_a_stranger_chat_gets_nothing_private_from_vera(
+        db: AsyncSession, clock: FixedClock, settings: Settings) -> None:
+    """Dot #8341: a person who is not the owner gets nothing private — no «вспомни» rule, no
+    canon or films taken from Vera — in the chat as in the call; the owner's chat keeps them."""
+    _, dima, stranger, owner, _ = await dima_with_facts(db)
+    builder = ContextBuilder(clock, configured(settings, dima.id))
+
+    to_stranger = context_text(await builder.for_reply(db, stranger.id))
+    to_owner = context_text(await builder.for_reply(db, owner.id))
+
+    assert "## Твоя настоящая жизнь" not in to_stranger
+    assert "пересматривал Дюну" not in to_stranger and "Джентльмены" not in to_stranger
+    assert "кофе без сахара" in to_stranger
+    assert "## Твоя настоящая жизнь" in to_owner
+    assert "пересматривал Дюну" in to_owner and "Джентльмены" in to_owner
+
+
+async def test_a_stranger_turn_never_asks_vera(db: AsyncSession, deps: Deps, fakes: Fakes,
+                                               clock: FixedClock) -> None:
+    _, dima, stranger, owner, _ = await dima_with_facts(db)
+    memory = FakeLifeMemory()
+    vera = replace(deps, settings=configured(deps.settings, dima.id), life_memory=memory)
+    for chat in (stranger, owner):
+        await add_message(db, chat, "какой фильм последний смотрел?",
+                          at=clock.now() - timedelta(minutes=1))
+    recall = json.dumps({"messages": [], "recall": {"query": "фильм"}})
+    answer = json.dumps({"messages": [{"type": "text", "text": "не помню точно"}]},
+                        ensure_ascii=False)
+    fakes.llm.script("reply-model", recall, answer, recall, answer)
+    fakes.llm.script("guard-model", ok_verdict(), ok_verdict())
+
+    await ReplyService(vera).run(stranger.id)
+    assert memory.asked == []
+    await ReplyService(vera).run(owner.id)
+    assert memory.asked == [("фильм", 18, 8)]
+    recalled = [call["messages"][-1].parts[0].text or ""
+                for call in fakes.llm.calls_for("reply-model")]
+    assert LIFE_HEADING not in recalled[1] and "Джентльмены" not in recalled[1]
+    assert LIFE_HEADING in recalled[3]
