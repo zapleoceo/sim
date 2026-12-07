@@ -9,6 +9,7 @@ A picture «where the actors are» is a frame of that same last film (the reply 
 title in the block)."""
 from __future__ import annotations
 
+import logging
 import re
 import zlib
 from collections.abc import Iterable, Sequence
@@ -27,7 +28,9 @@ LAST_DAYS = 3                   # «the last film» changes this often
 # A film only guessed from his messages (a list he shared, not his words): kept for the owner to
 # confirm, never «seen» by the persona (Главный, 2026-12-07: the top-250 banner is a guess).
 INFERRED = "vera_inferred"
-FAVORITES = 5
+# Главный, 2026-12-07: the owner marked six and a cap of 5 dropped the sixth silently. Over the
+# cap the block shows the first ones and the cut goes to the log.
+FAVORITES = 10
 SEARCH_LIMIT = 10
 SEARCH_ROWS = 200
 STEM = 4
@@ -45,6 +48,8 @@ YEAR = re.compile(r"\b(19|20)\d{2}\b")
 PARTS = re.compile(r"\s*\|\s*|\s+[—–-]\s+")
 TITLE_YEAR = re.compile(r"^(?P<title>.+?)\s*\((?P<year>\d{4})\)$")
 YEAR_ONLY = re.compile(r"\d{4}")
+
+log = logging.getLogger(__name__)
 
 
 class FilmItem(BaseModel):
@@ -129,7 +134,11 @@ async def film_shelf(session: AsyncSession, persona_id: int, today: date) -> Fil
                                 .order_by(PersonaFilm.id).offset(offset).limit(1))
     favorites = list(await session.scalars(
         select(PersonaFilm).where(*seen(persona_id), PersonaFilm.favorite)
-        .order_by(PersonaFilm.id).limit(FAVORITES)))
+        .order_by(PersonaFilm.id).limit(FAVORITES + 1)))
+    if len(favorites) > FAVORITES:
+        log.warning("persona %s: more than %s favourite films, the block shows the first %s",
+                    persona_id, FAVORITES, FAVORITES)
+        favorites = favorites[:FAVORITES]
     return FilmShelf(count=count, last=last, favorites=favorites)
 
 
