@@ -63,7 +63,7 @@ def check(name: str, actual: str) -> None:
 
 async def test_reply_contexts_match_the_snapshots(db: AsyncSession, clock: FixedClock,
                                                   settings: Settings) -> None:
-    marina, dima, her_chat, his_chat, _ = await two_personas(db)
+    _, dima, her_chat, his_chat, _ = await two_personas(db)
     configured = settings.model_copy(update={"vera_memory": {dima.id: 18},
                                              "cloned_voice_personas": {CLONE: [dima.id]}})
     await add_message(db, her_chat, "привет) как прошёл день?", at=clock.now())
