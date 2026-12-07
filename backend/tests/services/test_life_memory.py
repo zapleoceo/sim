@@ -96,18 +96,20 @@ async def test_his_own_messages_and_how_to_answer(settings: Settings) -> None:
     assert life.text.startswith(LIFE_HEADING)
     assert "- 2026-06-28: вчера смотрели Дюну, огонь )" in life.text
     assert "Это ты сам писал" in life.text and "⟨" not in life.text
-    assert "не говори, что не помнишь" in life.text and "запиши придуманное в canon" in life.text
+    assert "Предложил фильм — не значит посмотрел" in life.text
+    assert "запиши придуманное в canon" not in life.text
     assert life.request == {"query": "фильм", "think": False, "found": 1, "events": []}
 
 
-async def test_vera_down_or_slow_still_answers_from_his_life(settings: Settings) -> None:
+async def test_vera_down_or_slow_dima_does_not_invent(settings: Settings) -> None:
     down = await recall_life(FakeLifeMemory(error=PortError("Вера не ответила")),
                              vera_settings(settings, 2), 2, "еда", "male")
     slow = await recall_life(FakeLifeMemory(delay_s=1.0),
                              vera_settings(settings, 2, vera_timeout_s=0.05), 2, "еда", "male")
 
     for life in (down, slow):
-        assert LIFE_NOTHING in life.text and "уверенно и правдоподобно додумай" in life.text
+        assert LIFE_NOTHING in life.text and "не помню точно" in life.text
+        assert "уверенно и правдоподобно додумай" not in life.text
         assert life.request["found"] == 0 and life.request["error"]
 
 
@@ -289,3 +291,8 @@ async def test_marina_never_sees_anything_of_vera(db: AsyncSession, deps: Deps, 
     for text in texts:
         assert LIFE_HEADING not in text and "Твоя настоящая жизнь" not in text
         assert "[событие" not in text and "vera_events" not in text
+
+async def test_strict_memory_is_not_inherited_by_other_personas(settings: Settings) -> None:
+    life = await recall_life(FakeLifeMemory(), vera_settings(settings, 42), 42, "фильм", "male")
+    assert "запиши придуманное в canon" in life.text
+    assert "Предложил фильм — не значит посмотрел" not in life.text
