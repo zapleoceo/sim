@@ -25,7 +25,8 @@ async def fake_resolve(host: str, port: int) -> list[str]:
     ("157.240.1.63", True), ("2a03:2880:f12f:83:face:b00c:0:25de", True),
     ("127.0.0.1", False), ("10.1.2.3", False), ("172.18.0.4", False), ("192.168.1.1", False),
     ("169.254.169.254", False), ("::1", False), ("fd00::1", False), ("::ffff:127.0.0.1", False),
-    ("0.0.0.0", False), ("100.64.0.1", False), ("224.0.0.1", False),
+    ("0.0.0.0", False),  # noqa: S104 - an address to refuse, not a bind
+    ("100.64.0.1", False), ("224.0.0.1", False),
 ])
 def test_only_global_addresses_are_public(address: str, public: bool) -> None:
     assert is_public(address) is public
