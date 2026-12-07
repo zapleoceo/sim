@@ -519,8 +519,7 @@ class ContextBuilder:
             needs_compression=know.needs_compression, event_ids=event_ids,
             stable_prefix=stable, today=know.today, writing=know.writing,
             stickers=frame.sticker_ids,
-            self_known=("
-".join(b for b in (know.life.canon, know.life.films) if b)
+            self_known=("\n".join(b for b in (know.life.canon, know.life.films) if b)
                         if frame.own else None),
         )
 
