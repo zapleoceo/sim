@@ -45,20 +45,21 @@ def snapshot_text(ctx: ReplyContext) -> str:
     return normalized("\n\n".join(parts)) + "\n"
 
 
-def check(name: str, actual: str) -> None:
+def check(name: str, actual: str) -> str:
+    """"" when `actual` matches the reference; else a diff, and `<name>.actual.txt` next to it."""
     reference = SNAPSHOTS / f"{name}.txt"
     pending = SNAPSHOTS / f"{name}.actual.txt"
     if os.environ.get("SIM_UPDATE_SNAPSHOTS") == "1":
         reference.write_text(actual, encoding="utf-8", newline="\n")
-        return
+        return ""
     expected = reference.read_text(encoding="utf-8") if reference.exists() else ""
     if actual == expected:
         pending.unlink(missing_ok=True)
-        return
+        return ""
     pending.write_text(actual, encoding="utf-8", newline="\n")
     diff = "\n".join(list(difflib.unified_diff(expected.splitlines(), actual.splitlines(),
                                                "reference", "actual", lineterm=""))[:60])
-    pytest.fail(f"context snapshot {name} changed (see {pending.name}):\n{diff}")
+    return f"context snapshot {name} changed (see {pending.name}):\n{diff}"
 
 
 async def test_reply_contexts_match_the_snapshots(db: AsyncSession, clock: FixedClock,
@@ -70,5 +71,7 @@ async def test_reply_contexts_match_the_snapshots(db: AsyncSession, clock: Fixed
     await add_message(db, his_chat, "здорово, что смотришь сейчас?", at=clock.now())
     builder = ContextBuilder(clock, configured)
 
-    check("reply_marina", snapshot_text(await builder.for_reply(db, her_chat.id)))
-    check("reply_simdima", snapshot_text(await builder.for_reply(db, his_chat.id)))
+    changed = [check("reply_marina", snapshot_text(await builder.for_reply(db, her_chat.id))),
+               check("reply_simdima", snapshot_text(await builder.for_reply(db, his_chat.id)))]
+    if any(changed):
+        pytest.fail("\n\n".join(c for c in changed if c))
