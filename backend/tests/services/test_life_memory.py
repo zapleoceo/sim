@@ -21,6 +21,7 @@ from sim.ports import LifeAnswer, OwnMessage, PortError
 from sim.services.context.builder import ContextBuilder
 from sim.services.deps import Deps
 from sim.services.memory.life import (
+    FACTS_RULE,
     LIFE_HEADING,
     LIFE_NOTE,
     LIFE_NOTHING,
@@ -96,18 +97,18 @@ async def test_his_own_messages_and_how_to_answer(settings: Settings) -> None:
     assert life.text.startswith(LIFE_HEADING)
     assert "- 2026-06-28: вчера смотрели Дюну, огонь )" in life.text
     assert "Это ты сам писал" in life.text and "⟨" not in life.text
-    assert "не говори, что не помнишь" in life.text and "запиши придуманное в canon" in life.text
+    assert "не додумывай: коротко уточни" in life.text and "придуманное" not in life.text
     assert life.request == {"query": "фильм", "think": False, "found": 1, "events": []}
 
 
-async def test_vera_down_or_slow_still_answers_from_his_life(settings: Settings) -> None:
+async def test_vera_down_or_slow_means_ask_or_not_remember(settings: Settings) -> None:
     down = await recall_life(FakeLifeMemory(error=PortError("Вера не ответила")),
                              vera_settings(settings, 2), 2, "еда", "male")
     slow = await recall_life(FakeLifeMemory(delay_s=1.0),
                              vera_settings(settings, 2, vera_timeout_s=0.05), 2, "еда", "male")
 
     for life in (down, slow):
-        assert LIFE_NOTHING in life.text and "уверенно и правдоподобно додумай" in life.text
+        assert LIFE_NOTHING in life.text and "или скажи, что не помнишь точно" in life.text
         assert life.request["found"] == 0 and life.request["error"]
 
 
@@ -197,7 +198,7 @@ def test_what_he_picked_is_his_and_is_named() -> None:
     viewing» must not end in «не знаю»."""
     note = gendered(LIFE_NOTE, "male")
     assert "Что ты сам выбирал, ставил, ждал, советовал или хвалил, — твоё" in note
-    assert "называй прямо, по названию" in note and "не повод отвечать «не знаю»" in note
+    assert "называй прямо, по названию" in note and "Свежее важнее старого" in note
     rule = gendered(LIFE_RULE, "female")
     assert "В query спрашивай о своих выборах и вкусах" in rule
     assert "«фильмы, которые выбирала и хвалила»" in rule
@@ -289,3 +290,17 @@ async def test_marina_never_sees_anything_of_vera(db: AsyncSession, deps: Deps, 
     for text in texts:
         assert LIFE_HEADING not in text and "Твоя настоящая жизнь" not in text
         assert "[событие" not in text and "vera_events" not in text
+
+
+def test_facts_of_his_life_are_never_made_up() -> None:
+    """The owner, 2026-12-08 (Dot #8328): a reliable current source beats general memory. A wrong
+    name, a conflict, an old fact, nothing found or a timeout — ask briefly or say «не помню»;
+    the canon of his life holds only what his messages say (source vera), never «invented»."""
+    note, rule = gendered(LIFE_NOTE, "male"), gendered(LIFE_RULE, "male")
+    for text in (note, rule):
+        assert FACTS_RULE in text and "додумай" not in text and "правдоподобно" not in text
+    assert "имя или название не совпадает" in FACTS_RULE and "спорят друг с другом" in FACTS_RULE
+    assert "память не ответила" in FACTS_RULE and "не помнишь точно" in FACTS_RULE
+    assert "Свежее важнее старого" in note and "source \"vera\"" in note
+    assert "source \"invented\"" not in note
+    assert "в canon с source \"invented\" о ней не пиши" in rule
