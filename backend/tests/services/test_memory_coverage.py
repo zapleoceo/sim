@@ -23,10 +23,10 @@ from sim.services.deps import Deps
 from sim.services.guard import guard_messages
 from sim.services.memory.life import (
     EVIDENCE_HEADING,
+    KNOWN_HEADING,
     LIFE_HEADING,
     NOT_ASKED,
     NOT_REMEMBER_MARK,
-    KNOWN_HEADING,
     LifeRecall,
     covered,
     guard_evidence,
