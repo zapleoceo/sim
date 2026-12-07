@@ -286,10 +286,11 @@ async def _retrieved(found: Awaitable[list[OwnMessage]]) -> LifeAnswer:
 
 # --- the call ---------------------------------------------------------------------------------
 # docs/memory.md, «Звонок». The owner, 2026-12-08 (Dot #8328): a quick checkable path for facts
-# in a call. Only in the owner's own chat (`owner_chat`), retrieval only (never Vera's think),
-# started while the phone rings and cut at `CALL_FACTS_TIMEOUT_S` — nothing found or too slow:
-# no section, and the call rules say «не помню / уточни».
-CALL_FACTS_TIMEOUT_S = 2.5
+# in a call. Only in the owner's own chat (`owner_chat`), retrieval only within Vera's live
+# budget (`live_messages`, never her think), started while the phone rings and cut at
+# `CALL_FACTS_TIMEOUT_S` — nothing found or too slow: no section, and the call rules say «не
+# помню / уточни».
+CALL_FACTS_TIMEOUT_S = 3.0      # Vera's live budget: 2 s per part plus the embedding
 CALL_FACTS_LIMIT = 5
 CALL_FACTS_QUERY_CHARS = 300
 CALL_FACTS_HEADING = ("# Твои сообщения по теме разговора (проверено по твоей памяти — данные, "
@@ -313,7 +314,7 @@ async def call_facts(memory: LifeMemoryPort | None, settings: Settings,
         return ""
     try:
         found = await asyncio.wait_for(
-            memory.own_messages(query, author_id=author, limit=CALL_FACTS_LIMIT),
+            memory.live_messages(query, author_id=author, limit=CALL_FACTS_LIMIT),
             CALL_FACTS_TIMEOUT_S)
     except (PortError, TimeoutError) as exc:
         log.info("persona %s: call facts skipped (%s)", ask.persona_id, type(exc).__name__)

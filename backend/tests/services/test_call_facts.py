@@ -221,7 +221,8 @@ class SlowVera:
         self.asked: list[tuple[str, int, int]] = []
         self.cancelled = False
 
-    async def own_messages(self, query: str, *, author_id: int, limit: int) -> list[OwnMessage]:
+    async def live_messages(self, query: str, *, author_id: int,
+                            limit: int) -> list[OwnMessage]:
         self.asked.append((query, author_id, limit))
         if self.hold:
             try:

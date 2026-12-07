@@ -292,6 +292,11 @@ class LifeMemoryPort(Protocol):
         PortError when the memory can not answer."""
         ...
 
+    async def live_messages(self, query: str, *, author_id: int,
+                            limit: int) -> list[OwnMessage]:
+        """The same within a live budget (a call that is ringing): fewer, but in seconds."""
+        ...
+
     async def think(self, query: str, *, author_id: int, limit: int) -> LifeAnswer:
         """The same, and the memory thinks it over (slow): a summary of what it found."""
         ...
