@@ -14,7 +14,12 @@ from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from sim.config import Settings
+from sim.db.models import ClientIdentity
+from sim.domain.enums import ChannelKind
 from sim.domain.grammar import gendered
 from sim.ports import LifeAnswer, LifeMemoryPort, OwnMessage, PortError
 from sim.services.context.facts import plural_ru
@@ -119,6 +124,26 @@ FACT_NOTE = (
 
 def use_factual_life(settings: Settings, persona_id: int) -> bool:
     return persona_id in FACTUAL_PERSONA_IDS and life_author(settings, persona_id) is not None
+
+
+# The call (docs/memory.md, «Звонок»; the owner 2026-12-08, Dot #8328): a call asks no source
+# while it goes, so his life is only what the call prompt holds — the same factual rule.
+CALL_LIFE_RULE = ("\n## Твоя настоящая жизнь в звонке\n- О своей жизни говори только то, что "
+                  "есть в этом промпте: канон, распорядок, истории, переписка." + FACT_RULE)
+
+
+async def owner_chat(session: AsyncSession, settings: Settings, persona_id: int,
+                     client_id: int) -> bool:
+    """The chat is with the owner himself: his Telegram id from the server config
+    (`SIM_VERA_OWNERS`) is an identity of this client. Unknown — not his (fail closed)."""
+    owner = settings.vera_owners.get(persona_id)
+    if not owner:
+        return False
+    found = await session.scalar(select(ClientIdentity.id).where(
+        ClientIdentity.client_id == client_id, ClientIdentity.persona_id == persona_id,
+        ClientIdentity.channel_kind == ChannelKind.TELEGRAM_USER,
+        ClientIdentity.external_id == str(owner)).limit(1))
+    return found is not None
 
 
 @dataclass(frozen=True)

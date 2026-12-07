@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     vera_search_url: str = ""
     vera_internal_secret: str = ""
     vera_memory: dict[int, int] = Field(default_factory=dict)
+    # Whose chat is the owner's own (docs/memory.md, «Звонок»): {persona id: the owner's
+    # Telegram user id}, JSON in SIM_VERA_OWNERS. Set by the server only, never the dashboard:
+    # a call outside the owner's chat gets no Vera facts (the scope of a source, Dot #8328).
+    vera_owners: dict[int, str] = Field(default_factory=dict)
     vera_timeout_s: float = Field(default=10.0, gt=0, le=300)
     # Vera thinks (search + her answer + agent steps), not retrieval only: text chats only, a
     # call never asks Vera (the owner, 2026-12-06: «Дай Вере думать в переписках без лимита»).
