@@ -181,12 +181,14 @@ async def test_the_owners_other_messengers_get_nothing_from_vera(
 async def test_a_merged_client_is_the_owner_only_by_this_dialogs_peer(
         db: AsyncSession, settings: Settings) -> None:
     """A client merged from two Telegram accounts: the chat talks to its first identity (as
-    delivery addresses it); the owner's id as a second identity does not open Vera."""
-    _, dima, stranger, _, _ = await dima_with_facts(db)
-    db.add(ClientIdentity(client_id=stranger.client_id, persona_id=dima.id,
+    delivery addresses it); the owner's id as a second identity does not open Vera. (Within one
+    persona the owner's id belongs to one client only: a unique constraint.)"""
+    dima = await make_persona(db, name="Дима", gender="male", prompt="Ты Дима.")
+    merged = await make_chat(db, dima, name="Олег", external_id="777123")
+    db.add(ClientIdentity(client_id=merged.client_id, persona_id=dima.id,
                           channel_kind=ChannelKind.TELEGRAM_USER, external_id=OWNER_TG))
     await db.flush()
-    assert not await owner_chat(db, configured(settings, dima.id), dima.id, stranger)
+    assert not await owner_chat(db, configured(settings, dima.id), dima.id, merged)
 
 
 async def test_another_personas_chat_with_the_owner_gets_nothing(
