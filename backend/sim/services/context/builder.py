@@ -182,7 +182,7 @@ class Knowledge:
             "timeline": [line.text for line in self.lines],
             "event_ids": [line.event_id for line in self.lines], "trimmed": self.trimmed,
             "facts": list(self.facts.lines), "facts_values": self.facts.values,
-            "now": self.life.now, "writing": asdict(self.writing),
+            "now": self.life.now, "writing": writing_snapshot(self.writing),
             "channel": self.channel_kind.value, "other_chats": self.other_chats, "lead": self.lead,
         }
 
@@ -560,3 +560,12 @@ class ContextBuilder:
             speed=float(persona.call_speed or 1.0), record=bool(persona.call_recording),
             phone_sound=bool(persona.call_phone_sound),
         )
+
+
+def writing_snapshot(writing: WritingMode) -> dict[str, Any]:
+    """The writing mode as JSON for the run's record: her own manner (a pydantic model) as a
+    plain dict — `asdict` keeps the model as an object, and the reply run could not be saved
+    (persona 2 got a profile, PR 264)."""
+    data = asdict(replace(writing, profile=None))
+    data["profile"] = writing.profile.model_dump() if writing.profile is not None else None
+    return data
