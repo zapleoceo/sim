@@ -76,7 +76,8 @@ async def update_persona(persona_id: int, data: PersonaPatchIn, ctx: ApiContext,
             raise ClientException(detail=NAME_TAKEN if taken else "Имя не может быть пустым")
     if changes.get("writing"):
         try:
-            changes["writing"] = WritingProfile.model_validate(changes["writing"]).model_dump()
+            changes["writing"] = WritingProfile.model_validate(
+                changes["writing"]).model_dump(exclude_none=True)
         except ValidationError as exc:
             raise ClientException(detail=f"Манера письма: {exc.errors()[0]['msg']}") from exc
     if changes.get("avatar_media_id") is not None:
