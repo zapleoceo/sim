@@ -39,11 +39,12 @@ def build_runtime(deps: Any) -> tuple[ChannelRuntime, CallService]:
     from sim.services.memory.life import call_facts
 
     inbox = Inbox(deps)
+    memory = getattr(deps, "life_memory", None)      # Vera, for the owner's own calls
     service = CallService(
         sessions=deps.sessions, settings=deps.settings, clock=deps.clock, live=deps.live,
         inbox=inbox, context=ContextBuilder(deps.clock, deps.settings), tasks=deps.tasks,
         tools=deps.tools, storage=deps.storage,
-        memory=partial(call_facts, deps.life_memory, deps.settings) if deps.life_memory else None)
+        memory=partial(call_facts, memory, deps.settings) if memory is not None else None)
     hooks: list[Hook] = [Receiver(inbox).attach, StickerSync(deps.sessions).attach]
     set_dialer(None)
     if deps.settings.calls_enabled:
