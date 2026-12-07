@@ -12,13 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.clock import FixedClock
 from sim.config import Settings
-from sim.db.models import PersonaCanon
-from sim.domain.enums import CanonStatus
+from sim.db.models import Channel, Chat, ClientIdentity, Persona, PersonaCanon
+from sim.domain.enums import CanonStatus, ChannelKind, ChannelStatus
 from sim.domain.grammar import gendered
 from sim.services.context.builder import ContextBuilder
 from sim.services.deps import Deps
 from sim.services.life.films import FilmItem, import_films
-from sim.services.memory.life import CALL_LIFE_RULE, LIFE_HEADING
+from sim.services.memory.life import CALL_LIFE_RULE, LIFE_HEADING, owner_chat
 from sim.services.reply import ReplyService
 from tests.services.conftest import Fakes
 from tests.services.factories import add_message, make_chat, make_persona, ok_verdict
@@ -140,3 +140,59 @@ async def test_a_stranger_turn_never_asks_vera(db: AsyncSession, deps: Deps, fak
                 for call in fakes.llm.calls_for("reply-model")]
     assert LIFE_HEADING not in recalled[1] and "Джентльмены" not in recalled[1]
     assert LIFE_HEADING in recalled[3]
+
+
+async def messenger_chat(db: AsyncSession, persona: Persona, client_id: int, kind: ChannelKind,
+                         external_id: str) -> Chat:
+    """A chat of the same client in another messenger (one client over many messengers)."""
+    channel = Channel(persona_id=persona.id, kind=kind, title=kind.value,
+                      status=ChannelStatus.CONNECTED)
+    db.add(channel)
+    await db.flush()
+    db.add(ClientIdentity(client_id=client_id, persona_id=persona.id, channel_kind=kind,
+                          external_id=external_id))
+    chat = Chat(persona_id=persona.id, client_id=client_id, channel_id=channel.id,
+                ai_enabled=True, needs_operator=False, unread_count=0, summary="")
+    db.add(chat)
+    await db.flush()
+    return chat
+
+
+@pytest.mark.parametrize("kind", [ChannelKind.WHATSAPP, ChannelKind.INSTAGRAM])
+async def test_the_owners_other_messengers_get_nothing_from_vera(
+        db: AsyncSession, clock: FixedClock, settings: Settings, kind: ChannelKind) -> None:
+    """Dot #8346: not by client — the same client (the owner) in WhatsApp or Instagram is
+    another chat: no Vera rule, no Vera canon or films, in the chat and in the call."""
+    _, dima, _, owner, _ = await dima_with_facts(db)
+    other = await messenger_chat(db, dima, owner.client_id, kind, "84900000000")
+    config = configured(settings, dima.id)
+    builder = ContextBuilder(clock, config)
+
+    assert await owner_chat(db, config, dima.id, owner)
+    assert not await owner_chat(db, config, dima.id, other)
+    text = context_text(await builder.for_reply(db, other.id))
+    call = (await builder.for_call(db, other.id)).system
+    for seen in (text, call):
+        assert "пересматривал Дюну" not in seen and "Джентльмены" not in seen
+        assert "кофе без сахара" in seen
+    assert "## Твоя настоящая жизнь" not in text
+
+
+async def test_a_merged_client_is_the_owner_only_by_this_dialogs_peer(
+        db: AsyncSession, settings: Settings) -> None:
+    """A client merged from two Telegram accounts: the chat talks to its first identity (as
+    delivery addresses it); the owner's id as a second identity does not open Vera."""
+    _, dima, stranger, _, _ = await dima_with_facts(db)
+    db.add(ClientIdentity(client_id=stranger.client_id, persona_id=dima.id,
+                          channel_kind=ChannelKind.TELEGRAM_USER, external_id=OWNER_TG))
+    await db.flush()
+    assert not await owner_chat(db, configured(settings, dima.id), dima.id, stranger)
+
+
+async def test_another_personas_chat_with_the_owner_gets_nothing(
+        db: AsyncSession, settings: Settings) -> None:
+    marina, dima, _, _, _ = await dima_with_facts(db)
+    hers = await make_chat(db, marina, name="Дима", external_id=OWNER_TG)
+    config = configured(settings, dima.id)
+    assert not await owner_chat(db, config, marina.id, hers)       # not in SIM_VERA_OWNERS
+    assert not await owner_chat(db, config, dima.id, hers)         # not Dima's chat

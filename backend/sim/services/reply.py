@@ -400,7 +400,9 @@ class ReplyService:
         assert plan.recall is not None
         persona = turn.persona
         async with transaction(self.deps.sessions) as session:
-            real, own = await self.builder.vera_scope(session, persona.id, turn.ctx.client_id)
+            current = await session.get(Chat, turn.chat_id)
+            real, own = (await self.builder.vera_scope(session, persona.id, current)
+                         if current is not None else (False, False))
         # Vera and the facts taken from her only in the owner's own chat (Dot #8341).
         life = (await recall_life(self.deps.life_memory, self.deps.settings, persona.id,
                                   plan.recall.query, persona.gender)

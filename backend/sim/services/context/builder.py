@@ -456,11 +456,12 @@ class ContextBuilder:
     # --- reply ----------------------------------------------------------------------------
 
     async def vera_scope(self, session: AsyncSession, persona_id: int,
-                         client_id: int) -> tuple[bool, bool]:
-        """(a persona built on a real person, this chat is the owner's own): Vera — her search
-        and the facts taken from her — only when both hold (fail closed)."""
+                         chat: Chat) -> tuple[bool, bool]:
+        """(a persona built on a real person, this chat is the owner's own private Telegram
+        dialog): Vera — her search and the facts taken from her — only when both hold (fail
+        closed; `owner_chat`)."""
         real = life_author(self.settings, persona_id) is not None
-        return real, real and await owner_chat(session, self.settings, persona_id, client_id)
+        return real, real and await owner_chat(session, self.settings, persona_id, chat)
 
     async def reply_frame(self, session: AsyncSession, chat_id: int) -> ReplyFrame:
         """Knowledge sized for the reply prompt (persona prompt + rules + catalog). The memory
@@ -477,7 +478,7 @@ class ContextBuilder:
         sticker_text = stickers_block(stickers)
         # Vera only in the owner's own chat (docs/memory.md, «Звонок»; Dot #8341): elsewhere no
         # «вспомни» rule and no facts taken from her.
-        real, own = await self.vera_scope(session, persona.id, chat.client_id)
+        real, own = await self.vera_scope(session, persona.id, chat)
         rules = FORMAT_RULES + (LIFE_RULE if own else "")
         if use_factual_life(self.settings, persona.id):
             rules += "\n" + FACT_RULE
@@ -534,7 +535,7 @@ class ContextBuilder:
                                                       or CALL_OUT_ANY))
         # A persona built on a real person (docs/memory.md, «Звонок»): facts from Vera only in
         # the owner's own chat; SIM Dima also gets the factual rule in the call.
-        real, own = await self.vera_scope(session, persona.id, chat.client_id)
+        real, own = await self.vera_scope(session, persona.id, chat)
         if use_factual_life(self.settings, persona.id):
             rules += CALL_LIFE_RULE
         head = f"{persona.prompt.strip()}\n\n{gendered(rules, persona.gender)}".strip()

@@ -14,11 +14,11 @@ from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sim.channels.delivery import peer_of
 from sim.config import Settings
-from sim.db.models import ClientIdentity
+from sim.db.models import Channel, Chat
 from sim.domain.enums import ChannelKind
 from sim.domain.grammar import gendered
 from sim.ports import LifeAnswer, LifeMemoryPort, OwnMessage, PortError
@@ -134,17 +134,24 @@ CALL_LIFE_RULE = ("\n## Твоя настоящая жизнь в звонке\n
 
 
 async def owner_chat(session: AsyncSession, settings: Settings, persona_id: int,
-                     client_id: int) -> bool:
-    """The chat is with the owner himself: his Telegram id from the server config
-    (`SIM_VERA_OWNERS`) is an identity of this client. Unknown — not his (fail closed)."""
+                     chat: Chat) -> bool:
+    """This very chat is the owner's own private Telegram dialog (Dot #8346): the persona's
+    chat on a Telegram account channel, and the person it talks to — the identity delivery
+    addresses (`peer_of`) — has the owner's Telegram id from the server config
+    (`SIM_VERA_OWNERS`). Not by client: the same client in Instagram or WhatsApp is another
+    chat and gets nothing. Groups never become chats (the receiver takes private messages
+    only), and a call runs in the chat of its Telegram dialog. Unknown — not his (fail closed)."""
     owner = settings.vera_owners.get(persona_id)
-    if not owner:
+    if not owner or chat.persona_id != persona_id:
         return False
-    found = await session.scalar(select(ClientIdentity.id).where(
-        ClientIdentity.client_id == client_id, ClientIdentity.persona_id == persona_id,
-        ClientIdentity.channel_kind == ChannelKind.TELEGRAM_USER,
-        ClientIdentity.external_id == str(owner)).limit(1))
-    return found is not None
+    channel = await session.get(Channel, chat.channel_id)
+    if channel is None or channel.kind != ChannelKind.TELEGRAM_USER:
+        return False
+    try:
+        peer = await peer_of(session, chat)
+    except PortError:
+        return False
+    return peer.external_id == str(owner)
 
 
 @dataclass(frozen=True)
