@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -24,6 +24,11 @@ class Pace(StrEnum):
     SLEEPY = "sleepy"       # late night, in bed
 
 
+# A word or a short turn of phrase, never a sentence of his (Главный, 2026-12-07).
+Phrase = Annotated[str, Field(min_length=1, max_length=40)]
+MAX_AVOID = 24
+
+
 class WritingProfile(BaseModel):
     """Her own manner, counted on the real person's messages — numbers and a few words, never his
     texts (docs/writing.md, «Своя манера»; `persona.writing`, migration 0022). «Главный»,
@@ -39,8 +44,11 @@ class WritingProfile(BaseModel):
     emoji: float = Field(ge=0, le=1)
     exclaim: float = Field(ge=0, le=1)
     burst_max: int = Field(ge=1, le=5)              # messages in a row (p90)
-    words: list[str] = Field(default_factory=list, max_length=12)   # his words
-    avoid: list[str] = Field(default_factory=list, max_length=12)   # not his
+    # Share of his messages with a typo; the «phone» scales every mode's typo rate by it.
+    typos: float | None = Field(default=None, ge=0, le=0.5)
+    words: list[Phrase] = Field(default_factory=list, max_length=12)   # his words
+    # Not his — words and short stock phrases a model writes and he never does (a ban).
+    avoid: list[Phrase] = Field(default_factory=list, max_length=MAX_AVOID)
     source: str = Field(default="", max_length=200)                 # how it was counted
 
 
@@ -79,6 +87,10 @@ LIMITS: dict[tuple[Device, Pace], tuple[int, int, float, float]] = {
     (Device.LAPTOP, Pace.MOVING): (1, 60, 0.35, 0.7),
     (Device.LAPTOP, Pace.SLEEPY): (2, 120, 0.1, 0.4),
 }
+
+
+# The typo rate of a free phone: a profile's `typos` scales every mode by its ratio to this.
+BASE_TYPO_RATE = LIMITS[(Device.PHONE, Pace.RELAXED)][2]
 
 
 def mode(device: Device, pace: Pace, situation: str) -> WritingMode:
