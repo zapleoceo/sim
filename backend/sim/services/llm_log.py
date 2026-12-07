@@ -15,6 +15,7 @@ from sim.db.models import LlmCall
 from sim.db.session import transaction
 from sim.domain.enums import LlmPurpose
 from sim.ports import ChatMessage, Usage
+from sim.services.memory.life import mask_life
 
 
 class _HasUsage(Protocol):
@@ -23,7 +24,8 @@ class _HasUsage(Protocol):
 
 
 def describe_messages(messages: Sequence[ChatMessage]) -> list[dict[str, Any]]:
-    """Chat messages as JSON for the log: texts as is, inline files as {mime, size_bytes}."""
+    """Chat messages as JSON for the log: texts as is, except his own messages from Vera
+    (only their size, `mask_life`, audit К3); inline files as {mime, size_bytes}."""
     out = []
     for message in messages:
         parts: list[dict[str, Any]] = []
@@ -31,7 +33,7 @@ def describe_messages(messages: Sequence[ChatMessage]) -> list[dict[str, Any]]:
             if part.data is not None:
                 parts.append({"mime": part.mime, "size_bytes": len(part.data)})
             else:
-                parts.append({"text": part.text or ""})
+                parts.append({"text": mask_life(part.text or "")})
         out.append({"role": message.role, "parts": parts})
     return out
 

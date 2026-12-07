@@ -9,6 +9,7 @@ and the rules do not mention it."""
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from typing import Any
@@ -16,6 +17,7 @@ from typing import Any
 from sim.config import Settings
 from sim.domain.grammar import gendered
 from sim.ports import LifeAnswer, LifeMemoryPort, OwnMessage, PortError
+from sim.services.context.facts import plural_ru
 from sim.services.context.render import one_line
 
 LIFE_LIMIT = 8                  # own messages shown for one recall
@@ -50,6 +52,47 @@ recall с {"query": "о чём, 2–5 слов"}: тебе покажут «Из
 выше — отвечай сразу, не вспоминай."""
 
 
+# Privacy (audit К3, Главный 2026-12-07; docs/memory.md «Приватность»). His details are cut out
+# of Vera's answer before it reaches the context: card, account and phone numbers, passports
+# (any run of 10+ digits), IBANs, e-mails, passwords, keys and tokens.
+HIDDEN = "[скрыто]"
+SECRETS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)\b(пароль|пасс|password|passwd|pwd|пин|pin|cvv|cvc|token|токен|"
+                r"api[ _-]?key|ключ|secret|секрет)(\s*[:=]\s*)\S+"), rf"\1\2{HIDDEN}"),
+    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), HIDDEN),
+    (re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,4})?\b"), HIDDEN),
+    (re.compile(r"(?<![\w.])\+?\d(?:[\s()-]*\d){9,}(?![\w.])"), HIDDEN),
+    (re.compile(r"\b(?:sk|pk|rk|ghp|gho|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{12,}\b"), HIDDEN),
+    (re.compile(r"\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}\b"), HIDDEN),
+)
+# The log keeps the section's size, never his messages: «[источник vera: 6 сообщений, 2140
+# символов]» in `llm_call.request` (sim/services/llm_log.py).
+LOG_MARK = "[источник vera: {count} {messages}, {chars} {symbols}]"
+# The section ends with the note line (`LIFE_NOTE`, «Это ты …»); without it, at a heading.
+SECTION_END = re.compile(r"\nЭто ты [^\n]*|(?=\n#{1,2} )")
+
+
+def redact(text: str) -> str:
+    for pattern, repl in SECRETS:
+        text = pattern.sub(repl, text)
+    return text
+
+
+def mask_life(text: str) -> str:
+    """Every «Из твоей жизни» section of a logged text → its size mark."""
+    out, rest = [], text
+    while (start := rest.find(LIFE_HEADING)) >= 0:
+        out.append(rest[:start])
+        body = rest[start + len(LIFE_HEADING):]
+        end = SECTION_END.search(body)
+        section, rest = (body[:end.end()], body[end.end():]) if end else (body, "")
+        count = sum(line.startswith("- ") for line in section.splitlines())
+        out.append(LOG_MARK.format(
+            count=count, messages=plural_ru(count, "сообщение", "сообщения", "сообщений"),
+            chars=len(section), symbols=plural_ru(len(section), "символ", "символа", "символов")))
+    return "".join([*out, rest])
+
+
 def life_author(settings: Settings, persona_id: int) -> int | None:
     """The Vera person this persona remembers as itself, None = no Vera for it."""
     return settings.vera_memory.get(persona_id)
@@ -67,7 +110,7 @@ def _lines(found: list[OwnMessage]) -> list[str]:
     """«- 2026-06-28 [событие 476468]: текст»."""
     lines = []
     for item in found:
-        text = one_line(item.text)[:LIFE_TEXT_CHARS]
+        text = redact(one_line(item.text))[:LIFE_TEXT_CHARS]
         marks = [item.day] if item.day else []
         if item.event_id is not None:
             marks.append(f"[событие {item.event_id}]")
@@ -95,7 +138,7 @@ async def recall_life(memory: LifeMemoryPort | None, settings: Settings, persona
     shown = answer.messages[:LIFE_LIMIT]
     request["found"] = len(shown)
     request["events"] = [item.event_id for item in shown if item.event_id is not None]
-    summary = one_line(answer.summary)[:LIFE_SUMMARY_CHARS]
+    summary = redact(one_line(answer.summary))[:LIFE_SUMMARY_CHARS]
     body = ([SUMMARY_LINE.format(summary=summary)] if summary else []) + (
         _lines(shown) or [LIFE_NOTHING])
     return LifeRecall(text="\n".join([LIFE_HEADING, *body, gendered(LIFE_NOTE, gender)]),
