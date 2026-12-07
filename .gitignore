@@ -10,3 +10,6 @@ __pycache__/
 node_modules/
 frontend/dist/
 frontend/coverage/
+
+# Context snapshots that did not match (tests/services/test_context_snapshots.py)
+backend/tests/services/snapshots/*.actual.txt
