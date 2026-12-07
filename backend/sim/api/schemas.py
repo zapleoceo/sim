@@ -165,6 +165,8 @@ class PersonaPatchIn(Struct):
     video_enabled: bool | UnsetType = UNSET
     calls_enabled: bool | UnsetType = UNSET
     reply_delay_s: Annotated[int, Meta(ge=0, le=600)] | UnsetType = UNSET
+    # «Своя манера» (docs/writing.md): a WritingProfile as a JSON object, {} = none.
+    writing: dict[str, Any] | UnsetType = UNSET
 
 
 ArcTitle = Annotated[str, Meta(min_length=1, max_length=200)]

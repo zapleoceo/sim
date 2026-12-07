@@ -65,7 +65,7 @@ def scripts() -> ScriptDirectory:
 def test_two_branches_sim_and_procrastinate(scripts):
     assert len(scripts.get_heads()) == 2        # hence `alembic upgrade heads` everywhere
     sim_head = scripts.get_revision("sim@head")
-    assert sim_head is not None and sim_head.revision == "0021"
+    assert sim_head is not None and sim_head.revision == "0022"
     procrastinate_head = scripts.get_revision("procrastinate@head")
     assert procrastinate_head is not None
     assert procrastinate_head.revision.startswith("procrastinate_")
@@ -368,3 +368,11 @@ def test_films_follow_reaction_kind(scripts):
     table = Base.metadata.tables["persona_film"]
     assert {"persona_id", "title", "title_key", "year", "genres", "source", "favorite"} <= set(
         table.columns.keys())
+
+
+def test_her_own_manner_follows_films(scripts):
+    """docs/writing.md «Своя манера»: `persona.writing`, a JSON object, `{}` — none."""
+    revision = scripts.get_revision("0022")
+    assert revision is not None and revision.down_revision == "0021"
+    column = Base.metadata.tables["persona"].columns["writing"]
+    assert not column.nullable and "'{}'::jsonb" in str(column.server_default.arg)

@@ -155,6 +155,9 @@ class Persona(Base):
     # «Внимание» (docs/attention.md): {mode, pace, may_leave_read, after_missed_call, night_dnd};
     # read through sim.domain.attention.attention_settings ({} = the defaults).
     attention: Mapped[dict[str, Any]] = jsonb_dict()
+    # Her own manner counted on the real person's messages, numbers only (docs/writing.md,
+    # «Своя манера»); read through sim.domain.writing.writing_profile ({} = none).
+    writing: Mapped[dict[str, Any]] = jsonb_dict()
     # When she next looks at her phone (the one pending phone check); NULL = none pending.
     attention_check_at: Mapped[datetime | None] = mapped_column(DateTimeUTC, nullable=True)
     # Archived (False): never answers, plans no days, its Telegram accounts go offline.

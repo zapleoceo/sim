@@ -22,7 +22,7 @@ from sim.domain.enums import ChannelKind
 from sim.domain.grammar import gendered
 from sim.domain.life import BusyLevel, Mood
 from sim.domain.scene import SceneCard
-from sim.domain.writing import DEFAULT_MODE, Device, Pace, WritingMode, mode
+from sim.domain.writing import DEFAULT_MODE, Device, Pace, WritingMode, WritingProfile, mode
 
 STYLE_HEADING = "# КАК ТЫ СЕЙЧАС ПИШЕШЬ"
 NIGHT_FROM, NIGHT_TO = 23, 6
@@ -92,13 +92,57 @@ CHANNEL_STYLE: dict[ChannelKind, tuple[str, ...]] = {
 }
 
 
-def writing_mode(scene: SceneCard | None, local: datetime) -> WritingMode:
+# Her own manner (docs/writing.md, «Своя манера»): how a counted share reads in the block.
+RARE = 0.05             # below — «почти не»
+OFTEN = 0.3             # above — «часто»
+PROFILE_HEAD = "Твоя манера — по твоим настоящим сообщениям, держись её:"
+
+
+def writing_mode(scene: SceneCard | None, local: datetime,
+                 profile: WritingProfile | None = None) -> WritingMode:
     """Her device, pace and mood from the scene of this moment (no life: free, on the phone,
-    calm)."""
-    chosen = _device_and_pace(scene, local)
+    calm), with her own manner on top."""
+    chosen = with_profile(_device_and_pace(scene, local), profile)
     if scene is None or scene.mood == Mood.CALM:
         return chosen
     return replace(chosen, mood=scene.mood, mood_why=scene.mood_why)
+
+
+def with_profile(writing: WritingMode, profile: WritingProfile | None) -> WritingMode:
+    """Her own manner narrows the mode: no longer and no more messages than she really writes;
+    on the phone a small first letter as often as in her messages."""
+    if profile is None:
+        return writing
+    lower = (profile.lower_start if writing.device == Device.PHONE
+             else min(writing.lowercase_rate, profile.lower_start))
+    return replace(writing, max_chars=min(writing.max_chars, profile.long_chars),
+                   max_messages=min(writing.max_messages, profile.burst_max),
+                   lowercase_rate=lower, profile=profile)
+
+
+def profile_lines(profile: WritingProfile | None) -> list[str]:
+    """Her manner in the style block: numbers turned into plain rules."""
+    if profile is None:
+        return []
+    marks = [f"обычно ~{profile.typical_chars} знаков, пара слов — нормально; длиннее "
+             f"{profile.long_chars} — редко"]
+    if profile.end_period < RARE:
+        marks.append("точку в конце не ставишь")
+    if profile.exclaim < RARE:
+        marks.append("\"!\" почти не ставишь")
+    if profile.lower_start >= OFTEN:
+        marks.append("часто с маленькой буквы")
+    if profile.smile_bracket >= RARE:
+        marks.append(f"улыбка — скобка \")\", примерно в одном сообщении из "
+                     f"{max(round(1 / profile.smile_bracket), 2)}")
+    if profile.emoji < RARE:
+        marks.append("эмодзи почти никогда")
+    lines = [PROFILE_HEAD, *(f"- {mark};" for mark in marks)]
+    if profile.words:
+        lines.append(f"- твои словечки: {', '.join(profile.words)};")
+    if profile.avoid:
+        lines.append(f"- не твоё, не пиши: {', '.join(profile.avoid)}.")
+    return lines
 
 
 def _device_and_pace(scene: SceneCard | None, local: datetime) -> WritingMode:
@@ -127,6 +171,7 @@ def style_block(writing: WritingMode, *, no_refusals: bool = False,
              PACE_RULES[writing.pace],
              f"За ход не больше {writing.max_messages} сообщ., каждое до ~{writing.max_chars} "
              "знаков; часто хватает одного.",
+             *profile_lines(writing.profile),
              *mood_lines(writing),
              *(f"- {rule}" for rule in ALWAYS),
              *(f"- {rule}" for rule in CHANNEL_STYLE.get(channel, ()))]
@@ -187,13 +232,15 @@ def humanize(text: str, writing: WritingMode, rng: random.Random) -> str:
     text = plain_marks(text)
     if not text:
         return text
-    if writing.device == Device.PHONE:
-        if text.endswith(".") and not text.endswith(".."):
-            text = text[:-1]
-        if text[0].isupper() and rng.random() < writing.lowercase_rate:
-            first = text.split(maxsplit=1)[0]
-            if not first[1:2].isupper():                # not an abbreviation like «ОК»
-                text = text[0].lower() + text[1:]
+    no_stop = writing.profile is not None and writing.profile.end_period < RARE
+    if ((writing.device == Device.PHONE or no_stop) and text.endswith(".")
+            and not text.endswith("..")):
+        text = text[:-1]
+    if (writing.device == Device.PHONE and text and text[0].isupper()
+            and rng.random() < writing.lowercase_rate):
+        first = text.split(maxsplit=1)[0]
+        if not first[1:2].isupper():                    # not an abbreviation like «ОК»
+            text = text[0].lower() + text[1:]
     if rng.random() < writing.typo_rate:
         text = add_typo(text, rng)
     return text

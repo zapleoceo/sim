@@ -139,7 +139,7 @@ class MediaCopier:
 
 COPIERS: dict[ClonePart, Copier] = {
     ClonePart.BASICS: FieldsCopier(("gender", "language", "timezone", "birth_date")),
-    ClonePart.PROMPT: FieldsCopier(("prompt",)),
+    ClonePart.PROMPT: FieldsCopier(("prompt", "writing")),
     ClonePart.AGENTS: FieldsCopier(("agents", "attention")),
     ClonePart.VOICE: VoiceCopier(FieldsCopier((
         "voice_id", "voice_style", "voice_speed", "call_speed", "voice_ambience_enabled",

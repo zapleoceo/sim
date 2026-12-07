@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from sim.domain.life import Ambience, BusyLevel
 from sim.domain.scene import Light, SceneCard
-from sim.domain.writing import DEFAULT_MODE, Device, Pace, mode
+from sim.domain.writing import DEFAULT_MODE, Device, Pace, WritingProfile, mode, writing_profile
 from sim.services.writing import (
     NO_REFUSALS,
     STYLE_HEADING,
@@ -14,6 +14,7 @@ from sim.services.writing import (
     message_rng,
     plain_marks,
     style_block,
+    with_profile,
     writing_mode,
 )
 
@@ -98,3 +99,39 @@ def test_typos_are_rarer_on_the_laptop_and_stable_for_a_message() -> None:
     calm = sum(humanize(text, laptop, message_rng(run, 0)) != text for run in range(200))
     assert hurried > 40 and calm < 20
     assert humanize(text, phone, message_rng(7, 1)) == humanize(text, phone, message_rng(7, 1))
+
+
+MANNER = WritingProfile(typical_chars=31, long_chars=127, end_period=0.02, lower_start=0.44,
+                        smile_bracket=0.14, emoji=0.02, exclaim=0.01, burst_max=4,
+                        words=["щас", "ну", "ок"], avoid=["спс", "оч"])
+
+
+def test_her_own_manner_narrows_the_mode_and_shows_in_the_block() -> None:
+    """«Главный», 2026-12-07: a blind test found СимДима by length and punctuation — his own
+    manner, counted on his messages, goes on top of the mode."""
+    relaxed = writing_mode(None, EVENING, MANNER)
+    assert (relaxed.max_chars, relaxed.max_messages, relaxed.lowercase_rate) == (127, 3, 0.44)
+    laptop = with_profile(mode(Device.LAPTOP, Pace.RELAXED, "за ноутбуком"), MANNER)
+    assert (laptop.max_chars, laptop.lowercase_rate) == (127, 0.0)
+    block = style_block(relaxed, gender="male")
+    assert "Твоя манера — по твоим настоящим сообщениям, держись её:" in block
+    assert "- обычно ~31 знаков, пара слов — нормально; длиннее 127 — редко;" in block
+    assert "- точку в конце не ставишь;" in block and "- часто с маленькой буквы;" in block
+    assert "- улыбка — скобка \")\", примерно в одном сообщении из 7;" in block
+    assert "- эмодзи почти никогда;" in block and "- \"!\" почти не ставишь;" in block
+    assert "- твои словечки: щас, ну, ок;" in block and "- не твоё, не пиши: спс, оч." in block
+
+
+def test_without_a_manner_nothing_changes() -> None:
+    assert writing_mode(None, EVENING) == writing_mode(None, EVENING, None)
+    assert "Твоя манера" not in style_block(writing_mode(None, EVENING))
+    assert writing_profile({}) is None and writing_profile({"typical_chars": 31}) is None
+    assert writing_profile(MANNER.model_dump()) == MANNER
+
+
+def test_no_full_stop_on_the_laptop_either_when_she_never_puts_one() -> None:
+    laptop = mode(Device.LAPTOP, Pace.RELAXED, "за ноутбуком")
+    assert humanize("Скинул тебе.", laptop, message_rng(1, 0)).endswith(".")
+    own = with_profile(laptop, MANNER)
+    assert humanize("Скинул тебе.", own, message_rng(1, 0)) == "Скинул тебе"
+    assert humanize(".", with_profile(DEFAULT_MODE, MANNER), message_rng(1, 0)) == ""
