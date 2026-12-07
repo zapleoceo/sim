@@ -15,6 +15,7 @@ from sim.ports import FetchedVideo, PortError
 FORMAT = "best[ext=mp4][height<=720]/best[height<=720]/best"
 SOCKET_TIMEOUT_S = 20
 DOWNLOAD_TIMEOUT_S = 180
+ALLOWED_EXTRACTORS = ["default", "-generic"]
 
 
 def ydl_options(folder: Path, proxy: str) -> dict[str, Any]:
@@ -22,6 +23,9 @@ def ydl_options(folder: Path, proxy: str) -> dict[str, Any]:
         "outtmpl": str(folder / "clip.%(ext)s"), "format": FORMAT, "quiet": True,
         "no_warnings": True, "noplaylist": True, "max_filesize": MAX_CLIP_BYTES,
         "socket_timeout": SOCKET_TIMEOUT_S, "noprogress": True,
+        # The link matched TikTok, Instagram or YouTube (`VIDEO_LINK`); a redirect elsewhere must
+        # not reach the generic extractor, which fetches any URL (audit 2026-12-06: SSRF).
+        "allowed_extractors": ALLOWED_EXTRACTORS,
     }
     if proxy:
         options["proxy"] = proxy

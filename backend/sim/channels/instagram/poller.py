@@ -40,6 +40,7 @@ import httpx
 from sim.channels.delivery import RetryAfter
 from sim.channels.instagram.account import InstagramAccounts
 from sim.channels.instagram.parse import INBOX, PENDING, IgItem, media_text, read_box, thread_items
+from sim.channels.public_url import Resolve, public_only, resolve_host
 from sim.domain.enums import ChannelStatus
 from sim.ports import ClockPort, InboundAttachment, InboundMessage, Peer, PortError
 
@@ -93,11 +94,11 @@ class Polled:
     backoff_s: float = 0.0              # Instagram asked to wait this long
 
 
-async def download_bounded(url: str) -> bytes:
-    """GET a CDN file over https, at most `MEDIA_MAX_BYTES`."""
-    if not url.startswith("https://"):
-        raise ValueError("instagram media must be https")
-    async with (httpx.AsyncClient(timeout=30, follow_redirects=True) as client,
+async def download_bounded(url: str, resolve: Resolve = resolve_host) -> bytes:
+    """GET a CDN file over https, at most `MEDIA_MAX_BYTES`; this URL and every redirect only to
+    the public internet (`public_only`, audit: SSRF)."""
+    async with (httpx.AsyncClient(timeout=30, follow_redirects=True,
+                                  event_hooks=public_only(resolve)) as client,
                 client.stream("GET", url) as response):
         response.raise_for_status()
         chunks: list[bytes] = []
