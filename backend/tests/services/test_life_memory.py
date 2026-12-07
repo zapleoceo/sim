@@ -8,11 +8,14 @@ import json
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
+import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.clock import FixedClock
 from sim.config import Settings
-from sim.domain.enums import RunStatus
+from sim.db.models import LlmCall
+from sim.domain.enums import LlmPurpose, RunStatus
 from sim.domain.grammar import gendered
 from sim.ports import LifeAnswer, OwnMessage, PortError
 from sim.services.context.builder import ContextBuilder
@@ -23,12 +26,21 @@ from sim.services.memory.life import (
     LIFE_NOTHING,
     LIFE_RULE,
     life_author,
+    mask_life,
     recall_life,
+    redact,
 )
 from sim.services.memory.recall import ANSWER_LIFE, ANSWER_NOW
 from sim.services.reply import ReplyService
 from tests.services.conftest import Fakes
-from tests.services.factories import add_message, make_chat, make_persona, ok_verdict, plan_json
+from tests.services.factories import (
+    add_message,
+    all_rows,
+    make_chat,
+    make_persona,
+    ok_verdict,
+    plan_json,
+)
 
 DUNE = OwnMessage(day="2026-06-28", text="вчера смотрели Дюну, огонь )")
 
@@ -189,3 +201,91 @@ def test_what_he_picked_is_his_and_is_named() -> None:
     rule = gendered(LIFE_RULE, "female")
     assert "В query спрашивай о своих выборах и вкусах" in rule
     assert "«фильмы, которые выбирала и хвалила»" in rule
+
+
+@pytest.mark.parametrize(("text", "kept"), [
+    ("карта 4276 3800 1234 5678, скинь сюда", "карта [скрыто], скинь сюда"),
+    ("звони +84 90 123 45 67 после обеда", "звони [скрыто] после обеда"),
+    ("паспорт 4510 123456", "паспорт [скрыто]"),
+    ("счёт 40817810099910004312", "счёт [скрыто]"),
+    ("IBAN DE89 3704 0044 0532 0130 00 пришлю", "IBAN [скрыто] пришлю"),
+    ("пиши на dima.test@example.com", "пиши на [скрыто]"),
+    ("пароль: Qwerty123!, логин тот же", "пароль: [скрыто] логин тот же"),
+    ("ключ sk-proj-abcDEF1234567890xyz в конфиге", "ключ [скрыто] в конфиге"),
+    ("токен = ghp_16C7e42F292c6912E7710c838347Ae178B4a", "токен = [скрыто]"),
+    # His ordinary life stays as it is: dates, prices, years, film titles.
+    ("2026-06-28 смотрели Дюну, билет 150 000 донгов", None),
+    ("код ревью — огонь, «Миссия невыполнима 7» тоже", None),
+])
+def test_his_details_are_hidden_before_the_context(text: str, kept: str | None) -> None:
+    """Audit К3: card, account and phone numbers, passports, IBAN, e-mail, passwords and keys
+    from his messages never reach the reply model."""
+    assert redact(text) == (kept if kept is not None else text)
+
+
+async def test_vera_hides_his_details_in_the_section(settings: Settings) -> None:
+    memory = FakeLifeMemory(found=[OwnMessage(day="2026-06-28", text="кидай на 4276380012345678")],
+                            summary="его почта dima.test@example.com")
+    life = await recall_life(memory, vera_settings(settings, 2, vera_think=True), 2, "деньги",
+                             "male")
+    assert "4276" not in life.text and "@" not in life.text and "[скрыто]" in life.text
+
+
+def test_the_log_keeps_only_the_size_of_his_messages() -> None:
+    section = "\n".join([LIFE_HEADING, "- 2026-06-28: вчера смотрели Дюну", "- кофе с Олегом",
+                         "Это ты сам писал…"])
+    logged = mask_life(f"# Из памяти\nо фильмах\n\n{section}\n## Из фильмотеки\n- «Дюна»")
+    assert "Дюну" not in logged and "Олегом" not in logged
+    assert "[источник vera: 2 сообщения, " in logged
+    assert logged.startswith("# Из памяти\nо фильмах")
+    assert logged.endswith("\n## Из фильмотеки\n- «Дюна»")
+    assert mask_life("обычный текст без Веры") == "обычный текст без Веры"
+
+
+async def test_the_reply_log_has_no_text_from_vera(db: AsyncSession, deps: Deps, fakes: Fakes,
+                                                   clock: FixedClock) -> None:
+    """Audit К3: the model sees his messages, `llm_call.request` only their count and size."""
+    dima = await make_persona(db, name="Дима", gender="male", prompt="Ты Дима.")
+    chat = await make_chat(db, dima, name="Олег")
+    await add_message(db, chat, "какой фильм последний смотрел?",
+                      at=clock.now() - timedelta(minutes=1))
+    vera_deps = replace(deps, settings=vera_settings(deps.settings, dima.id),
+                        life_memory=FakeLifeMemory())
+    fakes.llm.script("reply-model",
+                     json.dumps({"messages": [], "recall": {"query": "фильм"}}),
+                     plan_json({"type": "text", "text": "Дюну пересматривал, огонь )"}))
+    fakes.llm.script("guard-model", ok_verdict())
+
+    await ReplyService(vera_deps).run(chat.id)
+
+    sent = fakes.llm.calls_for("reply-model")[1]["messages"][-1].parts[0].text or ""
+    assert "вчера смотрели Дюну" in sent
+    logged = [json.dumps(c.request, ensure_ascii=False) for c in await all_rows(
+        db, select(LlmCall).where(LlmCall.purpose == LlmPurpose.REPLY).order_by(LlmCall.id))]
+    assert len(logged) == 2 and all("вчера смотрели Дюну" not in r for r in logged)
+    assert "[источник vera: 1 сообщение, " in logged[1]
+
+
+async def test_marina_never_sees_anything_of_vera(db: AsyncSession, deps: Deps, fakes: Fakes,
+                                                  clock: FixedClock) -> None:
+    """Isolation (audit К3): Vera wired and on for СимДима — Marina's every model call has no
+    «Из твоей жизни», no Vera rule, no event marks, and Vera is never asked."""
+    marina = await make_persona(db)
+    dima = await make_persona(db, name="Дима", gender="male", prompt="Ты Дима.")
+    chat = await make_chat(db, marina)
+    await add_message(db, chat, "что любишь смотреть? помнишь, что я советовал?",
+                      at=clock.now() - timedelta(minutes=1))
+    memory = FakeLifeMemory()
+    vera_deps = replace(deps, settings=vera_settings(deps.settings, dima.id), life_memory=memory)
+    fakes.llm.script("reply-model",
+                     json.dumps({"messages": [], "recall": {"query": "фильмы"}}),
+                     plan_json({"type": "text", "text": "сериалы в основном)"}))
+    fakes.llm.script("guard-model", ok_verdict())
+
+    await ReplyService(vera_deps).run(chat.id)
+
+    assert memory.asked == [] and memory.thought == []
+    texts = [p.text or "" for c in fakes.llm.calls for m in c["messages"] for p in m.parts]
+    for text in texts:
+        assert LIFE_HEADING not in text and "Твоя настоящая жизнь" not in text
+        assert "[событие" not in text and "vera_events" not in text
