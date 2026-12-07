@@ -97,6 +97,13 @@ ASKED_PHOTO_CAPTION = "держи)"
 # Twice a claim about his past with nothing in his memory on it (`NOT_REMEMBER_MARK`).
 NOT_REMEMBER_LINE = "не помню точно, если честно"
 NOT_REMEMBER_NOTE = "дважды утверждал о своём прошлом без памяти — ушло «не помню точно»"
+# The return for a claim the memory does not hold (Главный, 2026-12-08): not «write another
+# answer» — the same line from code each time sounds like a bot, and two returns made a 20 s turn.
+UNCONFIRMED_NOTE = (
+    "Проверка не пропустила ответ: о своём прошлом ты ⟨сказала|сказал⟩ то, чего нет в памяти. "
+    "Ничего не утверждай о том, где ⟨была|был⟩, что ⟨делала|делал⟩, с кем и что "
+    "⟨смотрела|смотрел⟩. Ответь своими словами, коротко, в своей манере: переспроси («ты про "
+    "какое лето?», «это когда было?») или скажи, что не помнишь точно. Снова JSON-планом.")
 LINE_HEAD = re.compile(r"^\[[^\]]*\]\s*[^:]{1,60}:\s*")     # «[06.12 23:17] Дима: »
 # What the guard says he asks for (rule 6) → what code sends after a second refusal.
 ASKED_MEDIA: dict[str, type[MediaAction]] = {
@@ -362,7 +369,7 @@ class ReplyService:
             if verdict.ok:
                 return decision
             messages = [*messages, _message("assistant", raw),
-                        _message("user", BLOCKED_NOTE.format(reason=verdict.reason))]
+                        _message("user", return_note(verdict.reason, turn.persona.gender))]
         assert decision is not None
         reason = str(decision.verdicts[-1].get("reason", "")) if decision.verdicts else ""
         kind = asked_kind(reason)
@@ -590,3 +597,12 @@ class ReplyService:
             run.status = RunStatus.FAILED
             run.error = error[:2000]
             run.finished_at = self.deps.clock.now()
+
+
+def return_note(reason: str, gender: str) -> str:
+    """What the reply model reads after a block: a claim about his past the memory does not
+    hold gets its own note (say it in your words, do not claim); everything else — the generic
+    one."""
+    if reason.startswith(NOT_REMEMBER_MARK):
+        return gendered(UNCONFIRMED_NOTE, gender)
+    return BLOCKED_NOTE.format(reason=reason)

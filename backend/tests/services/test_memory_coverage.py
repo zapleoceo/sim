@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.clock import FixedClock
 from sim.db.models import LlmCall, PersonaCanon, ReplyRun
 from sim.domain.enums import CanonStatus, LlmPurpose, RunStatus
+from sim.domain.grammar import gendered
 from sim.domain.plan import ReplyPlan, TextAction
 from sim.ports import OwnMessage
 from sim.services.deps import Deps
@@ -32,7 +33,7 @@ from sim.services.memory.life import (
     guard_evidence,
     mask_life,
 )
-from sim.services.reply import NOT_REMEMBER_LINE, ReplyService
+from sim.services.reply import NOT_REMEMBER_LINE, UNCONFIRMED_NOTE, ReplyService
 from tests.services.conftest import Fakes
 from tests.services.factories import (
     add_message,
@@ -206,3 +207,22 @@ async def test_no_section_outside_the_owners_dialog(
     guard = call["messages"][-1].parts[0].text or ""
     assert EVIDENCE_HEADING not in guard and "в июле был в Далате" not in guard
     assert call["model"] == "guard-model"                     # no evidence: the guard's own
+
+
+async def test_the_return_asks_for_his_own_words_not_another_answer(
+        db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock) -> None:
+    """Главный, 2026-12-08: after one return the model itself says it does not remember, in its
+    own words and manner — the code line every time sounds like a bot, two returns took 20 s."""
+    service, chat = await dima_turn(db, deps, clock, [WORK])
+    own_words = plan_json({"type": "text", "text": "хм, а ты про какое лето?"})
+    fakes.llm.script("reply-model", RECALL, said("толком и не отдыхал"), block_verdict(BACK),
+                     own_words, ok_verdict())
+
+    await service.run(chat.id)
+
+    retry = [c for c in fakes.llm.calls_for("reply-model") if c["label"] != "guard"][2]
+    note = retry["messages"][-1].parts[0].text or ""
+    assert note == gendered(UNCONFIRMED_NOTE, "male")
+    assert "ты сказал то, чего нет в памяти" in note and "переспроси" in note
+    assert "Напиши другой ответ" not in note
+    assert await sent_plan(db, chat.id) == ["хм, а ты про какое лето?"]          # not the code line
