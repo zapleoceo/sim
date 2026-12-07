@@ -15,8 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.clock import FixedClock
-from sim.db.models import LlmCall, ReplyRun
-from sim.domain.enums import LlmPurpose, RunStatus
+from sim.db.models import LlmCall, PersonaCanon, ReplyRun
+from sim.domain.enums import CanonStatus, LlmPurpose, RunStatus
 from sim.domain.plan import ReplyPlan, TextAction
 from sim.ports import OwnMessage
 from sim.services.deps import Deps
@@ -26,9 +26,11 @@ from sim.services.memory.life import (
     LIFE_HEADING,
     NOT_ASKED,
     NOT_REMEMBER_MARK,
+    KNOWN_HEADING,
     LifeRecall,
     covered,
     guard_evidence,
+    mask_life,
 )
 from sim.services.reply import NOT_REMEMBER_LINE, ReplyService
 from tests.services.conftest import Fakes
@@ -63,11 +65,15 @@ def test_a_shared_word_is_a_hint_only() -> None:
 def test_the_section_holds_the_rule_what_he_knows_and_the_excerpts() -> None:
     life = LifeRecall(text="x", request={"query": "где отдыхал летом"},
                       lines=tuple(f"- строка {i}" for i in range(8)))
-    section = guard_evidence("- Дима пьёт кофе без сахара", life)
+    section = guard_evidence("# Канон о тебе\n- Дима пьёт кофе без сахара", life)
     assert section.startswith(EVIDENCE_HEADING) and "Тема всплыла — ещё не подтверждение" in section
-    assert "Что он знает о себе (канон, фильмотека):\n- Дима пьёт кофе без сахара" in section
+    assert f"{KNOWN_HEADING}\n- Дима пьёт кофе без сахара\n" in section     # no block heading
     assert "Его память спросили о «где отдыхал летом»: вот что нашлось." in section
     assert section.endswith(f"{LIFE_HEADING}\n" + "\n".join(f"- строка {i}" for i in range(5)))
+    logged = mask_life(section + "\n\n# Ответ персонажа\n1. [текст] в Далате был")
+    assert "кофе без сахара" not in logged and "строка 0" not in logged      # sizes only
+    assert "[канон и фильмотека: 1 строка" in logged and "[источник vera: 5 сообщений" in logged
+    assert logged.endswith("# Ответ персонажа\n1. [текст] в Далате был")
     assert NOT_ASKED in guard_evidence("", None) and "(ничего)" in guard_evidence("", None)
     assert guard_evidence(None, life) == ""                  # not the owner's dialog
 
@@ -99,16 +105,21 @@ async def sent_plan(db: AsyncSession, chat_id: int) -> list[str]:
     return [m.get("text", "") for m in run.plan["messages"]]
 
 
+def guard_calls(fakes: Fakes) -> list[dict]:
+    return [call for call in fakes.llm.calls if call["label"] == "guard"]
+
+
 def guard_inputs(fakes: Fakes) -> list[str]:
-    return [call["messages"][-1].parts[0].text or "" for call in fakes.llm.calls_for("guard-model")]
+    return [call["messages"][-1].parts[0].text or "" for call in guard_calls(fakes)]
 
 
 async def test_a_topic_that_came_up_does_not_confirm_a_generalisation(
         db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock) -> None:
     """Dot: «летом было много работы» — covered, but «толком не отдыхал» is not confirmed."""
     service, chat = await dima_turn(db, deps, clock, [WORK])
-    fakes.llm.script("reply-model", RECALL, said("толком и не отдыхал, всё в работе"), HONEST)
-    fakes.llm.script("guard-model", block_verdict(BACK), ok_verdict())
+    # In the owner's dialog the guard goes the reply's route: one queue, in call order.
+    fakes.llm.script("reply-model", RECALL, said("толком и не отдыхал, всё в работе"),
+                     block_verdict(BACK), HONEST, ok_verdict())
 
     assert (await service.run(chat.id)).status == RunStatus.SENT
 
@@ -123,8 +134,8 @@ async def test_a_dream_of_a_trip_does_not_confirm_a_place(
         db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock) -> None:
     """Dot: «мечтал летом отдохнуть» — no place may be named."""
     service, chat = await dima_turn(db, deps, clock, [DREAM])
-    fakes.llm.script("reply-model", RECALL, said("в Далате отдыхал"), HONEST)
-    fakes.llm.script("guard-model", block_verdict(BACK), ok_verdict())
+    fakes.llm.script("reply-model", RECALL, said("в Далате отдыхал"), block_verdict(BACK), HONEST,
+                     ok_verdict())
 
     await service.run(chat.id)
 
@@ -137,8 +148,8 @@ async def test_a_claim_without_asking_memory_is_sent_back(
         db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock) -> None:
     """Dot: the planner skipped recall — the flag «память не спрашивали», the same return."""
     service, chat = await dima_turn(db, deps, clock, [DALAT])
-    fakes.llm.script("reply-model", said("в Далате был, холодно"), HONEST)
-    fakes.llm.script("guard-model", block_verdict(BACK), ok_verdict())
+    fakes.llm.script("reply-model", said("в Далате был, холодно"), block_verdict(BACK), HONEST,
+                     ok_verdict())
 
     await service.run(chat.id)
 
@@ -151,25 +162,32 @@ async def test_a_claim_the_excerpts_confirm_goes(
         db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock) -> None:
     """Dot: «в июле был в Далате» found and «в Далате был» said — ok."""
     service, chat = await dima_turn(db, deps, clock, [DALAT])
-    fakes.llm.script("reply-model", RECALL, said("в Далате был, холодно)"))
-    fakes.llm.script("guard-model", ok_verdict())
+    db.add(PersonaCanon(persona_id=chat.persona_id, fact="Дима пьёт кофе без сахара",
+                        source="vera", vera_event_ids=[904], status=CanonStatus.ACTIVE))
+    await db.flush()
+    fakes.llm.script("reply-model", RECALL, said("в Далате был, холодно)"), ok_verdict())
 
     await service.run(chat.id)
 
-    [guard] = guard_inputs(fakes)
+    [call] = guard_calls(fakes)
+    guard = call["messages"][-1].parts[0].text or ""
     assert "- 2026-07-20 [событие 903]: в июле был в Далате, холодно)" in guard
+    assert "- Дима пьёт кофе без сахара" in guard
+    # Dot #8365: his evidence goes only the reply's route — its model and key tier.
+    reply = fakes.llm.calls_for("reply-model")[0]
+    assert (call["model"], call["key_tier"]) == ("reply-model", reply["key_tier"])
     assert await sent_plan(db, chat.id) == ["в Далате был, холодно)"]
-    logged = [json.dumps(c.request, ensure_ascii=False) for c in await all_rows(
+    [logged] = [json.dumps(c.request, ensure_ascii=False) for c in await all_rows(
         db, select(LlmCall).where(LlmCall.purpose == LlmPurpose.GUARD))]
-    assert logged and all("в июле был в Далате" not in r for r in logged)   # size only
-    assert "[источник vera: 1 сообщение" in logged[-1]
+    assert "в июле был в Далате" not in logged and "кофе без сахара" not in logged  # sizes
+    assert "[источник vera: 1 сообщение" in logged and "[канон и фильмотека: 1 строка" in logged
 
 
 async def test_a_claim_twice_sends_one_honest_line(
         db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock) -> None:
     service, chat = await dima_turn(db, deps, clock, [])
-    fakes.llm.script("reply-model", RECALL, said("нигде не был"), said("нигде не был"))
-    fakes.llm.script("guard-model", block_verdict(BACK), block_verdict(BACK))
+    fakes.llm.script("reply-model", RECALL, said("нигде не был"), block_verdict(BACK),
+                     said("нигде не был"), block_verdict(BACK))
 
     assert (await service.run(chat.id)).status == RunStatus.SENT
     assert await sent_plan(db, chat.id) == [NOT_REMEMBER_LINE]
@@ -184,5 +202,7 @@ async def test_no_section_outside_the_owners_dialog(
 
     await service.run(chat.id)
 
-    [guard] = guard_inputs(fakes)
+    [call] = guard_calls(fakes)
+    guard = call["messages"][-1].parts[0].text or ""
     assert EVIDENCE_HEADING not in guard and "в июле был в Далате" not in guard
+    assert call["model"] == "guard-model"                     # no evidence: the guard's own

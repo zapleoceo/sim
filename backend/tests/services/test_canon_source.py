@@ -108,7 +108,7 @@ async def test_the_reply_stores_each_fact_with_its_source(db: AsyncSession, deps
     fakes.llm.script("reply-model",
                      json.dumps({"messages": [], "recall": {"query": "фильм"}}),
                      json.dumps(answer, ensure_ascii=False))
-    fakes.llm.script("guard-model", ok_verdict())
+    fakes.llm.script("reply-model", ok_verdict())     # the guard: the reply's route (owner)
 
     await ReplyService(vera_deps).run(chat.id)
 

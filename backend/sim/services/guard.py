@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from sim.db.models import Persona
 from sim.domain.agent_prompts import render_prompt
-from sim.domain.agents import AgentKey, agent_config
+from sim.domain.agents import AgentConfig, AgentKey, agent_config
 from sim.domain.enums import LlmPurpose
 from sim.domain.plan import (
     GuardVerdict,
@@ -82,6 +83,14 @@ def guard_messages(persona: Persona, facts: Facts, client_lines: Sequence[str],
             ChatMessage(role="user", parts=[ChatPart(text=user)])]
 
 
+def evidence_route(persona: Persona) -> AgentConfig:
+    """The guard's check with his evidence (excerpts of his memory, his canon) goes only where
+    his reply already goes (Dot #8365): the model and key tier of «Собеседник»; the guard's own
+    prompt and answer limit. Without the evidence the guard keeps its own model."""
+    guard, reply = agent_config(persona, AgentKey.GUARD), agent_config(persona, AgentKey.REPLY)
+    return replace(guard, model=reply.model, key_tier=reply.key_tier)
+
+
 def parse_verdict(text: str) -> GuardVerdict:
     try:
         return GuardVerdict.model_validate(json.loads(extract_json(text)))
@@ -98,7 +107,7 @@ class Guard:
                     plan: ReplyPlan, chat_id: int, reply_run_id: int,
                     memory: str = "") -> GuardVerdict:
         """Fails closed: an unreadable answer is a block; a Broker error propagates."""
-        cfg = agent_config(persona, AgentKey.GUARD)
+        cfg = evidence_route(persona) if memory else agent_config(persona, AgentKey.GUARD)
         messages = guard_messages(persona, facts, client_lines, plan, memory)
         result = await logged_call(
             self.sessions, purpose=LlmPurpose.GUARD, model=cfg.model,

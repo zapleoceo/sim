@@ -149,7 +149,7 @@ async def test_the_reply_recalls_his_life_and_answers(db: AsyncSession, deps: De
     fakes.llm.script("reply-model",
                      json.dumps({"messages": [], "recall": {"query": "фильм"}}),
                      plan_json({"type": "text", "text": "Дюну пересматривал, огонь )"}))
-    fakes.llm.script("guard-model", ok_verdict())
+    fakes.llm.script("reply-model", ok_verdict())     # the guard: the reply's route (owner)
 
     result = await ReplyService(vera_deps).run(chat.id)
 
@@ -264,7 +264,7 @@ async def test_the_reply_log_has_no_text_from_vera(db: AsyncSession, deps: Deps,
     fakes.llm.script("reply-model",
                      json.dumps({"messages": [], "recall": {"query": "фильм"}}),
                      plan_json({"type": "text", "text": "Дюну пересматривал, огонь )"}))
-    fakes.llm.script("guard-model", ok_verdict())
+    fakes.llm.script("reply-model", ok_verdict())     # the guard: the reply's route (owner)
 
     await ReplyService(vera_deps).run(chat.id)
 

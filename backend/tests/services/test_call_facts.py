@@ -129,8 +129,9 @@ async def test_a_stranger_turn_never_asks_vera(db: AsyncSession, deps: Deps, fak
     recall = json.dumps({"messages": [], "recall": {"query": "фильм"}})
     answer = json.dumps({"messages": [{"type": "text", "text": "не помню точно"}]},
                         ensure_ascii=False)
-    fakes.llm.script("reply-model", recall, answer, recall, answer)
-    fakes.llm.script("guard-model", ok_verdict(), ok_verdict())
+    fakes.llm.script("reply-model", recall, answer, recall, answer,
+                     ok_verdict())                 # the owner's guard: the reply's route
+    fakes.llm.script("guard-model", ok_verdict())
 
     await ReplyService(vera).run(stranger.id)
     assert memory.asked == []
