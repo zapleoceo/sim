@@ -61,6 +61,7 @@ from sim.services.actions import ActionContext, ApplyResult, handler_for
 from sim.services.capabilities import Capabilities
 from sim.services.context.builder import ContextBuilder, ReplyContext, speakers_of
 from sim.services.context.facts import to_local
+from sim.services.context.instructions import REPLY_TURN
 from sim.services.context.render import one_line
 from sim.services.context.window import local_day
 from sim.services.deps import Deps
@@ -145,6 +146,11 @@ class TurnResult:
     reason: str = ""
     requeue_s: float | None = None
     outgoing: int = 0               # messages + generations queued by a sent turn
+
+
+# A dry turn (`dry_decide`): his question stands for a new message that is not in the chat.
+DRY_LINE = "[новое сообщение] {line}"
+DRY_MESSAGE_ID = -1
 
 
 @dataclass
@@ -301,6 +307,32 @@ class ReplyService:
         return None if rows.get(today) is not None else today
 
     # --- 2. decide ------------------------------------------------------------------------
+
+    async def dry_decide(self, chat_id: int, question: str) -> _Decision:
+        """One turn on `question` as his new message, for `sim.tools.dry_turns` (docs/reply.md,
+        «Вхолостую»): the real context of the chat and the same plan, recall and guard path as
+        `run`, without sending, presence or a new message in the chat. Its rows (a reply_run, the
+        llm_call journal) are written — the caller gives `Deps` whose sessions roll back."""
+        async with transaction(self.deps.sessions) as session:
+            chat = await session.get(Chat, chat_id)
+            if chat is None:
+                raise ValueError(f"no chat {chat_id}")
+            persona = await session.get(Persona, chat.persona_id)
+            client = await session.get(Client, chat.client_id)
+            ctx = await self.builder.for_reply(session, chat_id)
+            run = ReplyRun(chat_id=chat_id, context=ctx.snapshot)
+            session.add(run)
+            await session.flush()
+        assert persona is not None
+        line = f"{(client.name if client else '') or 'Он'}: {question}"
+        user = ctx.messages[-1].parts[0].text or ""
+        user = (user.removesuffix(REPLY_TURN) + f"{DRY_LINE.format(line=line)}\n\n{REPLY_TURN}"
+                if user.endswith(REPLY_TURN) else f"{user}\n\n{DRY_LINE.format(line=line)}")
+        ctx = replace(ctx, messages=[*ctx.messages[:-1], _message("user", user)],
+                      client_lines=[*ctx.client_lines, line])
+        turn = _Turn(run_id=run.id, chat_id=chat_id, persona=persona, ctx=ctx,
+                     last_in_message_id=DRY_MESSAGE_ID)
+        return await self._decide(turn)
 
     async def _decide(self, turn: _Turn) -> _Decision:
         messages = list(turn.ctx.messages)
