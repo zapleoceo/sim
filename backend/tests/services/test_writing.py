@@ -119,7 +119,8 @@ def test_her_own_manner_narrows_the_mode_and_shows_in_the_block() -> None:
     assert "- точку в конце не ставишь;" in block and "- часто с маленькой буквы;" in block
     assert "- улыбка — скобка \")\", примерно в одном сообщении из 7;" in block
     assert "- эмодзи почти никогда;" in block and "- \"!\" почти не ставишь;" in block
-    assert "- твои словечки: щас, ну, ок;" in block and "- не твоё, не пиши: спс, оч." in block
+    assert "- твои словечки: щас, ну, ок;" in block
+    assert "- не твоё, так никогда не пиши: «спс», «оч»." in block
 
 
 def test_without_a_manner_nothing_changes() -> None:
@@ -135,3 +136,17 @@ def test_no_full_stop_on_the_laptop_either_when_she_never_puts_one() -> None:
     own = with_profile(laptop, MANNER)
     assert humanize("Скинул тебе.", own, message_rng(1, 0)) == "Скинул тебе"
     assert humanize(".", with_profile(DEFAULT_MODE, MANNER), message_rng(1, 0)) == ""
+
+
+def test_her_typos_scale_every_mode_and_phrases_stay_short() -> None:
+    """Главный, 2026-12-07: his share of typos goes in as a number; the ban holds words and short
+    turns of phrase only, never a sentence of his."""
+    sloppy = MANNER.model_copy(update={"typos": 0.24})
+    relaxed, moving = mode(Device.PHONE, Pace.RELAXED, ""), mode(Device.PHONE, Pace.MOVING, "")
+    assert abs(with_profile(relaxed, sloppy).typo_rate - 0.24) < 1e-9     # 0.12 × 2
+    assert with_profile(moving, sloppy).typo_rate == 0.5                   # 0.7, capped
+    assert with_profile(relaxed, MANNER).typo_rate == relaxed.typo_rate   # not counted: as is
+    long_phrase = "это не просто ответ, а целое предложение из переписки"
+    assert writing_profile({**MANNER.model_dump(), "avoid": [long_phrase]}) is None
+    assert writing_profile({**MANNER.model_dump(), "avoid": ["звучит здорово"] * 25}) is None
+    assert writing_profile({**MANNER.model_dump(), "avoid": ["звучит здорово"]}) is not None

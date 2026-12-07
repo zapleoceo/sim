@@ -22,7 +22,15 @@ from sim.domain.enums import ChannelKind
 from sim.domain.grammar import gendered
 from sim.domain.life import BusyLevel, Mood
 from sim.domain.scene import SceneCard
-from sim.domain.writing import DEFAULT_MODE, Device, Pace, WritingMode, WritingProfile, mode
+from sim.domain.writing import (
+    BASE_TYPO_RATE,
+    DEFAULT_MODE,
+    Device,
+    Pace,
+    WritingMode,
+    WritingProfile,
+    mode,
+)
 
 STYLE_HEADING = "# КАК ТЫ СЕЙЧАС ПИШЕШЬ"
 NIGHT_FROM, NIGHT_TO = 23, 6
@@ -96,6 +104,7 @@ CHANNEL_STYLE: dict[ChannelKind, tuple[str, ...]] = {
 RARE = 0.05             # below — «почти не»
 OFTEN = 0.3             # above — «часто»
 PROFILE_HEAD = "Твоя манера — по твоим настоящим сообщениям, держись её:"
+MAX_TYPO_RATE = 0.5
 
 
 def writing_mode(scene: SceneCard | None, local: datetime,
@@ -110,14 +119,17 @@ def writing_mode(scene: SceneCard | None, local: datetime,
 
 def with_profile(writing: WritingMode, profile: WritingProfile | None) -> WritingMode:
     """Her own manner narrows the mode: no longer and no more messages than she really writes;
-    on the phone a small first letter as often as in her messages."""
+    on the phone a small first letter as often as in her messages; typos as often as hers, more
+    in a hurry (every mode scaled by her share against a free phone)."""
     if profile is None:
         return writing
     lower = (profile.lower_start if writing.device == Device.PHONE
              else min(writing.lowercase_rate, profile.lower_start))
+    typos = (writing.typo_rate if profile.typos is None
+             else min(MAX_TYPO_RATE, writing.typo_rate * profile.typos / BASE_TYPO_RATE))
     return replace(writing, max_chars=min(writing.max_chars, profile.long_chars),
                    max_messages=min(writing.max_messages, profile.burst_max),
-                   lowercase_rate=lower, profile=profile)
+                   lowercase_rate=lower, typo_rate=typos, profile=profile)
 
 
 def profile_lines(profile: WritingProfile | None) -> list[str]:
@@ -141,7 +153,8 @@ def profile_lines(profile: WritingProfile | None) -> list[str]:
     if profile.words:
         lines.append(f"- твои словечки: {', '.join(profile.words)};")
     if profile.avoid:
-        lines.append(f"- не твоё, не пиши: {', '.join(profile.avoid)}.")
+        lines.append("- не твоё, так никогда не пиши: "
+                     + ", ".join(f"«{phrase}»" for phrase in profile.avoid) + ".")
     return lines
 
 
