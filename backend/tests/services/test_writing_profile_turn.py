@@ -43,8 +43,8 @@ async def test_a_turn_with_her_own_manner_is_saved(db: AsyncSession, deps: Deps,
 
 async def test_every_personas_context_snapshot_is_json(db: AsyncSession, clock: FixedClock,
                                                       deps: Deps) -> None:
-    """Whatever a persona has — a plain one (Marina), her own manner, a world, Vera, a call —
-    the reply context snapshot is what a reply run stores, so it must always be JSON."""
+    """Whatever a persona has — a plain one (Marina), her own manner, a world, Vera, the owner's
+    dialog — the reply context snapshot is what a reply run stores, so it must always be JSON."""
     marina = await make_persona(db)
     dima = await make_persona(db, name="Дима", gender="male", prompt="Ты Дима.", writing=MANNER,
                               life={"routine": [], "people": [], "hobbies": [], "places": []})
