@@ -3,9 +3,11 @@ reliable current source beats general memory — a call never makes up a fact of
 facts taken from Vera (canon, films) are only for the owner's own chat. Synthetic data only."""
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,10 +17,19 @@ from sim.config import Settings
 from sim.db.models import Channel, Chat, ClientIdentity, Persona, PersonaCanon
 from sim.domain.enums import CanonStatus, ChannelKind, ChannelStatus
 from sim.domain.grammar import gendered
-from sim.services.context.builder import ContextBuilder
+from sim.ports import LifeAnswer, OwnMessage, PortError
+from sim.services.context.builder import ContextBuilder, talk_topic
 from sim.services.deps import Deps
 from sim.services.life.films import FilmItem, import_films
-from sim.services.memory.life import CALL_LIFE_RULE, LIFE_HEADING, owner_chat
+from sim.services.memory.life import (
+    CALL_FACTS_HEADING,
+    CALL_FACTS_LIMIT,
+    CALL_LIFE_RULE,
+    LIFE_HEADING,
+    CallFactsAsk,
+    call_facts,
+    owner_chat,
+)
 from sim.services.reply import ReplyService
 from tests.services.conftest import Fakes
 from tests.services.factories import add_message, make_chat, make_persona, ok_verdict
@@ -199,3 +210,83 @@ async def test_another_personas_chat_with_the_owner_gets_nothing(
     config = configured(settings, dima.id)
     assert not await owner_chat(db, config, marina.id, hers)       # not in SIM_VERA_OWNERS
     assert not await owner_chat(db, config, dima.id, hers)         # not Dima's chat
+
+
+class SlowVera:
+    """Vera's retrieval: answers `found`, or holds (and sees the cancel), or fails."""
+
+    def __init__(self, found: list[OwnMessage] | None = None, *, hold: bool = False,
+                 error: Exception | None = None) -> None:
+        self.found, self.hold, self.error = found or [], hold, error
+        self.asked: list[tuple[str, int, int]] = []
+        self.cancelled = False
+
+    async def own_messages(self, query: str, *, author_id: int, limit: int) -> list[OwnMessage]:
+        self.asked.append((query, author_id, limit))
+        if self.hold:
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                self.cancelled = True
+                raise
+        if self.error is not None:
+            raise self.error
+        return self.found
+
+    async def think(self, query: str, *, author_id: int, limit: int) -> LifeAnswer:
+        raise AssertionError("a call never asks Vera to think")
+
+
+async def test_a_fresh_fact_goes_into_the_call(settings: Settings) -> None:
+    vera = SlowVera([OwnMessage(day="2026-07-01", text="летом были в Далате, холодно)",
+                                event_id=900),
+                     OwnMessage(day="2026-07-02", text="карта 4276 3800 1234 5678")])
+    pack = await call_facts(vera, configured(settings, 2), CallFactsAsk(2, "где отдыхал летом"))
+    assert pack.startswith(CALL_FACTS_HEADING)
+    assert "- 2026-07-01 [событие 900]: летом были в Далате, холодно)" in pack
+    assert "4276" not in pack and "[скрыто]" in pack                     # redacted (PR 260)
+    assert vera.asked == [("где отдыхал летом", 18, CALL_FACTS_LIMIT)]
+
+
+async def test_a_slow_vera_is_cut_and_cancelled_in_a_call(settings: Settings,
+                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    """Timeout: no section (the call rule then says «не помню / уточни»), and the request does
+    not hang on."""
+    monkeypatch.setattr("sim.services.memory.life.CALL_FACTS_TIMEOUT_S", 0.05)
+    vera = SlowVera(hold=True)
+    started = asyncio.get_running_loop().time()
+    pack = await call_facts(vera, configured(settings, 2), CallFactsAsk(2, "кто такой Вадим"))
+    assert pack == "" and vera.cancelled
+    assert asyncio.get_running_loop().time() - started < 1.0
+
+
+async def test_nothing_found_vera_down_or_no_vera_persona_give_no_section(
+        settings: Settings) -> None:
+    config = configured(settings, 2)
+    assert await call_facts(SlowVera([]), config, CallFactsAsk(2, "отпуск")) == ""
+    assert await call_facts(SlowVera(error=PortError("Вера не ответила")), config,
+                            CallFactsAsk(2, "отпуск")) == ""
+    other = SlowVera([OwnMessage(day="2026-07-01", text="что-то")])
+    assert await call_facts(other, config, CallFactsAsk(1, "отпуск")) == ""     # not a Vera one
+    assert await call_facts(other, config, CallFactsAsk(2, "   ")) == ""        # nothing to ask
+    assert other.asked == []
+
+
+async def test_only_the_owners_call_asks_for_facts(db: AsyncSession, clock: FixedClock,
+                                                   settings: Settings) -> None:
+    _, dima, stranger, owner, hers = await dima_with_facts(db)
+    await add_message(db, owner, "[ага] а где ты летом отдыхал?", at=clock.now())
+    builder = ContextBuilder(clock, configured(settings, dima.id))
+
+    own = await builder.for_call(db, owner.id)
+    assert own.facts == CallFactsAsk(dima.id, "[ага] а где ты летом отдыхал?")
+    for chat in (stranger, hers):
+        assert (await builder.for_call(db, chat.id)).facts is None
+    no_owner = ContextBuilder(clock, configured(settings, dima.id, owners=False))
+    assert (await no_owner.for_call(db, owner.id)).facts is None
+
+
+def test_the_talk_topic_drops_the_line_heads() -> None:
+    lines = [SimpleNamespace(text=f"[08.12 10:0{i}] Дима: строка {i}") for i in range(5)]
+    assert talk_topic(lines) == "строка 2 строка 3 строка 4"
+    assert talk_topic([]) == ""

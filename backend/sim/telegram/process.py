@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import logging
 import signal
+from functools import partial
 from typing import Any
 
 from sim.telegram.calls import CallsAttacher
@@ -34,13 +35,15 @@ def build_runtime(deps: Any) -> tuple[ChannelRuntime, CallService]:
     """Wires the process from `Deps` (sim.services.deps). With calls on, her own calls go
     through the same attacher (`telegram:place_call`)."""
     from sim.services.context.builder import ContextBuilder
+    from sim.services.memory.life import call_facts
     from sim.services.inbox import Inbox
 
     inbox = Inbox(deps)
     service = CallService(
         sessions=deps.sessions, settings=deps.settings, clock=deps.clock, live=deps.live,
         inbox=inbox, context=ContextBuilder(deps.clock, deps.settings), tasks=deps.tasks,
-        tools=deps.tools, storage=deps.storage)
+        tools=deps.tools, storage=deps.storage,
+        memory=partial(call_facts, deps.life_memory, deps.settings) if deps.life_memory else None)
     hooks: list[Hook] = [Receiver(inbox).attach, StickerSync(deps.sessions).attach]
     set_dialer(None)
     if deps.settings.calls_enabled:

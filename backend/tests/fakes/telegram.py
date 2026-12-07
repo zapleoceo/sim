@@ -337,6 +337,7 @@ class FakeCallContext:
     record: bool = False
     phone_sound: bool = False
     nudge: str = ""
+    facts: Any = None
 
 
 class FakeContextBuilder:

@@ -12,7 +12,8 @@ person writes to her in other messengers too, what he wrote there follows the di
 («Он же в других мессенджерах», sim/services/context/other_chats.py)."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+import re
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -87,6 +88,7 @@ from sim.services.memory.life import (
     CALL_LIFE_RULE,
     FACT_RULE,
     LIFE_RULE,
+    CallFactsAsk,
     life_author,
     owner_chat,
     use_factual_life,
@@ -236,6 +238,9 @@ class CallContext:
     record: bool = False            # persona.call_recording: the talk is recorded
     phone_sound: bool = False       # persona.call_phone_sound: her voice sounds like a phone
     nudge: str = ""                 # one more short «алло» when he is silent at the start
+    # The owner's own chat of a Vera persona: what to look up while the phone rings
+    # (docs/memory.md, «Звонок»); None — no facts from Vera in this call.
+    facts: CallFactsAsk | None = None
 
 
 def _text_message(role: str, text: str) -> ChatMessage:
@@ -559,6 +564,7 @@ class ContextBuilder:
             max_seconds=self.settings.call_max_seconds, key_tier=live.key_tier,
             speed=float(persona.call_speed or 1.0), record=bool(persona.call_recording),
             phone_sound=bool(persona.call_phone_sound),
+            facts=CallFactsAsk(persona.id, talk_topic(know.lines)) if own else None,
         )
 
 
@@ -569,3 +575,12 @@ def writing_snapshot(writing: WritingMode) -> dict[str, Any]:
     data = asdict(replace(writing, profile=None))
     data["profile"] = writing.profile.model_dump() if writing.profile is not None else None
     return data
+
+
+LINE_HEAD = re.compile(r"^\[[^\]]*\]\s*[^:]{1,60}:\s*")
+TOPIC_LINES = 3
+
+
+def talk_topic(lines: Sequence[TimelineLine]) -> str:
+    """The latest lines without their «[time] Name:» heads — what a call's facts are about."""
+    return " ".join(LINE_HEAD.sub("", line.text) for line in lines[-TOPIC_LINES:]).strip()
