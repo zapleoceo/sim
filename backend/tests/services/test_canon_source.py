@@ -57,7 +57,8 @@ async def test_the_life_section_numbers_his_messages(settings) -> None:
 
     assert "- 2026-06-28 [событие 501]: вчера смотрели Дюну, огонь )" in life.text
     assert "- бургер на вынос, некогда" in life.text
-    assert 'source "vera"' in life.text and 'source "invented"' in life.text
+    assert 'source "vera"' in life.text and 'vera_events' in life.text
+    assert 'source "invented"' not in life.text
     assert life.request["events"] == [501]
 
 
