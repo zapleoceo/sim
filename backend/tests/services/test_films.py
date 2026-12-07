@@ -3,11 +3,14 @@
 same for three days) and a few favourites; a recall searches the rest."""
 from __future__ import annotations
 
+import logging
 from datetime import date, timedelta
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.services.life.films import (
+    FAVORITES,
     INFERRED,
     LAST_DAYS,
     FilmItem,
@@ -86,3 +89,22 @@ async def test_a_guessed_film_is_never_seen_until_confirmed(db: AsyncSession) ->
         assert shelf.count == 1 and shelf.last is not None and shelf.last.title == "Джентльмены"
         assert shelf.favorites == []
     assert await search_films(db, dima.id, "триллер остров") == []
+
+
+async def test_favourites_over_the_cap_are_cut_with_a_warning(
+        db: AsyncSession, caplog: pytest.LogCaptureFixture) -> None:
+    """Главный, 2026-12-07: six were marked and a cap of 5 dropped the sixth silently — the cap
+    is 10 now, and a cut shows in the log."""
+    dima = await make_persona(db, name="Дима", gender="male")
+    six = [FilmItem(title=f"Фильм {i}", year=2000 + i, favorite=True) for i in range(6)]
+    await import_films(db, dima.id, six, "vera")
+    with caplog.at_level(logging.WARNING, logger="sim.services.life.films"):
+        shelf = await film_shelf(db, dima.id, DAY)
+    assert len(shelf.favorites) == 6 and not caplog.records
+    more = [FilmItem(title=f"Ещё {i}", year=2000 + i, favorite=True)
+            for i in range(FAVORITES - len(six) + 1)]
+    await import_films(db, dima.id, more, "vera")
+    with caplog.at_level(logging.WARNING, logger="sim.services.life.films"):
+        shelf = await film_shelf(db, dima.id, DAY)
+    assert [f.title for f in shelf.favorites] == [i.title for i in [*six, *more]][:FAVORITES]
+    assert "favourite films" in caplog.text
