@@ -101,6 +101,7 @@ async def test_empty_memory_and_a_claim_about_his_past_is_sent_back_once(
 
     assert result.status == RunStatus.SENT
     first, second = guard_inputs(fakes)
+    assert "# Память по теме" in second                         # the flag stays for the retry
     assert "# Память по теме" in first and "По теме «где отдыхал летом»" in first
     assert "кассу сверяю" not in first                              # never his messages
     assert await sent_plan(db, chat.id) == ["не помню точно, а что?"]
