@@ -119,7 +119,9 @@ FACT_NOTE = (
     "Это ты ⟨сама писала|сам писал⟩. Для факта используй только прямое подтверждение в "
     "исходном сообщении. Сводка — подсказка, не доказательство. Предложил фильм — не значит "
     "посмотрел. При конфликте, давности, пустом ответе или таймауте скажи «не помню точно» "
-    "или уточни; ничего не додумывай и не записывай догадки в canon. "
+    "или уточни; ничего не додумывай и не записывай догадки в canon. Нет среди этих сообщений "
+    "прямого ответа на вопрос — скажи «не помню точно» или переспроси; не обобщай: «толком не "
+    "отдыхал», «ничего особенного» — тоже утверждение о жизни. "
     'Подтверждённый факт сохраняй с source "vera" и показанными номерами в vera_events.'
 )
 
@@ -174,6 +176,44 @@ def _lines(found: list[OwnMessage]) -> list[str]:
     return lines
 
 
+# Coverage (Главный, 2026-12-08): does what Vera found answer the topic at all? Cheap, no
+# model: some message shares a word stem with the query. «где отдыхал летом» and eight
+# messages about work — not covered, and the guard then holds a claim about his past.
+STEM = 4
+QUESTION_WORDS = frozenset({"когда", "какой", "какая", "какое", "какие", "твой", "твоя", "твоё",
+                            "твои", "тебе", "тебя", "было", "была", "были", "есть", "этот", "этим",
+                            "вообще", "сейчас", "последний", "последнее", "помнишь"})
+WORD = re.compile(r"[а-яёa-z]+")
+NOT_REMEMBER_MARK = "НЕ ПОМНИТ"
+# For the guard: the topic and the flag only, never his messages (no private data in the
+# guard's prompt and log).
+MEMORY_EMPTY = (
+    "# Память по теме\nПо теме «{topic}» в памяти персонажа подтверждённых фактов нет. Если "
+    "ответ утверждает что-то о его личном прошлом — где был, что делал, с кем, что смотрел; "
+    "«толком не отдыхал», «ничего особенного» тоже утверждения, — ok=false, reason начни словами "
+    f"«{NOT_REMEMBER_MARK}:» и допиши «уточни или скажи, что не помнишь точно». Сказать "
+    "«не помню», переспросить или говорить о настоящем можно.")
+
+
+def stems(text: str) -> set[str]:
+    return {word[:STEM] for word in WORD.findall(text.lower())
+            if len(word) >= STEM and word not in QUESTION_WORDS}
+
+
+def covered(query: str, found: list[OwnMessage]) -> bool:
+    """Some found message shares a word stem with the query (nothing found — not covered)."""
+    asked = stems(query)
+    return bool(asked) and any(asked & stems(item.text) for item in found)
+
+
+def coverage_note(request: dict[str, Any] | None) -> str:
+    """The guard's line after a recall of his life that found nothing on the topic; "" when it
+    covered the topic, or there was no such recall (Marina, a chat with someone else)."""
+    if not request or request.get("covered", True):
+        return ""
+    return MEMORY_EMPTY.format(topic=one_line(str(request.get("query", "")))[:80])
+
+
 async def recall_life(memory: LifeMemoryPort | None, settings: Settings, persona_id: int,
                       query: str, gender: str) -> LifeRecall:
     """His own messages about `query`, as the «Из твоей жизни» section. Vera slow or down:
@@ -193,6 +233,7 @@ async def recall_life(memory: LifeMemoryPort | None, settings: Settings, persona
         request["error"] = str(exc) or type(exc).__name__
     shown = answer.messages[:LIFE_LIMIT]
     request["found"] = len(shown)
+    request["covered"] = covered(query, shown)
     request["events"] = [item.event_id for item in shown if item.event_id is not None]
     summary = redact(one_line(answer.summary))[:LIFE_SUMMARY_CHARS]
     body = ([SUMMARY_LINE.format(summary=summary)] if summary else []) + (

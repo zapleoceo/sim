@@ -64,15 +64,18 @@ def outgoing_lines(plan: ReplyPlan) -> list[str]:
 
 
 def guard_messages(persona: Persona, facts: Facts, client_lines: Sequence[str],
-                   plan: ReplyPlan) -> list[ChatMessage]:
+                   plan: ReplyPlan, memory: str = "") -> list[ChatMessage]:
     """The guard's prompt (the owner's or the default, docs/agents.md) as the system message;
-    facts, the rule list and the planned answer as the user message."""
+    facts, the rule list and the planned answer as the user message. `memory`: after a recall
+    of a real person's life that found nothing on the topic, the flag and its rule
+    (`coverage_note`) — never his messages."""
     system = render_prompt(agent_config(persona, AgentKey.GUARD).prompt, name=persona.name,
                            language=persona.language, gender=persona.gender)
     user = "\n\n".join([
         f"# Факты\n{facts.text}",
         f"# Запреты\n{persona.guard_rules.strip() or NO_RULES}",
         "# Последние сообщения собеседника\n" + ("\n".join(client_lines) or "(нет)"),
+        *([memory] if memory else []),
         "# Ответ персонажа\n" + ("\n".join(outgoing_lines(plan)) or SILENCE_LINE),
     ])
     return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
@@ -92,10 +95,11 @@ class Guard:
         self.sessions = sessions
 
     async def check(self, *, persona: Persona, facts: Facts, client_lines: Sequence[str],
-                    plan: ReplyPlan, chat_id: int, reply_run_id: int) -> GuardVerdict:
+                    plan: ReplyPlan, chat_id: int, reply_run_id: int,
+                    memory: str = "") -> GuardVerdict:
         """Fails closed: an unreadable answer is a block; a Broker error propagates."""
         cfg = agent_config(persona, AgentKey.GUARD)
-        messages = guard_messages(persona, facts, client_lines, plan)
+        messages = guard_messages(persona, facts, client_lines, plan, memory)
         result = await logged_call(
             self.sessions, purpose=LlmPurpose.GUARD, model=cfg.model,
             request={"messages": describe_messages(messages)},

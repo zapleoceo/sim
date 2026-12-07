@@ -102,7 +102,8 @@ async def test_his_own_messages_and_how_to_answer(settings: Settings) -> None:
     assert "Это ты сам писал" in life.text and "⟨" not in life.text
     assert "Предложил фильм — не значит посмотрел" in life.text
     assert "запиши придуманное в canon" not in life.text
-    assert life.request == {"query": "фильм", "think": False, "found": 1, "events": []}
+    assert life.request == {"query": "фильм", "think": False, "found": 1, "events": [],
+                            "covered": False}         # «фильм» is not in «смотрели Дюну»
 
 
 async def test_vera_down_or_slow_dima_does_not_invent(settings: Settings) -> None:
