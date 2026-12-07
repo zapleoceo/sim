@@ -164,8 +164,8 @@ async def recall_life(memory: LifeMemoryPort | None, settings: Settings, persona
     summary = redact(one_line(answer.summary))[:LIFE_SUMMARY_CHARS]
     body = ([SUMMARY_LINE.format(summary=summary)] if summary else []) + (
         _lines(shown) or [LIFE_NOTHING])
-    return LifeRecall(text="\n".join([LIFE_HEADING, *body, gendered(FACT_NOTE if use_factual_life(settings, persona_id) else LIFE_NOTE,
-                               gender)]),
+    note = FACT_NOTE if use_factual_life(settings, persona_id) else LIFE_NOTE
+    return LifeRecall(text="\n".join([LIFE_HEADING, *body, gendered(note, gender)]),
                       request=request)
 
 
