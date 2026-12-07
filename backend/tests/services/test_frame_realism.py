@@ -17,6 +17,7 @@ from sim.services.frame_critic import critic_messages
 from sim.services.generation import GenerationService
 from sim.services.life.films import FilmItem, import_films
 from sim.services.visual import INDOORS_NIGHT, SCREEN_FILM, media_prompt
+from sim.tools.dry_turns import QUESTION_SETS
 from tests.services.conftest import CRITIC_MODEL, Fakes
 from tests.services.test_frame_critic import queued
 from tests.services.test_wardrobe_photos import scene
@@ -85,3 +86,12 @@ def test_faces_on_a_screen_are_invented_and_the_critic_checks_them() -> None:
     assert "clearly unlike the film's real actors or any real person" in view
     assert "7. Лица:" in CRITIC_PROMPT and "похоже на известного актёра" in " ".join(
         CRITIC_PROMPT.split())
+
+
+def test_where_are_you_is_a_question_not_a_photo_request() -> None:
+    """Главный, 2026-12-07: a dry run of «где ты сейчас?» — the guard asked for a photo twice and
+    the code sent one with «держи)». Where he is or what he does is answered in words."""
+    guard = " ".join(GUARD_PROMPT.split())
+    assert ("«Где ты?», «где ты сейчас?», «что делаешь?», «чем занят?» — вопрос, на него отвечают "
+            "словами; фото здесь не нужно, нарушения нет.") in guard
+    assert {"где ты сейчас?", "что делаешь?"} <= set(QUESTION_SETS["default"])
