@@ -72,7 +72,7 @@ from sim.services.life.canon import add_canon
 from sim.services.life.films import films_section, search_films
 from sim.services.life.store import load_days
 from sim.services.llm_log import describe_messages, logged_call
-from sim.services.memory.life import NOT_REMEMBER_MARK, LifeRecall, coverage_note, recall_life
+from sim.services.memory.life import NOT_REMEMBER_MARK, LifeRecall, guard_evidence, recall_life
 from sim.services.memory.recall import Recollection, recollect
 from sim.services.plan_check import MEDIA_RULES, PlanError, validated_plan
 from sim.services.presence import mark_read, show_busy, stop_busy
@@ -166,6 +166,7 @@ class _Turn:
     trigger_event_id: int | None = None
     plan_today: date | None = None          # today has no plan: ask the planner for it
     recall: Recollection | None = None      # what she looked up this turn (once)
+    life: LifeRecall | None = None          # what his memory gave this turn (Vera asked)
 
 
 @dataclass
@@ -355,7 +356,7 @@ class ReplyService:
             verdict = await self.guard.check(
                 persona=turn.persona, facts=turn.ctx.facts, client_lines=turn.ctx.client_lines,
                 plan=plan, chat_id=turn.chat_id, reply_run_id=turn.run_id,
-                memory=coverage_note(turn.recall.request.get("life") if turn.recall else None),
+                memory=guard_evidence(turn.ctx.self_known, turn.life),
             )
             decision.verdicts.append({**verdict.model_dump(), "attempt": attempt})
             if verdict.ok:
@@ -428,6 +429,7 @@ class ReplyService:
                                     speakers_of(persona, client), self.deps.clock.now(),
                                     gender=persona.gender,
                                     life="\n\n".join(t for t in (life.text, films) if t))
+        turn.life = life if life.request else None
         turn.recall = (replace(found, request={**found.request, "life": life.request})
                        if life.request else found)
         return turn.recall.text

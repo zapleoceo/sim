@@ -195,6 +195,7 @@ class ReplyFrame:
     allowed: dict[int, MediaKind]           # catalog media ids -> kind
     stickers: str = ""                      # «Стикеры» block; "" = she has none here
     sticker_ids: frozenset[int] = frozenset()
+    own: bool = False                       # the owner's own private dialog (`vera_scope`)
 
 
 @dataclass
@@ -217,6 +218,9 @@ class ReplyContext:
     today: date | None = None
     writing: WritingMode = DEFAULT_MODE     # for the «phone» of the text handler
     stickers: frozenset[int] = frozenset()  # her stickers the plan may send (docs/stickers.md)
+    # A persona built on a real person, in the owner's own dialog: what it knows of itself
+    # (canon, films) for the guard's evidence check (`guard_evidence`); None — no such check.
+    self_known: str | None = None
 
 
 @dataclass
@@ -489,7 +493,7 @@ class ContextBuilder:
         return ReplyFrame(knowledge=know, system=system, catalog=catalog,
                           allowed={asset.id: asset.kind for asset in available},
                           stickers=sticker_text,
-                          sticker_ids=frozenset(row.id for row in stickers))
+                          sticker_ids=frozenset(row.id for row in stickers), own=own)
 
     async def for_reply(self, session: AsyncSession, chat_id: int) -> ReplyContext:
         frame = await self.reply_frame(session, chat_id)
@@ -515,6 +519,9 @@ class ContextBuilder:
             needs_compression=know.needs_compression, event_ids=event_ids,
             stable_prefix=stable, today=know.today, writing=know.writing,
             stickers=frame.sticker_ids,
+            self_known=("
+".join(b for b in (know.life.canon, know.life.films) if b)
+                        if frame.own else None),
         )
 
     # --- calls ----------------------------------------------------------------------------

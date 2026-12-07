@@ -66,9 +66,9 @@ def outgoing_lines(plan: ReplyPlan) -> list[str]:
 def guard_messages(persona: Persona, facts: Facts, client_lines: Sequence[str],
                    plan: ReplyPlan, memory: str = "") -> list[ChatMessage]:
     """The guard's prompt (the owner's or the default, docs/agents.md) as the system message;
-    facts, the rule list and the planned answer as the user message. `memory`: after a recall
-    of a real person's life that found nothing on the topic, the flag and its rule
-    (`coverage_note`) — never his messages."""
+    facts, the rule list and the planned answer as the user message. `memory`: in the owner's
+    own dialog of a persona built on a real person, the evidence a claim about his past is
+    checked against (`guard_evidence`; his excerpts are masked in the log)."""
     system = render_prompt(agent_config(persona, AgentKey.GUARD).prompt, name=persona.name,
                            language=persona.language, gender=persona.gender)
     user = "\n\n".join([
