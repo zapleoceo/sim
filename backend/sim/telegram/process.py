@@ -35,8 +35,8 @@ def build_runtime(deps: Any) -> tuple[ChannelRuntime, CallService]:
     """Wires the process from `Deps` (sim.services.deps). With calls on, her own calls go
     through the same attacher (`telegram:place_call`)."""
     from sim.services.context.builder import ContextBuilder
-    from sim.services.memory.life import call_facts
     from sim.services.inbox import Inbox
+    from sim.services.memory.life import call_facts
 
     inbox = Inbox(deps)
     service = CallService(
