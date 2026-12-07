@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.clock import FixedClock
 from sim.db.models import ReplyRun
 from sim.domain.enums import RunStatus
+from sim.services.context.builder import ContextBuilder
 from sim.services.deps import Deps
 from sim.services.reply import ReplyService
 from tests.services.conftest import Fakes
@@ -38,3 +39,20 @@ async def test_a_turn_with_her_own_manner_is_saved(db: AsyncSession, deps: Deps,
     profile = run.context["writing"]["profile"]
     assert profile["typical_chars"] == 31 and profile["avoid"] == ["спс"]
     json.dumps(run.context, ensure_ascii=False)                    # the whole record is JSON
+
+
+async def test_every_personas_context_snapshot_is_json(db: AsyncSession, clock: FixedClock,
+                                                      deps: Deps) -> None:
+    """Whatever a persona has — a plain one (Marina), her own manner, a world, Vera, a call —
+    the reply context snapshot is what a reply run stores, so it must always be JSON."""
+    marina = await make_persona(db)
+    dima = await make_persona(db, name="Дима", gender="male", prompt="Ты Дима.", writing=MANNER,
+                              life={"routine": [], "people": [], "hobbies": [], "places": []})
+    settings = deps.settings.model_copy(update={"vera_memory": {dima.id: 18},
+                                                "vera_owners": {dima.id: "555000"}})
+    builder = ContextBuilder(clock, settings)
+    for persona, external in ((marina, None), (dima, None), (dima, "555000")):
+        chat = await make_chat(db, persona, name="Петя", external_id=external)
+        await add_message(db, chat, "привет", at=clock.now() - timedelta(minutes=1))
+        ctx = await builder.for_reply(db, chat.id)
+        json.dumps(ctx.snapshot, ensure_ascii=False)
