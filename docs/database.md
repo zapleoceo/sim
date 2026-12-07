@@ -50,6 +50,11 @@ may_leave_read, after_missed_call, night_dnd}`; `{}` — всё по умолч�
 темп 1, три переключателя включены; читает только `sim.domain.attention.attention_settings`),
 `attention_check_at` (когда её единственная ожидающая проверка телефона; `NULL` — проверки нет;
 пишут только `sim/services/attention/schedule.py`).
+Своя манера (миграция `0022`, [writing.md](writing.md) «Своя манера»): `writing` (JSONB,
+`WritingProfile` — медиана и p90 длины, доли точки в конце, маленькой буквы, «)», эмодзи, «!»,
+сообщений подряд, свои и чужие словечки, `source`; только числа и слова, никаких его текстов;
+`{}` — нет, общие правила письма; читает только `sim.domain.writing.writing_profile`; копируется
+с частью «Промт»).
 Новый персонаж создаётся клонированием (`sim/services/persona_clone.py`).
 Кто использует: ответ и проверка (`reply.py`, `guard.py`), распознавание, генерация, память,
 `capabilities.py` (что можно в этом ходе).

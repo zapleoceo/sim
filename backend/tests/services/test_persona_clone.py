@@ -33,7 +33,7 @@ async def source(db: AsyncSession, **fields: Any) -> Persona:
         models={"life": "life-model", "passport": "passport-model"}, reply_delay_s=20,
         video_enabled=False, attention={"mode": "free_only", "pace": 1.5}, voice_speed=1.3,
         call_speed=1.1, call_recording=False, call_recording_days=30, call_phone_sound=True,
-        **fields)
+        writing={"typical_chars": 31, "long_chars": 127}, **fields)
 
 
 FIELD_PARTS = [p for p in ClonePart if isinstance(COPIERS[p], (FieldsCopier, VoiceCopier))]

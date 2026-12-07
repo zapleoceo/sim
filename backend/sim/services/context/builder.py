@@ -43,7 +43,7 @@ from sim.domain.enums import (
 from sim.domain.grammar import gendered
 from sim.domain.memory import notes_of
 from sim.domain.passport import passport_lines, passport_of
-from sim.domain.writing import DEFAULT_MODE, WritingMode
+from sim.domain.writing import DEFAULT_MODE, WritingMode, writing_profile
 from sim.ports import AUTO_TIER, ChatMessage, ChatPart, ClockPort
 from sim.services.capabilities import (
     Capabilities,
@@ -401,7 +401,8 @@ class ContextBuilder:
             window_start=start, morning=notes.morning, all_lines=all_lines,
             lines=fit_newest(all_lines, budget), timeline_budget=budget,
             writing=writing_mode(state.scene() if state.has_life else None,
-                                 to_local(now, persona.timezone)),
+                                 to_local(now, persona.timezone),
+                                 writing_profile(persona.writing)),
             channel_kind=kind, other_chats=others, lead=lead,
         )
 

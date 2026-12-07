@@ -5,6 +5,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from sim.domain.life import Mood
 
@@ -21,6 +24,36 @@ class Pace(StrEnum):
     SLEEPY = "sleepy"       # late night, in bed
 
 
+class WritingProfile(BaseModel):
+    """Her own manner, counted on the real person's messages — numbers and a few words, never his
+    texts (docs/writing.md, «Своя манера»; `persona.writing`, migration 0022). «Главный»,
+    2026-12-07: a blind test found СимДима by length, punctuation and stock phrases."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    typical_chars: int = Field(ge=3, le=1000)       # the median message
+    long_chars: int = Field(ge=3, le=2000)          # longer than this is rare (p90)
+    end_period: float = Field(ge=0, le=1)           # share of messages ending with «.»
+    lower_start: float = Field(ge=0, le=1)          # share starting with a small letter
+    smile_bracket: float = Field(ge=0, le=1)        # share with «)»
+    emoji: float = Field(ge=0, le=1)
+    exclaim: float = Field(ge=0, le=1)
+    burst_max: int = Field(ge=1, le=5)              # messages in a row (p90)
+    words: list[str] = Field(default_factory=list, max_length=12)   # his words
+    avoid: list[str] = Field(default_factory=list, max_length=12)   # not his
+    source: str = Field(default="", max_length=200)                 # how it was counted
+
+
+def writing_profile(raw: dict[str, Any] | None) -> WritingProfile | None:
+    """The stored profile; none or a broken one — the common rules only."""
+    if not raw:
+        return None
+    try:
+        return WritingProfile.model_validate(raw)
+    except ValidationError:
+        return None
+
+
 @dataclass(frozen=True)
 class WritingMode:
     device: Device
@@ -32,6 +65,7 @@ class WritingMode:
     lowercase_rate: float   # chance that a message starts with a small letter
     mood: Mood = Mood.CALM  # her mood now (the planned event) and why
     mood_why: str = ""
+    profile: WritingProfile | None = None   # her own manner on top of the mode
 
 
 # (device, pace) -> (max_messages, max_chars, typo_rate, lowercase_rate)

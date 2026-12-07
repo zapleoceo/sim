@@ -9,6 +9,7 @@ from typing import Annotated, Any
 from litestar import Response, get, patch, post, put
 from litestar.exceptions import ClientException, NotFoundException
 from litestar.params import Parameter
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +26,7 @@ from sim.api.schemas import (
 from sim.db.models import Channel, Client, MediaAsset, Persona
 from sim.domain.agents import REGISTRY, AgentKey, agent_config
 from sim.domain.enums import LlmPurpose
+from sim.domain.writing import WritingProfile
 from sim.ports import PortError
 from sim.services.appearance import describe_appearance
 from sim.services.generation import reference_ids
@@ -72,6 +74,11 @@ async def update_persona(persona_id: int, data: PersonaPatchIn, ctx: ApiContext,
                                                          Persona.id != persona.id))
         if not changes["name"] or taken is not None:
             raise ClientException(detail=NAME_TAKEN if taken else "Имя не может быть пустым")
+    if changes.get("writing"):
+        try:
+            changes["writing"] = WritingProfile.model_validate(changes["writing"]).model_dump()
+        except ValidationError as exc:
+            raise ClientException(detail=f"Манера письма: {exc.errors()[0]['msg']}") from exc
     if changes.get("avatar_media_id") is not None:
         avatar = await db.get(MediaAsset, changes["avatar_media_id"])
         if avatar is None or avatar.persona_id != persona.id:

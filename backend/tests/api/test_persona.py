@@ -266,3 +266,24 @@ async def test_clone_copies_the_chosen_parts(api: ApiClient, world: World,
     assert bad.status_code == 400
     blank = await api.post(pp(world, "/clone"), json={"name": "  ", "parts": []})
     assert blank.status_code == 400
+
+
+DIMA_MANNER = {"typical_chars": 31, "long_chars": 127, "end_period": 0.02, "lower_start": 0.44,
+               "smile_bracket": 0.14, "emoji": 0.02, "exclaim": 0.01, "burst_max": 4,
+               "words": ["щас", "ну", "ок"], "avoid": ["спс", "оч"],
+               "source": "vera: 10785 своих сообщений"}
+
+
+async def test_her_own_manner_is_saved_checked_and_cleared(api: ApiClient, world: World,
+                                                          db: AsyncSession) -> None:
+    """docs/writing.md «Своя манера»: numbers only, checked; {} clears it."""
+    assert (await api.get(pp(world))).json()["writing"] == {}
+    saved = await api.put(pp(world), json={"writing": DIMA_MANNER})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["writing"] == DIMA_MANNER
+    for broken in ({**DIMA_MANNER, "end_period": 2}, {**DIMA_MANNER, "texts": ["его фраза"]},
+                   {"typical_chars": 31}):
+        assert (await api.put(pp(world), json={"writing": broken})).status_code == 400
+    assert (await api.put(pp(world), json={"writing": {}})).json()["writing"] == {}
+    persona = await db.get(Persona, world.persona_id)
+    assert persona is not None and persona.writing == {}
