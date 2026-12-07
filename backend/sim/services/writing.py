@@ -236,11 +236,11 @@ def humanize(text: str, writing: WritingMode, rng: random.Random) -> str:
     if ((writing.device == Device.PHONE or no_stop) and text.endswith(".")
             and not text.endswith("..")):
         text = text[:-1]
-    if writing.device == Device.PHONE and text:
-        if text[0].isupper() and rng.random() < writing.lowercase_rate:
-            first = text.split(maxsplit=1)[0]
-            if not first[1:2].isupper():                # not an abbreviation like «ОК»
-                text = text[0].lower() + text[1:]
+    if (writing.device == Device.PHONE and text and text[0].isupper()
+            and rng.random() < writing.lowercase_rate):
+        first = text.split(maxsplit=1)[0]
+        if not first[1:2].isupper():                    # not an abbreviation like «ОК»
+            text = text[0].lower() + text[1:]
     if rng.random() < writing.typo_rate:
         text = add_typo(text, rng)
     return text
