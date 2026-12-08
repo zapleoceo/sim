@@ -9,6 +9,7 @@ import json
 from dataclasses import replace
 from datetime import timedelta
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,7 +56,11 @@ def test_the_code_photo_is_what_he_asks_to_see() -> None:
 
 
 async def test_after_a_second_refusal_the_photo_goes(db: AsyncSession, deps: Deps,
-                                                     fakes: Fakes, clock: FixedClock) -> None:
+                                                     fakes: Fakes, clock: FixedClock,
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    # The «phone» may drop a letter with dice seeded by the run id (test order): the caption
+    # goes as written here.
+    monkeypatch.setattr("sim.services.actions.text.humanize", lambda text, writing, rng: text)
     chat = await make_chat(db)
     await add_message(db, chat, "Все еще не хочешь кадр прислать?",
                       at=clock.now() - timedelta(minutes=1))
@@ -73,7 +78,7 @@ async def test_after_a_second_refusal_the_photo_goes(db: AsyncSession, deps: Dep
                                                    Message.direction == Direction.OUT))
     # The phone may put a typo in it (sim/services/writing.py): the kind and the letters.
     [line] = out
-    assert line.kind == MessageKind.TEXT and sorted(line.text) == sorted(ASKED_PHOTO_CAPTION)
+    assert line.kind == MessageKind.TEXT and line.text == ASKED_PHOTO_CAPTION
 
 
 async def test_another_block_still_holds_the_answer(db: AsyncSession, deps: Deps, fakes: Fakes,
