@@ -51,7 +51,7 @@ INTERIOR_CHECK = (
 
 def critic_messages(prompt: str, *, asked: str, task: str, frame: tuple[bytes, str],
                     rooms: Sequence[tuple[bytes, str]], film: str = "",
-                    interior: str = "") -> list[ChatMessage]:
+                    interior: str = "", venue: bool = False) -> list[ChatMessage]:
     text = "\n\n".join([
         f"# Последнее сообщение собеседника\n{asked or '(нет)'}",
         f"# Задание кадра\n{task}",
@@ -62,6 +62,11 @@ def critic_messages(prompt: str, *, asked: str, task: str, frame: tuple[bytes, s
     parts = [ChatPart(text=text), ChatPart(data=frame[0], mime=frame[1])]
     parts += [ChatPart(data=data, mime=mime) for data, mime in rooms]
     system = prompt + INTERIOR_CHECK if interior else prompt
+    if venue:
+        system += ("\nСейчас место не квартира: вместо проверки квартиры проверь именно "
+                   "указанное заведение или его зону по фотографиям этого места. Не принимай "
+                   "фон фотографий лица или костюма за эталон места. Для уличной зоны сверяй "
+                   "видимые ориентиры, мебель, покрытия и их расположение.")
     return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
             ChatMessage(role="user", parts=parts)]
 
@@ -84,12 +89,12 @@ async def check_frame(deps: Deps, *, agent: AgentConfig, asked: str, task: str,
                       frame: tuple[bytes, str], rooms: Sequence[tuple[bytes, str]],
                       chat_id: int | None, reply_run_id: int | None,
                       generation_id: int, film: str = "",
-                      interior: str = "") -> FrameVerdict | None:
+                      interior: str = "", venue: bool = False) -> FrameVerdict | None:
     """None when the critic has no model; the caller applies the selected room policy."""
     if not agent.model:
         return None
     messages = critic_messages(agent.prompt, asked=asked, task=task, frame=frame, rooms=rooms,
-                               film=film, interior=interior)
+                               film=film, interior=interior, venue=venue)
     result = await logged_call(
         deps.sessions, purpose=LlmPurpose.VISION, model=agent.model,
         request={"messages": describe_messages(messages), "task": "frame_critic",

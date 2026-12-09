@@ -6,6 +6,7 @@ same definitions. Times are local wall-clock "HH:MM" in the persona's time zone;
 end is earlier than its start runs past midnight."""
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from typing import Annotated
 
@@ -128,10 +129,20 @@ class Hobby(_Strict):
     frequency: str = Field(default="", max_length=120)
 
 
+def place_label(text: str) -> str:
+    """Case, spacing and punctuation do not distinguish otherwise equal scene labels."""
+    return " ".join(re.findall(r"\w+", text.casefold()))
+
+
 class Place(_Strict):
     name: Name
     kind: str = Field(default="", max_length=60)
     details: str = Field(default="", max_length=1000)
+    media_ids: list[int] = Field(default_factory=list, max_length=6)
+    aliases: list[Name] = Field(default_factory=list, max_length=12)
+
+    def reference_labels(self) -> set[str]:
+        return {label for name in (self.name, *self.aliases) if (label := place_label(name))}
 
 
 Detail = Annotated[str, Field(max_length=300)]
@@ -237,12 +248,29 @@ class PersonaLife(_Strict):
     location: Location = Field(default_factory=Location)
     wardrobe: list[Outfit] = Field(default_factory=list, max_length=40)
 
+    @model_validator(mode="after")
+    def unique_reference_places(self) -> PersonaLife:
+        used: set[str] = set()
+        for place in self.places:
+            if place.media_ids:
+                labels = place.reference_labels()
+                if not labels or labels & used:
+                    raise ValueError("У мест с эталонами должны быть однозначные названия")
+                used.update(labels)
+        return self
+
+    def reference_place(self, scene_place: str) -> Place | None:
+        label = place_label(scene_place)
+        return next((p for p in self.places if p.media_ids and label in p.reference_labels()),
+                    None)
+
     def own_photo_ids(self) -> list[int]:
         """The owner's photos the life points to (wardrobe looks, rooms): private files of
         this persona's library (sim/services/media_library.make_private)."""
         looks = [item.media_id for item in self.wardrobe if item.media_id is not None]
         rooms = [media_id for room in self.home.rooms for media_id in room.media_ids]
-        return list(dict.fromkeys([*looks, *rooms]))
+        venues = [media_id for place in self.places for media_id in place.media_ids]
+        return list(dict.fromkeys([*looks, *rooms, *venues]))
 
     @property
     def empty(self) -> bool:
