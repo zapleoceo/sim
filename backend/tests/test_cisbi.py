@@ -2,11 +2,16 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from litestar.exceptions import ClientException, NotFoundException
+from pydantic import SecretStr
 
 from sim.adapters.cisbi import REGISTER_URL, Registration, register
+from sim.api.routes import clients
 
 
 async def test_register_sends_only_consented_email_and_campaign() -> None:
@@ -71,3 +76,50 @@ async def test_creation_does_not_imply_email(body: dict[str, object], status: st
                             transport=httpx.MockTransport(handle))
     assert result.status == status
     assert not result.email_sent
+
+
+@pytest.mark.parametrize(("persona_id", "consent", "email", "expected"), [
+    (77, True, "test@example.test", NotFoundException),
+    (42, False, "test@example.test", ClientException),
+    (42, True, "invalid", ClientException),
+])
+async def test_route_rejects_other_personas_and_unconfirmed_data(
+    monkeypatch: pytest.MonkeyPatch, persona_id: int, consent: bool,
+    email: str, expected: type[Exception],
+) -> None:
+    monkeypatch.setattr(clients, "get_or_404", AsyncMock(
+        return_value=SimpleNamespace(persona_id=persona_id),
+    ))
+    outside = AsyncMock()
+    monkeypatch.setattr(clients.cisbi, "register", outside)
+    settings = SimpleNamespace(
+        cisbi_marina_persona_id=42, cisbi_api_key=SecretStr("ci-placeholder"),
+    )
+    with pytest.raises(expected):
+        await clients.register_cisbi.fn(
+            1, clients.CisbiRegistrationIn(email=email, consent=consent),
+            None, SimpleNamespace(settings=settings),
+        )
+    outside.assert_not_awaited()
+
+
+async def test_route_returns_receipt_without_partner_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(clients, "get_or_404", AsyncMock(
+        return_value=SimpleNamespace(persona_id=42),
+    ))
+    outside = AsyncMock(return_value=Registration("created", email_sent=True))
+    monkeypatch.setattr(clients.cisbi, "register", outside)
+    settings = SimpleNamespace(
+        cisbi_marina_persona_id=42, cisbi_api_key=SecretStr("ci-placeholder"),
+        cisbi_campaign="test",
+    )
+    receipt = await clients.register_cisbi.fn(
+        1, clients.CisbiRegistrationIn(email=" test@example.test ", consent=True, lang="en"),
+        None, SimpleNamespace(settings=settings),
+    )
+    assert receipt == {"email_sent": True}
+    outside.assert_awaited_once_with(
+        "ci-placeholder", email="test@example.test", lang="en", campaign="test",
+    )
