@@ -9,14 +9,17 @@ suggest clients that may be one person, `/merge` joins two of them, `/distinct` 
 suggestion, `/timeline` is the journal of every chat of the client in one stream."""
 from __future__ import annotations
 
-from typing import Annotated, Any
+import re
+from typing import Annotated, Any, Literal
 
 from litestar import get, patch, post
 from litestar.exceptions import ClientException, NotFoundException
 from litestar.params import Parameter
+from msgspec import Meta, Struct
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sim.adapters import cisbi
 from sim.api import views
 from sim.api.context import AdminContext, ApiContext
 from sim.api.queries import (
@@ -40,6 +43,7 @@ from sim.services.client_merge import ClientMissing, MergeRefused, merge_clients
 Json = dict[str, Any]
 CLIENTS_LIMIT = 1000
 Limit = Annotated[int, Parameter(ge=1, le=200)]
+EMAIL = re.compile(r"[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+", re.ASCII)
 
 
 def passport_changes(data: Any) -> dict[str, Any]:
@@ -199,5 +203,59 @@ async def update_client(client_id: int, data: ClientPatchIn, ctx: ApiContext, db
     return view
 
 
+class CisbiRegistrationIn(Struct, forbid_unknown_fields=True):
+    email: Annotated[str, Meta(min_length=3, max_length=254)]
+    consent: bool
+    lang: Literal["ru", "en"] = "ru"
+
+
+def cisbi_enabled(ctx: ApiContext, client: Client) -> bool:
+    settings = ctx.settings
+    return (
+        settings.cisbi_marina_persona_id > 0
+        and client.persona_id == settings.cisbi_marina_persona_id
+        and bool(settings.cisbi_api_key.get_secret_value())
+    )
+
+
+@get("/clients/{client_id:int}/cisbi")
+async def cisbi_availability(client_id: int, db: AsyncSession, ctx: ApiContext) -> Json:
+    client = await get_or_404(db, Client, client_id, "Клиент")
+    return {"enabled": cisbi_enabled(ctx, client)}
+
+
+@post("/clients/{client_id:int}/cisbi", status_code=201, request_max_body_size=2048)
+async def register_cisbi(
+    client_id: int, data: CisbiRegistrationIn, db: AsyncSession, ctx: ApiContext,
+) -> Json:
+    """The authenticated operator, not an agent, confirms the lead's consent and email."""
+    client = await get_or_404(db, Client, client_id, "Клиент")
+    if not cisbi_enabled(ctx, client):
+        raise NotFoundException(detail="Регистрация CISBI недоступна для этого лида")
+    if not data.consent:
+        raise ClientException(detail="Нужно согласие лида на передачу email в CISBI")
+    email = data.email.strip()
+    if not email.isascii() or not email.isprintable() or not EMAIL.fullmatch(email):
+        raise ClientException(detail="Проверьте адрес электронной почты")
+    result = await cisbi.register(
+        ctx.settings.cisbi_api_key.get_secret_value(),
+        email=email, lang=data.lang, campaign=ctx.settings.cisbi_campaign,
+    )
+    match result.status:
+        case "created":
+            return {"email_sent": result.email_sent}
+        case "already_registered":
+            raise ClientException(detail="Этот email уже зарегистрирован в CISBI", status_code=409)
+        case "invalid_email":
+            raise ClientException(detail="CISBI не принял адрес электронной почты")
+        case "bad_key":
+            raise ClientException(detail="CISBI отклонил ключ партнёра", status_code=503)
+        case _:
+            raise ClientException(
+                detail="CISBI не подтвердил результат. Проверьте список перед повтором.",
+                status_code=502,
+            )
+
+
 ROUTES = [list_clients, get_client, list_matches, client_matches, merge_client,
-          mark_clients_distinct, client_timeline, update_client]
+          mark_clients_distinct, client_timeline, update_client, cisbi_availability, register_cisbi]
