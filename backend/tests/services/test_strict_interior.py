@@ -36,6 +36,8 @@ def test_a_movable_object_does_not_change_the_explicit_room() -> None:
     home = Home(rooms=[Room(name="кабинет"), room])
     assert home_room(home, scene("дома, кухня"), "печатает на ноутбуке") == room
     assert home_room(home, scene("дома, кабинет"), "на ноутбуке в кухне") == room
+    assert home_room(home, scene("дома, кабинет"), "у кухонной мойки") == room
+    assert home_room(home, scene("дома, кабинет"), "laptop in the kitchen") == room
     assert home_room(home, scene("рынок"), "на кухне") is None
 
 

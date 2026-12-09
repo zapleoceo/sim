@@ -71,13 +71,31 @@ def at_home(home: Home, place: str) -> bool:
     return any(word in text for word in HOME_WORDS) or find_room(home, text) is not None
 
 
+# Explicit room names in either language of the pose line; unlike ROOM_WORDS these
+# intentionally exclude objects (desk, kettle, bed), actions, lighting and view subjects.
+ROOM_NAMES: dict[str, tuple[str, ...]] = {
+    "спальн": ("bedroom",),
+    "кухн": ("kitchen",),
+    "ванн": ("bathroom",),
+    "балкон": ("balcony",),
+    "прихож": ("entryway", "hallway", "коридор"),
+    "гостин": ("living room", "lounge"),
+    "кабинет": ("study",),
+}
+
+
 def named_room(home: Home, text: str) -> Room | None:
     """Prefer an explicit room name over movable objects in the same sentence.
     Use whole-word prefixes for inflection, never an unanchored substring."""
     words = re.findall(r"\w+", text.casefold())
     for room in home.rooms:
         name = room.name.casefold()
-        if name and re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text.casefold()):
+        aliases = [name, *(alias for key, values in ROOM_NAMES.items() if key in name
+                           for alias in values)]
+        if any(alias and re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", text.casefold())
+               for alias in aliases):
+            return room
+        if "кухн" in name and any(w.startswith("кухон") for w in words):
             return room
         # Only a simple name can be matched by its stem; "guest room" must not match "room".
         if name.isalpha() and len(name) >= 4 and any(w.startswith(_stem(name)) for w in words):
