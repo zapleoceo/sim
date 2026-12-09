@@ -339,6 +339,13 @@ def _scene_lines(scene: SceneCard, shot: ShotType, *, video: bool, room: Room | 
     lines = [_place_line(scene, room, home)]
     if room is not None:
         lines += [ROOM_FIXED_LINES[key].format(value) for key, value in room.fixed()]
+        if room.strict_reference:
+            lines.append("Treat the room references as one fixed physical set, not inspiration. "
+                         "Keep each piece of furniture, lamp and its mounting point, wall, door, "
+                         "window and the exterior landmarks in the same relation to each other. "
+                         "Do not mirror the set or import backgrounds from person/outfit photos. "
+                         "Only viewpoint, occlusion and lighting may change. Do not invent an "
+                         "unreferenced corner; crop to the documented part if needed.")
     if shot != ShotType.VIEW:            # a view: she is not in it, only the place and light
         lines += [f"⟨She|He⟩ is: {scene.activity}.",
                   f"⟨She|He⟩ wears: {scene.outfit} — exactly this outfit."]

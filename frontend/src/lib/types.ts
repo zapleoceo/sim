@@ -651,6 +651,7 @@ export interface Room {
   window_view: string;
   /** The owner's own photos of this room (private): the image model gets them first. */
   media_ids?: number[];
+  strict_reference?: boolean;
 }
 
 /** Her one apartment (sim/domain/life.Home). */

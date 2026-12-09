@@ -168,6 +168,8 @@ class Room(_Strict):
     # комнаты, очень внимательно её надо тоже использовать»).
     media_ids: list[int] = Field(default_factory=list, max_length=6)
 
+    strict_reference: bool = False  # only explicitly assigned private library photos are canon
+
     def fixed(self) -> list[tuple[str, str]]:
         """(field, value) of the filled fixed parts — layout, lamps, window view — one line
         each."""
