@@ -93,3 +93,32 @@ async def test_room_canon_gates_storage_and_dispatch(
         call = fakes.llm.calls_for(CRITIC_MODEL)[0]
         assert "desk below the window" in call["messages"][1].parts[0].text
         assert "interior_ok" in call["messages"][0].parts[0].text
+
+
+async def test_repeat_selfie_does_not_reuse_generated_room_or_wrong_view(
+        db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock) -> None:
+    persona = await _persona(db)
+    chat = await make_chat(db, persona)
+    face = await make_media(db, persona.id, is_reference=True, storage=fakes.storage, data=b"FACE")
+    library = await make_media(db, persona.id, storage=fakes.storage, data=b"STUDIO")
+    library.private = True
+    room = Room(name="спальня", layout="desk by east wall",
+                lamps="drum floor lamp on the right of the desk",
+                window_view="courtyard brick wall", strict_reference=True, media_ids=[library.id])
+    persona.life = {**persona.life, "home": Home(rooms=[room]).model_dump()}
+    await _day(db, persona, day_plan())
+    clock.at = utc(SATURDAY, "21:40")
+    wrong_view = ('{"ok":true,"interior_ok":false,"anchors":["desk"],'
+                  '"reason":"lake instead of the courtyard"}')
+    fakes.llm.script(CRITIC_MODEL, MATCH, wrong_view, MATCH)
+    for _ in range(2):
+        current = await start_generation(
+            db, persona=persona, chat_id=chat.id, reply_run_id=None, kind=GenerationKind.PHOTO,
+            spec=GenerateSpec(prompt="селфи в спальне", shot="selfie", caption="вечер"))
+        assert await GenerationService(deps).run(current.id) == GenerationStatus.DONE
+        assert (await fresh(db, current)).ref_media_ids == [face.id, library.id]
+    assert len(fakes.image_gen.calls) == 3
+    last = fakes.image_gen.calls[-1]
+    assert "lake instead of the courtyard" in last["prompt"]
+    assert "drum floor lamp on the right of the desk" in last["prompt"]
+    assert last["references"] == [(b"FACE", "image/jpeg"), (b"STUDIO", "image/jpeg")]
