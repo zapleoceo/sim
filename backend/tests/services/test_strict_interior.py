@@ -43,7 +43,7 @@ def test_a_movable_object_does_not_change_the_explicit_room() -> None:
 
 async def test_strict_source_is_scoped_private_and_never_automatic(db: AsyncSession) -> None:
     person = await make_persona(db)
-    other = await make_persona(db)
+    other = await make_persona(db, name="Second test owner")
     anchor = await make_media(db, person.id)
     anchor.private = True
     wrong = await make_media(db, other.id)
