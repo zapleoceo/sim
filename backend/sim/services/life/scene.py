@@ -96,8 +96,12 @@ def default_outfit(local: datetime, indoors: bool, busy: BusyLevel,
 
 def place_details(life: PersonaLife, place: str) -> str:
     """Details of the world's place whose name the slot's place mentions (first match)."""
+    if anchored := life.reference_place(place):
+        return anchored.details
     text = place.lower()
     for item in life.places:
+        if item.media_ids:
+            continue  # anchored descriptions do not leak into partially matching locations
         name = item.name.lower().split("(")[0].strip()
         if name and (name in text or text in name):
             return item.details

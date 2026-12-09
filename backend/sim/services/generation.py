@@ -56,7 +56,7 @@ from sim.services.deps import Deps
 from sim.services.frame_critic import FIX_LINE, UNREADABLE, check_frame
 from sim.services.generation_state import IN_PROGRESS
 from sim.services.life.films import film_shelf, film_words
-from sim.services.life.home import home_room
+from sim.services.life.home import at_home, home_room
 from sim.services.life.store import load_life
 from sim.services.llm_log import logged_call
 from sim.services.media_library import ROOM_REF, add_media, normalize_tags
@@ -275,6 +275,7 @@ class _Job:
     room_refs: int                  # the last references are the photos of her room
     film: str = ""                  # the film she saw the other day: what a screen shows
 
+    venue_refs: bool = False        # the canonical set is not the persona’s home
     interior: str = ""              # selected strict set description; otherwise ordinary QA
     reference_error: bool = False  # strict anchor unavailable/read error; no model call
 
@@ -356,7 +357,7 @@ class GenerationService:
             try:
                 verdict = await check_frame(
                     self.deps, agent=job.critic_agent, asked=job.asked, task=job.task,
-                    film=job.film, interior=job.interior,
+                    film=job.film, interior=job.interior, venue=job.venue_refs,
                     frame=await self.deps.tools.image_for_model(photo.data, photo.mime),
                     rooms=job.rooms(), chat_id=job.chat_id, reply_run_id=job.reply_run_id,
                     generation_id=job.id)
@@ -399,8 +400,15 @@ class GenerationService:
             scene = life.scene() if life.has_life else None
             identity = list(generation.ref_media_ids or [])
             room = home_room(life.life.home, scene, generation.prompt)
+            venue = (life.life.reference_place(scene.place)
+                     if scene is not None and room is None
+                     and not at_home(life.life.home, scene.place) else None)
             interior = ""
-            if room is not None and room.strict_reference:
+            if venue is not None:
+                interior = f"{venue.name}\n{venue.details}"
+                rooms = await canonical_room_ids(session, persona.id, venue.media_ids,
+                                                 generation.prompt)
+            elif room is not None and room.strict_reference:
                 interior = "\n".join([room.name, room.details,
                                       *(f"{k}: {v}" for k, v in room.fixed())])
                 rooms = await canonical_room_ids(session, persona.id, room.media_ids,
@@ -435,7 +443,9 @@ class GenerationService:
                                 **({"camera": camera.hold.value, "camera_reason": camera.reason}
                                    if spoken else {}),
                                 **({"room": room.name} if room is not None else {}),
-                                **({"canonical_room_ids": rooms} if interior else {})}
+                                **({"canonical_room_ids": rooms} if interior and not venue else {}),
+                                **({"canonical_place": venue.name, "canonical_place_ids": rooms}
+                                   if venue else {})}
             generation.ref_media_ids = identity + outfit + continuity + rooms
             reference_error = False
             try:
@@ -456,22 +466,34 @@ class GenerationService:
             if generation.kind in VIDEO_KINDS:
                 # A provider switch affects new jobs, not already queued video jobs.
                 video_agent = replace(video_agent, model=generation.model)
+            venue_note = ""
+            if venue is not None:
+                first = 1 + len(identity) + len(outfit) + len(continuity)
+                venue_note = (
+                    f"\nVenue: {venue.name}. Approved location photos are reference images "
+                    f"{first}–{first + len(rooms) - 1}; copy their fixed setting only, not "
+                    "people, outfits, or any assumed event. This is the named venue, not home. "
+                    "Keep the furniture, placement, fixtures, openings and visible surroundings "
+                    "consistent. Crop to documented surroundings if necessary.")
             return _Job(
                 id=generation.id, kind=generation.kind, persona_id=generation.persona_id,
                 chat_id=generation.chat_id, reply_run_id=generation.reply_run_id,
                 image_prompt=media_prompt(
                     stage="image", appearance=persona.appearance, identity_refs=len(identity),
                     outfit_refs=len(outfit), continuity_refs=len(continuity),
-                    continuity_same_place=here, room_refs=len(rooms), **prompt_args),
+                    continuity_same_place=here, room_refs=len(rooms), **prompt_args) + venue_note,
                 video_prompt=media_prompt(
                     stage="video", speech=generation.speech or "",
                     language=persona.language or "",
                     round_note=generation.kind == GenerationKind.VIDEO_NOTE, camera=camera,
-                    **prompt_args),
+                    **prompt_args) + (
+                        "\nKeep the named venue and its fixed details exactly as in the first "
+                        "frame." if venue else ""),
                 caption=generation.caption, tags=list(generation.tags or []),
                 image_agent=agent_config(persona, AgentKey.IMAGE),
                 video_agent=video_agent,
                 references=refs,
+                venue_refs=venue is not None,
                 critic_agent=replace(critic, prompt=render_prompt(
                     critic.prompt, name=persona.name, gender=persona.gender)),
                 asked=await last_asked(session, generation),

@@ -629,6 +629,10 @@ export interface Place {
   name: string;
   kind: string;
   details: string;
+  /** Whole scene-place labels only. */
+  aliases?: string[];
+  /** Private photos of this venue or zone; not face references. */
+  media_ids?: number[];
 }
 
 /** Constant details of her look (sim/domain/life.Look). */
