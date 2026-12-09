@@ -163,14 +163,15 @@ def planner_messages(persona: Persona, day: date, *, history: Mapping[date, Pers
         blocks.append(f"# Кто ⟨она|он⟩\n{persona.prompt.strip()[:PROMPT_CHARS]}")
     if not life.location.empty:
         blocks.append(f"# Где ⟨она|он⟩ живёт\n{life.location.line()}")
-    blocks.append("# День, который нужно спланировать\n"
-                  + " ".join(date_facts(day, life.location)))
     blocks.append(routine_block(life))
     if life.wardrobe:
         blocks.append("# Гардероб (имя: что надето — где носит)\n" + "\n".join(
             f"- {one_line(item.name)}: {one_line(item.outfit)}"
             + (f" — {one_line(item.occasions)}" if item.occasions.strip() else "")
             for item in life.wardrobe) + f"\n\n{WARDROBE_RULE}")
+    # The clock changes every plan. Keep routine and wardrobe before the first varying date.
+    blocks.append("# День, который нужно спланировать\n"
+                  + " ".join(date_facts(day, life.location)))
     if arcs:
         blocks.append("# ⟨Её|Его⟩ истории сейчас (arc_id: название — суть. стадия)\n" + "\n".join(
             f"- {arc.id}: {arc.title} — {one_line(arc.summary)} Сейчас: {one_line(arc.stage)}"
@@ -195,12 +196,15 @@ def planner_messages(persona: Persona, day: date, *, history: Mapping[date, Pers
     if canon:
         blocks.append("# Что ⟨она|он⟩ уже ⟨рассказывала|рассказывал⟩ о себе (не противоречь)\n"
                       + "\n".join(f"- {one_line(fact)}" for fact in canon))
-    rule = "пустая строка."
-    if summary_day is not None:
-        rule = (f"2–3 предложения от третьего лица о том, как прошёл {human_date(summary_day)} "
-                "(день в блоке «Последние дни»), по его событиям и подробностям.")
-    system = render_prompt(agent_config(persona, AgentKey.LIFE).prompt, name=persona.name,
-                           ambience=", ".join(a.value for a in Ambience), summary_rule=rule)
+    template = agent_config(persona, AgentKey.LIFE).prompt
+    rule = ("Если дата итога не задана — пустая строка. Иначе 2–3 предложения от третьего "
+            "лица о том, как прошёл указанный день из блока «Последние дни», по его событиям "
+            "и подробностям. Дата итога дана в конце задания.")
+    if "{summary_rule}" in template:
+        target = human_date(summary_day) if summary_day is not None else "не задана"
+        blocks.append(f"# Дата итога (yesterday_summary)\n{target}")
+    system = render_prompt(template, name=persona.name, summary_rule=rule,
+                           ambience=", ".join(a.value for a in Ambience))
     # Gender markers of the prompt and the blocks take the persona's form (docs/context.md).
     return [ChatMessage(role="system", parts=[ChatPart(text=gendered(system, persona.gender))]),
             ChatMessage(role="user", parts=[ChatPart(

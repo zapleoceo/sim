@@ -6,7 +6,6 @@ and a reason, and the caller falls back."""
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -21,6 +20,7 @@ from sim.domain.enums import LlmPurpose
 from sim.ports import ChatMessage, ChatPart, LlmPort
 from sim.services.attention.decide import parse_plan
 from sim.services.llm_log import describe_messages, logged_call
+from sim.services.prompt_json import prompt_json
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ class AgentAnswer:
 def attention_messages(persona: Persona, payload: dict[str, Any]) -> list[ChatMessage]:
     system = render_prompt(agent_config(persona, AgentKey.ATTENTION).prompt, name=persona.name,
                            gender=persona.gender)
-    user = json.dumps(payload, ensure_ascii=False, indent=1)
+    user = prompt_json(payload)
     return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
             ChatMessage(role="user", parts=[ChatPart(text=user)])]
 
