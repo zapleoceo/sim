@@ -52,8 +52,14 @@ def describe_result(result: Any) -> dict[str, Any]:
     if duration is not None:
         response["duration_s"] = duration
     usage = getattr(result, "usage", None)
-    if isinstance(usage, Usage) and usage.job_id:
-        response["job_id"] = usage.job_id
+    if isinstance(usage, Usage):
+        if usage.job_id:
+            response["job_id"] = usage.job_id
+        # Absence is unknown; explicit zero is a real Broker-reported zero. Do not log raw.
+        for key in ("cache_read_tokens", "cache_write_tokens"):
+            value = getattr(usage, key)
+            if value is not None:
+                response[key] = value
     return response
 
 

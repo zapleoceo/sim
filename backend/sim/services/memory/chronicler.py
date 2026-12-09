@@ -36,6 +36,7 @@ from sim.services.context.window import day_bounds
 from sim.services.deps import Deps
 from sim.services.llm_log import describe_messages, logged_call
 from sim.services.plan_check import extract_json
+from sim.services.prompt_json import prompt_json
 
 log = logging.getLogger(__name__)
 
@@ -75,7 +76,7 @@ def chronicler_messages(writer: Writer, payload: dict[str, Any]) -> list[ChatMes
     system = render_prompt(writer.agent.prompt, name=writer.persona_name, gender=writer.gender)
     return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
             ChatMessage(role="user", parts=[ChatPart(
-                text=json.dumps(payload, ensure_ascii=False))])]
+                text=prompt_json(payload))])]
 
 
 async def ask_chronicler(deps: Deps, writer: Writer, payload: dict[str, Any]) -> Digest:
