@@ -115,7 +115,8 @@ async def test_planner_plans_a_day_moves_an_arc_and_sums_up_yesterday(
     # The planner's prompt (registry default) is the system message, placeholders filled.
     system = call["messages"][0].parts[0].text or ""
     assert "Марина" in system and "outfit" in system and "{" + "ambience}" not in system
-    assert "2–3 предложения от третьего лица" in system and "20 ноября" in system
+    assert "2–3 предложения от третьего лица" in system and "20 ноября" not in system
+    assert prompt.endswith("# Дата итога (yesterday_summary)\n20 ноября 2026")
     assert (call["max_tokens"], call["key_tier"]) == (6000, "auto")
     assert call["json_schema"]["title"] == "DayPlan"
     [row] = await all_rows(db, select(PersonaDay).where(PersonaDay.day == SUNDAY))

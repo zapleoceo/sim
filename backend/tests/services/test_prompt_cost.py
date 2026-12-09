@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 from datetime import date
-from os.path import commonprefix
 
 import pytest
 
@@ -32,8 +31,9 @@ def test_planner_dates_do_not_invalidate_routine_or_wardrobe() -> None:
     assert first[1].endswith("4 декабря 2026")
     assert next_day[1].endswith("5 декабря 2026")
     assert no_summary[1].endswith("не задана")
-    common = commonprefix([first[1], next_day[1]])
-    assert "# ТВОЙ РАСПОРЯДОК" in common
+    static, day_heading, _ = first[1].partition("# День, который нужно спланировать")
+    assert day_heading and next_day[1].startswith(static + day_heading)
+    assert "# ТВОЙ РАСПОРЯДОК" in static
     assert "5 декабря 2026" in first[1] and "6 декабря 2026" in next_day[1]
     assert "5 декабря 2026" not in first[0]
     changed = planner_parts(6, 5, life={"places": [{"name": "changed fixture"}]})
@@ -55,7 +55,8 @@ def test_compact_attention_preserves_history_order_line_breaks_and_empty_values(
     pretty = json.dumps(payload, ensure_ascii=False, indent=1)
     assert json.loads(msg) == payload and msg == prompt_json(payload)
     assert list(json.loads(msg)) == list(payload)
-    assert estimate_tokens(msg) < estimate_tokens(pretty)
+    assert (len(pretty), len(msg)) == (634, 415)
+    assert (estimate_tokens(pretty), estimate_tokens(msg)) == (182, 119)
     # Input data cannot acquire a system role through serialization.
     fresh = {**payload, "chats": [{"chat_id": 9, "lines": ["ежедневник"]}]}
     assert json.loads(prompt_json(fresh)) == fresh
