@@ -8,6 +8,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from sim.domain.reply_schema import compact_media_union
+
 MAX_CALL_DELAY_MIN = 720
 
 
@@ -210,6 +212,7 @@ def reply_plan_schema() -> dict[str, Any]:
     `messages` out of 9 of 11 turns on 2026-12-05 (she «answered» in `next.why` and sent
     nothing); with nothing required it left `next` out of all six first reviews."""
     schema = ReplyPlan.model_json_schema()
+    compact_media_union(schema)
     field = schema["properties"]["next"]
     field.pop("anyOf", None)
     field["$ref"] = "#/$defs/NextSpec"
