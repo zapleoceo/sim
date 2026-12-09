@@ -7,6 +7,7 @@ from typing import Literal
 import httpx
 
 REGISTER_URL = "https://cisbi.com/backend-api/v1/partner/register"
+USER_AGENT = "Integration/1.0"
 
 RegisterStatus = Literal["created", "already_registered", "invalid_email", "bad_key", "unknown"]
 
@@ -33,7 +34,11 @@ async def register(
         async with httpx.AsyncClient(
             timeout=5.0, follow_redirects=False, trust_env=False, transport=transport,
         ) as client:
-            response = await client.post(REGISTER_URL, headers={"X-API-Key": api_key}, json=body)
+            response = await client.post(
+                REGISTER_URL,
+                headers={"X-API-Key": api_key, "User-Agent": USER_AGENT},
+                json=body,
+            )
     except httpx.RequestError:
         return Registration("unknown")
     match response.status_code:

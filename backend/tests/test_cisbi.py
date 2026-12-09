@@ -19,6 +19,7 @@ async def test_register_sends_only_consented_email_and_campaign() -> None:
         assert str(request.url) == REGISTER_URL
         assert request.method == "POST"
         assert request.headers["X-API-Key"] == "ci-placeholder"
+        assert request.headers["User-Agent"] == "Integration/1.0"
         assert json.loads(request.content) == {
             "email": "test@example.test", "lang": "en", "subId": "ci-only",
         }
