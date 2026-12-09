@@ -23,6 +23,7 @@ import { clientName, positiveInt } from '@/lib/utils';
 import { leadsApi, useUpdateClient } from './api';
 import { ClientAiSwitch } from './client-ai-switch';
 import { ClientFeed } from './client-feed';
+import { CisbiRegistrationForm } from './cisbi-registration';
 import { ClientMatches, MessengerIcons } from './client-matches';
 import { MergeWithButton } from './merge-with';
 import { DaysTab } from './days-tab';
@@ -152,6 +153,7 @@ function LeadCard({ client }: { client: ClientDetail }) {
               <Section id="profile" title="Профиль">
                 <ProfileForm client={client} />
               </Section>
+              <CisbiRegistrationForm key={client.id} clientId={client.id} />
               <Section id="chats" title="Чаты">
                 {client.chats.length === 0 ? (
                   <EmptyState icon={MessagesSquare} title="Чатов нет" className="py-4" />

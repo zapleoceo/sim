@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     static_dir: str = "/app/static"
     session_ttl_h: int = 72
     cookie_secure: bool = True
+
+    # CISBI partner registration is disabled unless both key and exact Marina ID are supplied.
+    cisbi_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    cisbi_marina_persona_id: int = Field(default=0, ge=0)
+    cisbi_campaign: str = Field(default="", max_length=128)
 
     broker_url: str = "https://aib.zapleo.com"
     broker_project_key: str = ""
