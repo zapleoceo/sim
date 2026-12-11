@@ -91,6 +91,8 @@ async def test_only_scene_binds_the_nonhome_set(
 @pytest.mark.parametrize(("reply", "expected", "attempts"), [
     ('{"ok":true,"interior_ok":true,"anchors":["bench"],"light_ok":false,'
      '"light_evidence":"direct light from a solid unlit wall"}', GenerationStatus.FAILED, 2),
+    ('{"ok":true,"interior_ok":true,"anchors":["bench"],"light_ok":true,'
+     '"light_evidence":"Не знаю, источник не подтверждён"}', GenerationStatus.FAILED, 2),
     (MATCH, GenerationStatus.FAILED, 1),
     ('{"ok":true,"interior_ok":true,"anchors":["bench"],"light_ok":true,'
      '"light_evidence":"window matches nose shadow"}', GenerationStatus.DONE, 1),

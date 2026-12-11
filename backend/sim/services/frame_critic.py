@@ -10,6 +10,7 @@ for «кадр где актёры», «Последнее фото вообще
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 
 from pydantic import BaseModel, Field, StrictBool, ValidationError
@@ -44,12 +45,25 @@ class VenueLightVerdict(InteriorVerdict):
     light_evidence: str = Field(max_length=350)
 
 
+# The typed flag is not enough when the critic explicitly disclaims its evidence.
+_UNCONFIRMED_LIGHT = re.compile(
+    r"\b(?:unknown|un(?:confirmed|verified|identified)|uncertain|maybe"
+    r"|(?:not|cannot\s+be)\s+(?:known|confirmed|verified|identified|determined)"
+    r"|(?:can(?:not|['’]t)|could\s+not)\s+(?:confirm|verify|identify|determine)"
+    r"|(?:do\s+not|don['’]t)\s+know|не\s+зна(?:ю|ем|ємо)|не\s+уверен\w*"
+    r"|не\s*подтвержден\w*|не\s*підтверджен\w*|неизвест\w*|невідом\w*"
+    r"|не\s+(?:могу|удалось|можна|вдалося)\s+(?:подтвердить|підтвердити)"
+    r"|возможно|можливо)\b",
+)
+
+
 LIGHT_CHECK = (
     "\nПроверь направление ключевого света по эталонам места и описанию. "
     "Глухая стена без окна или светильника не может быть источником прямого света; "
     "не приписывай ей свет или вспышку камеры. Рассеянный отражённый свет не равен "
     "направленному свету в лицо. Если геометрию источника нельзя подтвердить, "
-    "не подтверждай кадр. Добавь в JSON light_ok (true/false) и light_evidence "
+    "ставь light_ok=false, даже если остальной кадр верен. "
+    "Добавь в JSON light_ok (true/false) и light_evidence "
     "(конкретный источник, его положение и согласованность со светотенью; не догадка)."
 )
 
@@ -98,7 +112,9 @@ def parse_frame_verdict(text: str, *, strict: bool = False,
         if strict:
             checked = (VenueLightVerdict if check_light else InteriorVerdict).model_validate(data)
             if isinstance(checked, VenueLightVerdict) and (
-                not checked.light_ok or not checked.light_evidence.strip()
+                not checked.light_ok
+                or not checked.light_evidence.strip()
+                or _UNCONFIRMED_LIGHT.search(checked.light_evidence.casefold().replace("ё", "е"))
             ):
                 checked.ok = False
                 checked.reason = checked.reason or "не подтверждён источник света"
