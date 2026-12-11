@@ -119,3 +119,47 @@ async def test_opt_in_venue_lighting_gates_delivery(
     assert all(zone["lighting_reference"] in c["prompt"] for c in fakes.image_gen.calls)
     assert bool(current.result_media_id) == (expected == GenerationStatus.DONE)
     assert bool(fakes.tasks.of("send")) == (expected == GenerationStatus.DONE)
+
+
+@pytest.mark.parametrize(("scene_place", "canonical_place", "uses_light"), [
+    ("Cafe Linden / Table 22", "Cafe Linden / Table 22", True),
+    ("  СТОЛ №22 КАФЕ ЛИПА  ", "Cafe Linden / Table 22", True),
+    ("Cafe Linden", None, False),
+    ("Cafe Linden / Terrace", "Cafe Linden / Terrace", False),
+])
+async def test_light_evidence_follows_exact_scene_zone_not_the_action_text(
+        db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock,
+        scene_place: str, canonical_place: str | None, uses_light: bool) -> None:
+    person = await _persona(db)
+    chat = await make_chat(db, person)
+    table_photo = await make_media(db, person.id, storage=fakes.storage, data=b"TABLE_22")
+    terrace_photo = await make_media(db, person.id, storage=fakes.storage, data=b"TERRACE")
+    table_photo.private = terrace_photo.private = True
+    lighting = "daytime key from the east window; west wall unlit"
+    person.life = {**person.life, "places": [
+        {"name": "Cafe Linden / Table 22", "aliases": ["Стол №22 кафе Липа"],
+         "media_ids": [table_photo.id], "lighting_reference": lighting},
+        {"name": "Cafe Linden / Terrace", "media_ids": [terrace_photo.id]},
+    ]}
+    events = day_plan()
+    events[3] = events[3].model_copy(update={"place": scene_place})
+    await _day(db, person, events)
+    clock.at = utc(SATURDAY, "12:00")
+    # Legacy critic reply lacks light evidence and should fail only for the opted-in table.
+    fakes.llm.script(CRITIC_MODEL, MATCH if canonical_place else '{"ok":true}')
+    generation = await start_generation(
+        db, persona=person, chat_id=chat.id, reply_run_id=None, kind=GenerationKind.PHOTO,
+        spec=GenerateSpec(prompt="Сделай портрет за столом №22 кафе Липа", shot="selfie", caption="проверка"))
+    expected = GenerationStatus.FAILED if uses_light else GenerationStatus.DONE
+    assert await GenerationService(deps).run(generation.id) == expected
+    current = await fresh(db, generation)
+    assert current.scene.get("canonical_place") == canonical_place
+    expected_refs = [table_photo.id] if uses_light else [terrace_photo.id]
+    assert current.scene.get("canonical_place_ids") == (expected_refs if canonical_place else None)
+    [img] = fakes.image_gen.calls
+    assert (lighting in img["prompt"]) == uses_light
+    [review] = fakes.llm.calls_for(CRITIC_MODEL)
+    messages = review["messages"]
+    assert ("light_evidence" in messages[0].parts[0].text) == uses_light
+    assert (lighting in messages[1].parts[0].text) == uses_light
+    assert bool(fakes.tasks.of("send")) == (not uses_light)
