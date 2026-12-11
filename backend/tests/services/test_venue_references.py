@@ -86,3 +86,36 @@ async def test_only_scene_binds_the_nonhome_set(
         [review] = fakes.llm.calls_for(CRITIC_MODEL)
         assert "место не квартира" in review["messages"][0].parts[0].text
         assert review["messages"][1].parts[-1].data == b"PLACE"
+
+
+@pytest.mark.parametrize(("reply", "expected", "attempts"), [
+    ('{"ok":true,"interior_ok":true,"anchors":["bench"],"light_ok":false,'
+     '"light_evidence":"direct light from a solid unlit wall"}', GenerationStatus.FAILED, 2),
+    (MATCH, GenerationStatus.FAILED, 1),
+    ('{"ok":true,"interior_ok":true,"anchors":["bench"],"light_ok":true,'
+     '"light_evidence":"window matches nose shadow"}', GenerationStatus.DONE, 1),
+])
+async def test_opt_in_venue_lighting_gates_delivery(
+        db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock,
+        reply: str, expected: GenerationStatus, attempts: int) -> None:
+    person = await _persona(db)
+    chat = await make_chat(db, person)
+    anchor = await make_media(db, person.id, storage=fakes.storage, data=b"ZONE")
+    anchor.private = True
+    zone = {"name": "Synthetic venue", "media_ids": [anchor.id],
+            "lighting_reference": "window at right; solid wall in front has no light"}
+    person.life = {**person.life, "places": [zone]}
+    events = day_plan()
+    events[3] = events[3].model_copy(update={"place": zone["name"]})
+    await _day(db, person, events)
+    clock.at = utc(SATURDAY, "12:00")
+    fakes.llm.script(CRITIC_MODEL, *([reply] * attempts))
+    generation = await start_generation(
+        db, persona=person, chat_id=chat.id, reply_run_id=None, kind=GenerationKind.PHOTO,
+        spec=GenerateSpec(prompt="портрет за столом", shot="selfie", caption="проверка"))
+    assert await GenerationService(deps).run(generation.id) == expected
+    current = await fresh(db, generation)
+    assert len(fakes.image_gen.calls) == attempts
+    assert all(zone["lighting_reference"] in c["prompt"] for c in fakes.image_gen.calls)
+    assert bool(current.result_media_id) == (expected == GenerationStatus.DONE)
+    assert bool(fakes.tasks.of("send")) == (expected == GenerationStatus.DONE)
