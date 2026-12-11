@@ -149,7 +149,8 @@ async def test_light_evidence_follows_exact_scene_zone_not_the_action_text(
     fakes.llm.script(CRITIC_MODEL, MATCH if canonical_place else '{"ok":true}')
     generation = await start_generation(
         db, persona=person, chat_id=chat.id, reply_run_id=None, kind=GenerationKind.PHOTO,
-        spec=GenerateSpec(prompt="Сделай портрет за столом №22 кафе Липа", shot="selfie", caption="проверка"))
+        spec=GenerateSpec(prompt="Сделай портрет за столом №22 кафе Липа", shot="selfie",
+                          caption="проверка"))
     expected = GenerationStatus.FAILED if uses_light else GenerationStatus.DONE
     assert await GenerationService(deps).run(generation.id) == expected
     current = await fresh(db, generation)
