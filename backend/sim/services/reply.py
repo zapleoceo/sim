@@ -345,6 +345,8 @@ class ReplyService:
             persona = await session.get(Persona, chat.persona_id)
             client = await session.get(Client, chat.client_id)
             ctx = await self.builder.for_reply(session, chat_id)
+            # The same owner check as `run` (Dot #8689): his preview follows his real path.
+            owner = await is_owner_chat(session, self.deps.settings, chat)
             run = ReplyRun(chat_id=chat_id, context=ctx.snapshot)
             session.add(run)
             await session.flush()
@@ -356,7 +358,7 @@ class ReplyService:
         ctx = replace(ctx, messages=[*ctx.messages[:-1], _message("user", user)],
                       client_lines=[*ctx.client_lines, line])
         turn = _Turn(run_id=run.id, chat_id=chat_id, persona=persona, ctx=ctx,
-                     last_in_message_id=DRY_MESSAGE_ID)
+                     last_in_message_id=DRY_MESSAGE_ID, owner=owner)
         return await self._decide(turn)
 
     async def _decide(self, turn: _Turn) -> _Decision:

@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.clock import FixedClock
@@ -100,3 +101,35 @@ def test_the_guard_is_off_only_in_his_chat() -> None:
     assert needs_guard(silent, turn(owner=False))              # silence to his question
     assert not needs_guard(silent, turn(owner=False, last_in=None))   # she writes first
     assert needs_guard(PLAN, turn(owner=True), owner_guard=True)      # SIM_OWNER_GUARD=true
+
+
+@pytest.mark.parametrize(("owner_tg", "owner_guard", "checked"), [
+    (OWNER_TG, False, False), (OWNER_TG, True, True), ("999", False, True)],
+    ids=["his-chat-guard-off", "his-chat-guard-on", "another-chat"])
+async def test_the_preview_takes_the_same_guard_path_as_the_real_turn(
+        db: AsyncSession, deps: Deps, owner_tg: str, owner_guard: bool, checked: bool,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dot #8689: `dry_decide` (the preview, sim.tools.dry_turns) knew nothing of the owner, so
+    his chat was checked there and not in the real turn."""
+    persona = await make_persona(db)
+    chat = await make_chat(db, persona, external_id=OWNER_TG)
+    owned_deps = owned(deps, persona, owner=owner_tg)
+    owned_deps = replace(owned_deps, settings=owned_deps.settings.model_copy(
+        update={"owner_guard": owner_guard}))
+    service = ReplyService(owned_deps)
+    guarded: list[int] = []
+
+    async def plan(turn: Any, messages: Any) -> tuple[ReplyPlan, str]:
+        return PLAN, "{}"
+
+    async def check(**kwargs: Any) -> Any:
+        guarded.append(kwargs["chat_id"])
+        return SimpleNamespace(ok=True, model_dump=lambda: {"ok": True, "reason": ""})
+
+    monkeypatch.setattr(service, "_plan", plan)
+    monkeypatch.setattr(service.guard, "check", check)
+
+    decision = await service.dry_decide(chat.id, "ты где?")
+
+    assert decision.plan == PLAN
+    assert guarded == ([chat.id] if checked else [])
