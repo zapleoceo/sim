@@ -28,7 +28,7 @@ import logging
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
@@ -83,10 +83,15 @@ from sim.telegram.calls.backend import (
     OutgoingCall,
 )
 from sim.telegram.calls.bridge import AudioBridge, Outcome
+from sim.telegram.calls.recall import RECALL_RULE, RECALL_TOOL, CallRecall
 from sim.telegram.calls.recording import CallRecorder
 from sim.telegram.calls.tempo import TempoFactory, ffmpeg_tempo
 
 log = logging.getLogger(__name__)
+# Facts from Vera for the owner's own call (docs/memory.md, «Звонок»): one look-up while the
+# phone rings and, with `call_live_recall`, one for each `recall` of the model; each bounded by
+# its own timeout (sim.services.memory.life.call_facts).
+CallFacts = Callable[[Any], Awaitable[str]]
 
 ACTORS = {CallDirection.IN: "client", CallDirection.OUT: PERSONA_ACTOR}   # who called
 NO_ANSWER_TEXT_S = (60.0, 240.0)       # after a missed call of hers she texts within minutes
@@ -195,6 +200,7 @@ class CallService:
         uniform: Callable[[float, float], float] | None = None,
         tempo: TempoFactory | None = ffmpeg_tempo,
         tools: MediaToolsPort | None = None, storage: MediaStoragePort | None = None,
+        memory: CallFacts | None = None,
     ) -> None:
         self.sessions = sessions
         self.settings = settings
@@ -209,6 +215,7 @@ class CallService:
         self.tempo = tempo
         self.tools = tools
         self.storage = storage
+        self.memory = memory
 
     # --- the call ------------------------------------------------------------------------
 
@@ -224,16 +231,17 @@ class CallService:
             if ring.life_busy:
                 await self.write_later(ring)
             return ring.status
+        facts = self.look_up(ring.context)
         low, high = sorted((self.settings.call_ring_min_s, self.settings.call_ring_max_s))
         await self.sleep(max(0.0, self.uniform(low, high)))
         if call.ended:
+            drop(facts)
             return await self.close(ring, CallStatus.MISSED, error="the caller hung up first")
-        ctx = ring.context
+        ctx = await self.with_facts(ring.context, facts)
         max_seconds = int(getattr(ctx, "max_seconds", 0) or self.settings.call_max_seconds)
+        recall = self.recall_for(ctx)
         try:
-            session = await self.live.open(
-                model=ctx.model, system=ctx.system, voice=ctx.voice, language=ctx.language,
-                greeting=ctx.greeting, max_seconds=max_seconds, key_tier=ctx.key_tier)
+            session = await self.open_live(ctx, max_seconds, recall)
         except Exception as exc:
             await call.decline()
             return await self.close(ring, CallStatus.FAILED, error=f"live: {short(exc)}")
@@ -245,7 +253,7 @@ class CallService:
         except Exception as exc:
             await self.finish_live(session)
             return await self.close(ring, CallStatus.FAILED, error=f"answer: {short(exc)}")
-        return await self.talk(ring, call, session, max_seconds)
+        return await self.talk(ring, call, session, max_seconds, recall)
 
     async def dial(self, contact_id: int, backends: Mapping[int, CallBackend]) -> CallStatus | None:
         """Her call of a started planned contact, to the end; None = it was not placed (the
@@ -259,26 +267,62 @@ class CallService:
             return await self.close(ring, CallStatus.FAILED,
                                     error="calls of this account are not connected")
         call: OutgoingCall | None = None
+        facts = self.look_up(ring.context)
         try:
             call = await backend.dial(peer)
             await call.ring(RING_OUT_S)
         except NoAnswer as exc:
+            drop(facts)
             status = CallStatus.MISSED if exc.reason == "no_answer" else CallStatus.DECLINED
             return await self.close(ring, status, error=None, end_reason=exc.reason)
         except Exception as exc:
+            drop(facts)
             if call is not None:
                 await call.hangup()
             return await self.close(ring, CallStatus.FAILED, error=f"dial: {short(exc)}")
-        ctx = ring.context
+        ctx = await self.with_facts(ring.context, facts)
         max_seconds = int(getattr(ctx, "max_seconds", 0) or self.settings.call_max_seconds)
+        recall = self.recall_for(ctx)
         try:
-            session = await self.live.open(
-                model=ctx.model, system=ctx.system, voice=ctx.voice, language=ctx.language,
-                greeting=ctx.greeting, max_seconds=max_seconds, key_tier=ctx.key_tier)
+            session = await self.open_live(ctx, max_seconds, recall)
         except Exception as exc:
             await call.hangup()
             return await self.close(ring, CallStatus.FAILED, error=f"live: {short(exc)}")
-        return await self.talk(ring, call, session, max_seconds)
+        return await self.talk(ring, call, session, max_seconds, recall)
+
+    def recall_for(self, ctx: Any) -> CallRecall | None:
+        """The `recall` tool, only for a call that may see his memory (`ctx.facts`)."""
+        ask, memory = getattr(ctx, "facts", None), self.memory
+        if ask is None or memory is None or not self.settings.call_live_recall:
+            return None
+        return CallRecall(lambda query: memory(replace(ask, query=query, spoken=True)))
+
+    async def open_live(self, ctx: Any, max_seconds: int,
+                        recall: CallRecall | None) -> LiveSession:
+        extra: dict[str, Any] = {} if recall is None else {"tools": [RECALL_TOOL]}
+        return await self.live.open(
+            model=ctx.model, system=ctx.system + (RECALL_RULE if recall else ""),
+            voice=ctx.voice, language=ctx.language, greeting=ctx.greeting,
+            max_seconds=max_seconds, key_tier=ctx.key_tier, **extra)
+
+    def look_up(self, ctx: Any) -> asyncio.Task[str] | None:
+        """Facts from Vera for the owner's own call, looked up while the phone rings: the
+        answer does not wait for them (docs/memory.md, «Звонок»)."""
+        ask = getattr(ctx, "facts", None)
+        if ask is None or self.memory is None:
+            return None
+        return asyncio.create_task(self.memory(ask))
+
+    async def with_facts(self, ctx: Any, task: asyncio.Task[str] | None) -> Any:
+        """The call prompt with the facts found, or as it was: a look-up never fails a call."""
+        if task is None:
+            return ctx
+        try:
+            pack = await task
+        except Exception as exc:
+            log.info("call facts dropped: %s", type(exc).__name__)
+            return ctx
+        return replace(ctx, system=f"{ctx.system}\n\n{pack}") if pack else ctx
 
     async def place(self, contact_id: int) -> tuple[Ring, int, Peer] | None:
         """Checks and records her call (the `call` row, ringing) for a started contact:
@@ -363,7 +407,7 @@ class CallService:
             log.exception("call %s: phone check after the call not queued", ring.call_id)
 
     async def talk(self, ring: Ring, call: CallAudio, session: LiveSession,
-                   max_seconds: int) -> CallStatus:
+                   max_seconds: int, recall: CallRecall | None = None) -> CallStatus:
         started_at, started = self.clock.now(), self.mono()
         await self.mark_active(ring.call_id, started_at)
         recorder = (CallRecorder() if getattr(ring.context, "record", False)
@@ -375,7 +419,7 @@ class CallService:
                 phone=bool(getattr(ring.context, "phone_sound", False)),
                 nudge=str(getattr(ring.context, "nudge", "") or ""),
                 she_starts=bool(getattr(ring.context, "greeting", "")),
-                tempo=self.tempo, recorder=recorder).run()
+                tempo=self.tempo, recorder=recorder, recall=recall).run()
         except Exception as exc:          # never leave the row open
             outcome = Outcome("bridge_error", short(exc), [])
         finally:
@@ -583,3 +627,9 @@ class CallService:
 
 def short(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {str(exc)[:300]}"
+
+
+def drop(task: asyncio.Task[str] | None) -> None:
+    """The call ended before it was answered: its facts look-up is cancelled, not left hanging."""
+    if task is not None:
+        task.cancel()

@@ -30,6 +30,7 @@ from sim.ports import LiveSession
 from sim.telegram.calls.backend import CallAudio
 from sim.telegram.calls.opening import OPENING_SILENCE_S, OPENING_TICK_S, Opening
 from sim.telegram.calls.pcm import FRAME_MS, PcmBuffer, frame_bytes, resample
+from sim.telegram.calls.recall import CallRecall
 from sim.telegram.calls.recording import CallRecorder
 from sim.telegram.calls.tempo import Tempo, TempoFactory
 
@@ -90,7 +91,7 @@ class AudioBridge:
         monotonic: Callable[[], float] = time.monotonic,
         speed: float = 1.0, phone: bool = False, tempo: TempoFactory | None = None,
         recorder: CallRecorder | None = None, nudge: str = "", she_starts: bool = False,
-        silence_s: float = OPENING_SILENCE_S,
+        silence_s: float = OPENING_SILENCE_S, recall: CallRecall | None = None,
     ) -> None:
         self.call = call
         self.session = session
@@ -103,6 +104,9 @@ class AudioBridge:
         self.model_error: str | None = None
         self.frames_out = 0
         self.recorder = recorder
+        self.recall = recall
+        if recall is not None:
+            recall.bind(session.send_tool_result)
         self.tempo: Tempo | None = (
             tempo(speed, LIVE_OUT_HZ, call.rate_hz, self.out.push, phone=phone) if tempo
             else None)
@@ -140,6 +144,8 @@ class AudioBridge:
             for task in (*tasks.values(), watch):
                 task.cancel()
             await asyncio.gather(*tasks.values(), watch, return_exceptions=True)
+            if self.recall is not None:
+                await self.recall.close()
             if self.tempo is not None:
                 await self.tempo.reset()
         return Outcome(reason, error, self.transcript.result(), self.frames_out)
@@ -182,6 +188,10 @@ class AudioBridge:
                     self.out.push(resample(event.audio, LIVE_OUT_HZ, self.call.rate_hz))
             elif event.kind in SPEAKER_OF:
                 self.transcript.add(SPEAKER_OF[event.kind], event.text, self.elapsed())
+            elif event.kind == "tool_call" and self.recall is not None:
+                self.recall.asked(event.data)    # in its own task: her audio goes on
+            elif event.kind == "tool_cancel" and self.recall is not None:
+                self.recall.cancel(str(event.data.get("id") or ""))
             elif event.kind == "interrupted":
                 if self.tempo is not None:
                     await self.tempo.reset()
