@@ -1,10 +1,12 @@
 """`AgentRunner` (docs/agents-catalog.md §4, stage 3): the common core of a role's model call —
 its settings → the messages → `logged_call` → text answering the role's JSON schema. What the
 messages say and how the answer is read stays with the role. Roles move here one by one; the
-first is «Охранник» (sim/services/guard.py)."""
+moved: «Охранник» (sim/services/guard.py), «Летописец» (sim/services/memory/chronicler.py)."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -22,11 +24,13 @@ class AgentRunner:
 
     async def ask(self, cfg: AgentConfig, messages: list[ChatMessage], *, purpose: LlmPurpose,
                   label: str, schema: type[BaseModel], chat_id: int | None = None,
-                  reply_run_id: int | None = None) -> str:
-        """One logged call of the role; a Broker error propagates."""
+                  reply_run_id: int | None = None,
+                  note: Mapping[str, Any] | None = None) -> str:
+        """One logged call of the role; a Broker error propagates. `note`: what the role adds
+        to the journal's request next to the messages."""
         result = await logged_call(
             self.sessions, purpose=purpose, model=cfg.model,
-            request={"messages": describe_messages(messages)},
+            request={"messages": describe_messages(messages), **(note or {})},
             call=lambda: self.llm.chat(model=cfg.model, messages=messages,
                                        json_schema=schema.model_json_schema(),
                                        max_tokens=cfg.max_tokens, label=label,
