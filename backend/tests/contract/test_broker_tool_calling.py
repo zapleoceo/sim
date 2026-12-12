@@ -17,17 +17,17 @@ import pytest
 
 pytest.importorskip("aibroker", reason="the Broker is installed only in the contract workflow")
 
-from aibroker.providers.gemini_live import GeminiLiveSession  # noqa: E402
-from aibroker.routes.live import SocketClient, _read_start  # noqa: E402
-from aibroker.services.live_service import relay  # noqa: E402
+from aibroker.providers.gemini_live import GeminiLiveSession
+from aibroker.routes.live import SocketClient, _read_start
+from aibroker.services.live_service import relay
 
-from sim.adapters.broker.live import BrokerLive  # noqa: E402
-from sim.config import Settings  # noqa: E402
-from sim.ports import OwnMessage  # noqa: E402
-from sim.services.memory.life import CallFactsAsk, call_facts  # noqa: E402
-from sim.telegram.calls.bridge import AudioBridge  # noqa: E402
-from sim.telegram.calls.service import CallService  # noqa: E402
-from tests.fakes.telegram import FakeCallContext, FakeIncomingCall  # noqa: E402
+from sim.adapters.broker.live import BrokerLive
+from sim.config import Settings
+from sim.ports import OwnMessage
+from sim.services.memory.life import CallFactsAsk, call_facts
+from sim.telegram.calls.bridge import AudioBridge
+from sim.telegram.calls.service import CallService
+from tests.fakes.telegram import FakeCallContext, FakeIncomingCall
 
 MODEL = "gemini/test-live"
 QUESTION = "где ты сейчас живёшь?"
