@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      AIBROKER_REF: 8855c55c84d19d113167c5d8c47a84bad31e649d    # zapleoceo/AIbroker#187
+      AIBROKER_REF: 9b29dfac985be32c33343b272a5f67f0d958cd2e    # master after AIbroker#187, #188
       # Throwaway values the Broker's settings require to import; nothing is protected by them.
       TOKEN_SECRET: ueM0X5-w2TcWVG4gzvh-7oUZPz-YFAm3r4euvEaN1lo=
       ADMIN_KEY: test-admin-key-not-for-prod-0123456789
