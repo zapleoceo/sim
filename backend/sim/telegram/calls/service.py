@@ -64,6 +64,7 @@ from sim.ports import (
 from sim.services.attention.schedule import check_after_notice, queue_check
 from sim.services.attention.timing import Availability, availability
 from sim.services.context.facts import to_local
+from sim.services.context.render import spoken
 from sim.services.initiative import (
     PERSONA_ACTOR,
     calls_unavailable,
@@ -83,7 +84,14 @@ from sim.telegram.calls.backend import (
     OutgoingCall,
 )
 from sim.telegram.calls.bridge import AudioBridge, Outcome
-from sim.telegram.calls.recall import MEMORY, RECALL_RULE, RECALL_TOOL, CallRecall, memory_note
+from sim.telegram.calls.recall import (
+    MEMORY,
+    RECALL_RULE,
+    RECALL_TOOL,
+    CallRecall,
+    memory_log,
+    memory_note,
+)
 from sim.telegram.calls.recording import CallRecorder
 from sim.telegram.calls.tempo import TempoFactory, ffmpeg_tempo
 
@@ -175,6 +183,15 @@ def broker_transcript(summary: dict[str, Any]) -> list[dict[str, Any]]:
         lines.append({"who": who, "text": " ".join(str(turn["text"]).split()),
                       "t": float(turn.get("t") or 0.0)})
     return lines
+
+
+def with_fallback(lines: list[dict[str, Any]], summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """The words heard in the call, or the Broker's own transcript when the live events carried
+    none — the memory's journal lines are not words and stay either way (Dot #8693)."""
+    if spoken(lines):
+        return lines
+    journal = [line for line in lines if line.get("who") == MEMORY]
+    return sorted([*broker_transcript(summary), *journal], key=lambda line: line["t"])
 
 
 @dataclass(frozen=True)
@@ -328,9 +345,9 @@ class CallService:
                 pack = await task
             except Exception as exc:
                 failed = f"ошибка {type(exc).__name__}"
-        note = memory_note("До звонка", ask.query, pack, failed=failed)
-        log.info("call facts: %s", note)
-        line = {"who": MEMORY, "text": note, "t": 0.0}
+        log.info("call facts: %s", memory_log(pack, failed=failed))
+        line = {"who": MEMORY, "text": memory_note("До звонка", ask.query, pack, failed=failed),
+                "t": 0.0}
         return (replace(ctx, system=f"{ctx.system}\n\n{pack}") if pack else ctx), [line]
 
     async def place(self, contact_id: int) -> tuple[Ring, int, Peer] | None:
@@ -439,7 +456,7 @@ class CallService:
         if not outcome.frames_out:
             log.warning("call %s: the caller never heard her (%s)", ring.call_id, outcome.reason)
         cost = summary.get("cost_usd")
-        transcript = [*notes, *(outcome.transcript or broker_transcript(summary))]
+        transcript = [*notes, *with_fallback(outcome.transcript, summary)]
         she_spoke = any(line.get("who") == "persona" for line in transcript)
         status = await self.close(
             ring, CallStatus.ENDED, error=outcome.error, started_at=started_at,

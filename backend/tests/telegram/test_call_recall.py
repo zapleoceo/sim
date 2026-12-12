@@ -22,9 +22,10 @@ from sim.telegram.calls.recall import (
     RECALL_RULE,
     RECALL_TOOL,
     CallRecall,
+    memory_log,
     memory_note,
 )
-from sim.telegram.calls.service import CallService
+from sim.telegram.calls.service import CallService, with_fallback
 from tests.fakes.telegram import (
     FakeCallContext,
     FakeChatResolver,
@@ -192,7 +193,30 @@ async def test_a_timeout_and_an_empty_question_are_journaled_and_logged(caplog) 
 
     assert notes == ["Вспомнить «где был вчера» → ничего (не успела), 3.5 с",
                      "Вспомнить: ничего (без запроса), 0.0 с"]
-    assert "call recall: Вспомнить «где был вчера»" in caplog.text
+    # The shared log: only how much and how long, never his question (Dot #8693).
+    assert "call recall: nothing (не успела), 3.5 s" in caplog.text
+    assert "где был вчера" not in caplog.text
+
+
+def test_the_service_log_line_has_no_question_and_no_events() -> None:
+    found = "Найдено:\n- 2026-12-12 [событие 619204]: курьер\n- 2026-12-05: касса"
+    assert memory_log(found, seconds=0.8) == "found 2, 0.8 s"
+    assert memory_log("", failed="без запроса") == "nothing (без запроса)"
+    assert memory_log("") == "found 0"
+
+
+def test_memory_lines_alone_keep_the_brokers_transcript() -> None:
+    """Dot #8693: no words from the live events but a look-up — the Broker's transcript still
+    stands in, with the journal kept in time order."""
+    journal = [{"who": MEMORY, "text": "Вспомнить «x» → ничего не нашлось", "t": 4.0}]
+    summary = {"transcript": [{"role": "user", "text": "алло", "t": 1.0},
+                              {"role": "model", "text": "да, слушаю", "t": 6.0}]}
+
+    assert with_fallback(journal, summary) == [
+        {"who": "client", "text": "алло", "t": 1.0}, journal[0],
+        {"who": "persona", "text": "да, слушаю", "t": 6.0}]
+    said = [{"who": "client", "text": "привет", "t": 0.5}, *journal]
+    assert with_fallback(said, summary) == said
 
 
 @pytest.mark.parametrize(("facts", "enabled"), [(None, True), (PRE_CALL, False)],

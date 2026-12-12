@@ -9,8 +9,8 @@ she says she does not remember. Only the chat that may see his memory gets the t
 
 Every look-up — and the one made while the phone rang — goes into the call's transcript as a
 line of `MEMORY` (what was asked, how much was found, from which days and events, how long it
-took) and into the log: after a call it is clear whether a word of hers came from his memory
-(call 39, 2026-12-12)."""
+took): after a call it is clear whether a word of hers came from his memory (call 39,
+2026-12-12). The shared service log gets only how much and how long (`memory_log`)."""
 from __future__ import annotations
 
 import asyncio
@@ -44,10 +44,23 @@ NOTE_QUERY_CHARS = 120
 SOURCE = re.compile(r"^- (\d{4}-\d{2}-\d{2}(?: \[событие \d+\])?|\[событие \d+\]):", re.M)
 
 
+def found_count(found: str) -> int:
+    return sum(1 for line in found.splitlines() if line.startswith("- "))
+
+
+def memory_log(found: str, *, seconds: float | None = None, failed: str = "") -> str:
+    """The shared service log gets only the outcome (Dot #8693): no question, no events —
+    those stay in the owner's own call journal."""
+    took = f", {seconds:.1f} s" if seconds is not None else ""
+    count = found_count(found)
+    return f"found {count}{took}" if count or not failed else f"nothing ({failed}){took}"
+
+
 def memory_note(label: str, query: str, found: str, *, seconds: float | None = None,
                 failed: str = "") -> str:
-    """«Вспомнить «бот Веранды» → найдено 2: 2026-12-12 [событие 619204], …, 0.8 с»."""
-    count = sum(1 for line in found.splitlines() if line.startswith("- "))
+    """The owner's call journal: «Вспомнить «бот Веранды» → найдено 2: 2026-12-12 [событие
+    619204], …, 0.8 с»."""
+    count = found_count(found)
     sources = SOURCE.findall(found)
     if count:
         got = f"найдено {count}" + (f": {', '.join(sources)}" if sources else "")
@@ -98,8 +111,10 @@ class CallRecall:
                 failed = "не успела"
             except Exception as exc:
                 failed = f"ошибка {type(exc).__name__}"
-        self.journal(memory_note("Вспомнить", query, found, seconds=self.mono() - start,
-                                 failed=failed))
+        took = self.mono() - start
+        log.info("call recall: %s", memory_log(found, seconds=took, failed=failed))
+        if self.note is not None:
+            self.note(memory_note("Вспомнить", query, found, seconds=took, failed=failed))
         try:
             if self.send is not None:
                 await self.send(call_id, found or RECALL_NOTHING)
@@ -107,11 +122,6 @@ class CallRecall:
             log.warning("call recall: answer not sent (%s)", type(exc).__name__)
         finally:
             self.tasks.pop(call_id, None)
-
-    def journal(self, text: str) -> None:
-        log.info("call recall: %s", text)
-        if self.note is not None:
-            self.note(text)
 
     def cancel(self, call_id: str) -> None:
         """The model dropped its question (the caller talked over it)."""
