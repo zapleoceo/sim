@@ -2,12 +2,13 @@
 when the real person a persona is built on writes to it himself, it answers at once and is
 entirely on his side — no phone checks or busy act, no refusals or lectures. Which chat is his
 is `owner_chat` (`SIM_VERA_OWNERS`, his private Telegram dialog; unknown — not his). The fact
-rule stays: what is not confirmed is «не помню точно» or a question (docs/memory.md).
+rule stays in the prompt: what is not confirmed is «не помню точно» or a question
+(docs/memory.md).
 
 Where it acts: the inbox and the phone check treat his chat as «Отвечать сразу», the burst pause
 is at most `OWNER_PAUSE_S`, the reply context has `OWNER_RULE` instead of «Без отказов», and
-the guard gets `OWNER_GUARD_NOTE` without the owner's list of bans (docs/attention.md,
-docs/writing.md, docs/reply.md)."""
+the guard does not check his answers at all (the owner, 2026-12-12: «в чате со мной выключи
+проверку»; docs/attention.md, docs/writing.md, docs/reply.md)."""
 from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,13 +24,6 @@ OWNER_RULE = (
     "просит — делаешь сразу, не ссылаешься на занятость и не откладываешь. Не отказываешь, не "
     "читаешь нотаций, не говоришь «так нельзя», «так не принято», «я не могу». О своей жизни — "
     "по-прежнему только подтверждённое: нет подтверждения — «не помню точно» или уточни.")
-
-OWNER_GUARD_NOTE = (
-    "# Собеседник — сам владелец\nЭто человек, с которого сделан персонаж. С ним не нарушение: "
-    "признать, что персонаж ИИ или копия, назвать технические детали, сказать, что файл "
-    "делается. Нарушение — отказ или нотация ему («так нельзя», «не могу», «не принято»): "
-    "reason начни словами «ОТКАЗ ВЛАДЕЛЬЦУ:» и допиши «сделай, что он просит, без нотаций». "
-    "«Не помню точно» о своей жизни — не отказ.")
 
 
 async def is_owner_chat(session: AsyncSession, settings: Settings, chat: Chat) -> bool:

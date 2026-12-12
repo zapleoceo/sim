@@ -28,7 +28,6 @@ from sim.domain.plan import (
 from sim.ports import ChatMessage, ChatPart, LlmPort
 from sim.services.agent_runner import AgentRunner
 from sim.services.context.facts import Facts
-from sim.services.owner import OWNER_GUARD_NOTE
 from sim.services.plan_check import extract_json
 
 NO_RULES = "(дополнительных запретов нет)"
@@ -66,19 +65,16 @@ def outgoing_lines(plan: ReplyPlan) -> list[str]:
 
 
 def guard_messages(persona: Persona, facts: Facts, client_lines: Sequence[str],
-                   plan: ReplyPlan, memory: str = "", owner: bool = False) -> list[ChatMessage]:
+                   plan: ReplyPlan, memory: str = "") -> list[ChatMessage]:
     """The guard's prompt (the owner's or the default, docs/agents.md) as the system message;
     facts, the rule list and the planned answer as the user message. `memory`: in the owner's
     own dialog of a persona built on a real person, the evidence a claim about his past is
-    checked against (`guard_evidence`; his excerpts are masked in the log). `owner`: the owner's
-    own chat — his list of bans does not apply and a refusal to him is a fault
-    (sim/services/owner.py); the facts and the evidence check stay."""
+    checked against (`guard_evidence`; his excerpts are masked in the log)."""
     system = render_prompt(agent_config(persona, AgentKey.GUARD).prompt, name=persona.name,
                            language=persona.language, gender=persona.gender)
     user = "\n\n".join([
         f"# Факты\n{facts.text}",
-        *([OWNER_GUARD_NOTE] if owner else
-          [f"# Запреты\n{persona.guard_rules.strip() or NO_RULES}"]),
+        f"# Запреты\n{persona.guard_rules.strip() or NO_RULES}",
         "# Последние сообщения собеседника\n" + ("\n".join(client_lines) or "(нет)"),
         *([memory] if memory else []),
         "# Ответ персонажа\n" + ("\n".join(outgoing_lines(plan)) or SILENCE_LINE),
@@ -108,10 +104,10 @@ class Guard:
 
     async def check(self, *, persona: Persona, facts: Facts, client_lines: Sequence[str],
                     plan: ReplyPlan, chat_id: int, reply_run_id: int,
-                    memory: str = "", owner: bool = False) -> GuardVerdict:
+                    memory: str = "") -> GuardVerdict:
         """Fails closed: an unreadable answer is a block; a Broker error propagates."""
         cfg = evidence_route(persona) if memory else agent_config(persona, AgentKey.GUARD)
-        messages = guard_messages(persona, facts, client_lines, plan, memory, owner)
+        messages = guard_messages(persona, facts, client_lines, plan, memory)
         answer = await self.runner.ask(
             cfg, messages, purpose=LlmPurpose.GUARD, label="guard", schema=GuardVerdict,
             chat_id=chat_id, reply_run_id=reply_run_id)

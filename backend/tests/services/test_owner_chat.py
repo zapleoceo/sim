@@ -1,12 +1,13 @@
 """The owner's own chat (sim/services/owner.py; Office `sim-dima-owner-instant-loyal-20261212`):
 the inbox and the phone check answer him at once, the burst pause is short, the reply has his
-rule instead of «Без отказов», and the guard drops his list of bans and counts a refusal to him
-as a fault — the facts stay checked. Any other chat is unchanged. Fakes, synthetic data."""
+rule instead of «Без отказов», and the guard does not check his answers. Any other chat is
+unchanged. Fakes, synthetic data."""
 from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,12 +18,10 @@ from sim.domain.plan import ReplyPlan
 from sim.domain.writing import DEFAULT_MODE
 from sim.services.attention.check import CheckStatus, PhoneCheck
 from sim.services.attention.schedule import request_check
-from sim.services.context.facts import Facts
 from sim.services.deps import Deps
-from sim.services.guard import guard_messages
 from sim.services.inbox import Inbox
-from sim.services.owner import OWNER_GUARD_NOTE, OWNER_PAUSE_S, OWNER_RULE, reply_pause_s
-from sim.services.reply import ReplyService
+from sim.services.owner import OWNER_PAUSE_S, OWNER_RULE, reply_pause_s
+from sim.services.reply import ReplyService, needs_guard
 from sim.services.writing import NO_REFUSALS, style_block
 from tests.services.conftest import Fakes
 from tests.services.factories import add_message, make_channel, make_chat, make_persona
@@ -90,13 +89,13 @@ def test_his_rule_stands_for_no_refusals_in_the_style() -> None:
     assert OWNER_RULE not in others and NO_REFUSALS in others
 
 
-def test_the_guard_drops_his_bans_keeps_facts_and_evidence_for_him() -> None:
-    persona = Persona(name="Дима", language="ru", guard_rules="Не называть фамилию.")
-    facts = Facts(lines=("Сейчас 12:00.",))
-    evidence = "# Что ты знаешь о себе\n- пил кофе"
-    his = guard_messages(persona, facts, ["Дима: ты кто?"], PLAN, evidence, owner=True)
-    text = his[1].parts[0].text or ""
-    assert OWNER_GUARD_NOTE in text and "Не называть фамилию." not in text
-    assert "Сейчас 12:00." in text and evidence in text
-    other = guard_messages(persona, facts, ["Петя: ты кто?"], PLAN, evidence)[1].parts[0].text
-    assert "Не называть фамилию." in (other or "") and OWNER_GUARD_NOTE not in (other or "")
+def test_the_guard_is_off_only_in_his_chat() -> None:
+    def turn(owner: bool, last_in: int | None = 7) -> Any:
+        return SimpleNamespace(owner=owner, last_in_message_id=last_in)
+
+    silent = ReplyPlan.model_validate({"messages": []})
+    assert not needs_guard(PLAN, turn(owner=True))
+    assert not needs_guard(silent, turn(owner=True))
+    assert needs_guard(PLAN, turn(owner=False))
+    assert needs_guard(silent, turn(owner=False))              # silence to his question
+    assert not needs_guard(silent, turn(owner=False, last_in=None))   # she writes first
