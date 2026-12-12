@@ -273,6 +273,17 @@ async def test_nothing_found_vera_down_or_no_vera_persona_give_no_section(
     assert other.asked == []
 
 
+async def test_a_similar_record_without_the_answer_is_marked_as_no_answer(
+        settings: Settings) -> None:
+    """Dot #8375: found by the words of the chat, but it does not answer the question — the
+    section says so and tells to say «не помню» or ask, and states only what the line says."""
+    vera = SlowVera([OwnMessage(day="2025-08-01", text="Далат красивый, надо как-нибудь")])
+    pack = await call_facts(vera, configured(settings, 2), CallFactsAsk(2, "Далат"))
+    assert "ответа на вопрос в них может не быть" in pack
+    assert "не помнишь, или уточни" in pack
+    assert pack.endswith("- 2025-08-01: Далат красивый, надо как-нибудь")
+
+
 async def test_only_the_owners_call_asks_for_facts(db: AsyncSession, clock: FixedClock,
                                                    settings: Settings) -> None:
     _, dima, stranger, owner, hers = await dima_with_facts(db)
