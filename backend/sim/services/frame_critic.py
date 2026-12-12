@@ -17,8 +17,8 @@ from pydantic import BaseModel, Field, StrictBool, ValidationError
 from sim.domain.agents import AgentConfig
 from sim.domain.enums import LlmPurpose
 from sim.ports import ChatMessage, ChatPart
+from sim.services.agent_runner import AgentRunner
 from sim.services.deps import Deps
-from sim.services.llm_log import describe_messages, logged_call
 from sim.services.plan_check import extract_json
 
 # A broken critic stays advisory except in explicitly opted-in canonical interiors.
@@ -95,19 +95,14 @@ async def check_frame(deps: Deps, *, agent: AgentConfig, asked: str, task: str,
         return None
     messages = critic_messages(agent.prompt, asked=asked, task=task, frame=frame, rooms=rooms,
                                film=film, interior=interior, venue=venue)
-    result = await logged_call(
-        deps.sessions, purpose=LlmPurpose.VISION, model=agent.model,
-        request={"messages": describe_messages(messages), "task": "frame_critic",
-                 "generation_id": generation_id},
-        # No json_schema: the default critic is the vision model, on production a subscription
-        # one, and the Broker fails a schema answer it can not parse (2026-12-07: «did not
-        # return JSON»); the verdict is read from the text, an unreadable one lets it go.
-        call=lambda: deps.llm.chat(model=agent.model, messages=messages,
-                                   max_tokens=agent.max_tokens, label="critic",
-                                   key_tier=agent.key_tier),
-        chat_id=chat_id, reply_run_id=reply_run_id, key_tier=agent.key_tier,
-    )
-    verdict = parse_frame_verdict(result.text, strict=bool(interior))
+    # No JSON schema: the default critic is the vision model, on production a subscription
+    # one, and the Broker fails a schema answer it can not parse (2026-12-07: «did not
+    # return JSON»); the verdict is read from the text, an unreadable one lets it go.
+    answer = await AgentRunner(deps.llm, deps.sessions).ask(
+        agent, messages, purpose=LlmPurpose.VISION, label="critic", schema=None,
+        chat_id=chat_id, reply_run_id=reply_run_id,
+        note={"task": "frame_critic", "generation_id": generation_id})
+    verdict = parse_frame_verdict(answer, strict=bool(interior))
     if not verdict.ok and not verdict.reason:
         return FrameVerdict(ok=False, reason="без объяснения причины")
     return verdict
