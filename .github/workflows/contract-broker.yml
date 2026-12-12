@@ -1,0 +1,58 @@
+name: SIM ↔ Broker contract
+
+# Both sides' real code for the live `recall` tool (backend/tests/contract), the Broker at a
+# pinned commit of its public repository. Fakes for the model and memory: no secrets, no
+# network calls to providers, no deploy.
+on:
+  pull_request:
+    paths:
+      - "backend/sim/adapters/broker/live.py"
+      - "backend/sim/telegram/calls/**"
+      - "backend/tests/contract/**"
+      - ".github/workflows/contract-broker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: Live tool calling against the pinned Broker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AIBROKER_REF: 9b29dfac985be32c33343b272a5f67f0d958cd2e    # master after AIbroker#187, #188
+      # Throwaway values the Broker's settings require to import; nothing is protected by them.
+      TOKEN_SECRET: ueM0X5-w2TcWVG4gzvh-7oUZPz-YFAm3r4euvEaN1lo=
+      # Never connected to: the test drives the Broker below its database.
+      DATABASE_URL: postgresql+asyncpg://unused:unused@127.0.0.1:1/unused
+      ADMIN_KEY: test-admin-key-not-for-prod-0123456789
+      INTERNAL_SECRET: test-internal-secret
+      SESSION_SECRET: test-session-secret-not-for-prod
+      OWNER_TELEGRAM_ID: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          repository: zapleoceo/AIbroker
+          ref: ${{ env.AIBROKER_REF }}
+          path: broker
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned uv
+        run: python -m pip install uv==0.13.5
+      - name: Install SIM from its lockfile, then the pinned Broker
+        working-directory: backend
+        run: |
+          uv sync --frozen
+          uv pip install ../broker
+      - name: Contract test (must run, not skip)
+        working-directory: backend
+        run: |
+          uv run --no-sync python -c "import aibroker"
+          uv run --no-sync pytest -v tests/contract
