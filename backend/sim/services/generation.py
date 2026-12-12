@@ -275,6 +275,7 @@ class _Job:
     room_refs: int                  # the last references are the photos of her room
     film: str = ""                  # the film she saw the other day: what a screen shows
 
+    lighting_reference: str = ""    # optional, scoped to the canonical venue zone
     venue_refs: bool = False        # the canonical set is not the persona’s home
     interior: str = ""              # selected strict set description; otherwise ordinary QA
     reference_error: bool = False  # strict anchor unavailable/read error; no model call
@@ -358,6 +359,7 @@ class GenerationService:
                 verdict = await check_frame(
                     self.deps, agent=job.critic_agent, asked=job.asked, task=job.task,
                     film=job.film, interior=job.interior, venue=job.venue_refs,
+                    lighting=job.lighting_reference,
                     frame=await self.deps.tools.image_for_model(photo.data, photo.mime),
                     rooms=job.rooms(), chat_id=job.chat_id, reply_run_id=job.reply_run_id,
                     generation_id=job.id)
@@ -467,6 +469,7 @@ class GenerationService:
                 # A provider switch affects new jobs, not already queued video jobs.
                 video_agent = replace(video_agent, model=generation.model)
             venue_note = ""
+            lighting = venue.lighting_reference.strip() if venue is not None else ""
             if venue is not None:
                 first = 1 + len(identity) + len(outfit) + len(continuity)
                 venue_note = (
@@ -475,6 +478,9 @@ class GenerationService:
                     "people, outfits, or any assumed event. This is the named venue, not home. "
                     "Keep the furniture, placement, fixtures, openings and visible surroundings "
                     "consistent. Crop to documented surroundings if necessary.")
+            if lighting:
+                venue_note += ("\nMatch the direction of light and shadows to the reference "
+                               "photos and documented light sources: " + lighting)
             return _Job(
                 id=generation.id, kind=generation.kind, persona_id=generation.persona_id,
                 chat_id=generation.chat_id, reply_run_id=generation.reply_run_id,
@@ -493,7 +499,7 @@ class GenerationService:
                 image_agent=agent_config(persona, AgentKey.IMAGE),
                 video_agent=video_agent,
                 references=refs,
-                venue_refs=venue is not None,
+                venue_refs=venue is not None, lighting_reference=lighting,
                 critic_agent=replace(critic, prompt=render_prompt(
                     critic.prompt, name=persona.name, gender=persona.gender)),
                 asked=await last_asked(session, generation),

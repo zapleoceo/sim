@@ -136,6 +136,7 @@ def place_label(text: str) -> str:
 
 class Place(_Strict):
     name: Name
+    lighting_reference: str = Field(default="", max_length=600)
     kind: str = Field(default="", max_length=60)
     details: str = Field(default="", max_length=1000)
     media_ids: list[int] = Field(default_factory=list, max_length=6)
