@@ -83,5 +83,5 @@ async def test_the_reply_call_through_the_runner_matches_the_old_path(
 
     assert got == expected
     assert new_llm.calls == old_llm.calls
-    assert new_llm.calls[0]["json_schema"] == PLAN_SCHEMA       # the compact schema, not ReplyPlan's
+    assert new_llm.calls[0]["json_schema"] == PLAN_SCHEMA   # compact, not ReplyPlan
     assert new_journal.rows == old_journal.rows
