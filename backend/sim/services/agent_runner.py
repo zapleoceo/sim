@@ -3,7 +3,8 @@ its settings → the messages → `logged_call` → text answering the role's JS
 messages say and how the answer is read stays with the role. Roles move here one by one;
 moved: «Охранник» (sim/services/guard.py), «Летописец» (sim/services/memory/chronicler.py),
 «Паспортистка» (sim/services/passport.py), «Планировщик» (sim/services/life/planner.py),
-«Внимание» (sim/services/attention/agent.py), «Собеседник» (sim/services/reply.py)."""
+«Внимание» (sim/services/attention/agent.py), «Собеседник» (sim/services/reply.py),
+«Портретист» (sim/services/appearance.py)."""
 from __future__ import annotations
 
 import asyncio
