@@ -58,6 +58,7 @@ from sim.domain.presence import THINKING
 from sim.events import append_event
 from sim.ports import ChatMessage, ChatPart, PortError
 from sim.services.actions import ActionContext, ApplyResult, handler_for
+from sim.services.agent_runner import AgentRunner
 from sim.services.capabilities import Capabilities
 from sim.services.context.builder import ContextBuilder, ReplyContext, speakers_of
 from sim.services.context.facts import to_local
@@ -71,7 +72,6 @@ from sim.services.initiative import plan_her_call
 from sim.services.life.canon import add_canon
 from sim.services.life.films import films_section, search_films
 from sim.services.life.store import load_days
-from sim.services.llm_log import describe_messages, logged_call
 from sim.services.memory.life import NOT_REMEMBER_MARK, LifeRecall, guard_evidence, recall_life
 from sim.services.memory.recall import Recollection, recollect
 from sim.services.plan_check import MEDIA_RULES, PlanError, validated_plan
@@ -203,6 +203,7 @@ class ReplyService:
         self.deps = deps
         self.builder = ContextBuilder(deps.clock, deps.settings)
         self.guard = Guard(deps.llm, deps.sessions)
+        self.runner = AgentRunner(deps.llm, deps.sessions)
 
     async def run(self, chat_id: int) -> TurnResult:
         started = await self._start(chat_id)
@@ -442,20 +443,13 @@ class ReplyService:
         return turn.recall.text
 
     async def _call_model(self, turn: _Turn, messages: list[ChatMessage]) -> str:
-        cfg = agent_config(turn.persona, AgentKey.REPLY)
-        request: dict[str, Any] = {"messages": describe_messages(messages),
-                                   "json_schema": "ReplyPlan"}
+        note: dict[str, Any] = {"json_schema": "ReplyPlan"}
         if turn.recall is not None:
-            request["recall"] = turn.recall.request     # the second call, after «Из памяти»
-        result = await logged_call(
-            self.deps.sessions, purpose=LlmPurpose.REPLY, model=cfg.model,
-            request=request,
-            call=lambda: self.deps.llm.chat(model=cfg.model, messages=messages,
-                                            json_schema=PLAN_SCHEMA, max_tokens=cfg.max_tokens,
-                                            label="reply", key_tier=cfg.key_tier),
-            chat_id=turn.chat_id, reply_run_id=turn.run_id, key_tier=cfg.key_tier,
-        )
-        return result.text
+            note["recall"] = turn.recall.request        # the second call, after «Из памяти»
+        return await self.runner.ask(
+            agent_config(turn.persona, AgentKey.REPLY), messages, purpose=LlmPurpose.REPLY,
+            label="reply", schema=PLAN_SCHEMA, chat_id=turn.chat_id, reply_run_id=turn.run_id,
+            note=note)
 
     # --- 3. prepare -----------------------------------------------------------------------
 
