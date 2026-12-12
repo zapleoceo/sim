@@ -245,3 +245,30 @@ def test_refusal_error_without_detail() -> None:
     error = refusal_error({})
     assert error.retryable is False
     assert "no answer" in str(error)
+
+
+async def test_tools_go_in_start_and_tool_frames_both_ways() -> None:
+    tool = {"name": "recall", "description": "вспомнить", "parameters": {"type": "object"}}
+    socket = FakeSocket()
+    session = await live(Connector(socket)).open(
+        model="", system="s", voice="", language="", greeting="", max_seconds=0, tools=[tool])
+    socket.push(json.dumps({"type": "tool_call", "id": "t1", "name": "recall",
+                            "args": {"query": "отпуск"}}),
+                json.dumps({"type": "tool_cancel", "id": "t1"}), CLOSE)
+
+    events = [event async for event in session.events()]
+    await session.send_tool_result("t1", "не нашлось")
+
+    assert json.loads(socket.sent[0])["tools"] == [tool]
+    assert events == [
+        LiveEvent("tool_call", data={"id": "t1", "name": "recall", "args": {"query": "отпуск"}}),
+        LiveEvent("tool_cancel", data={"id": "t1"})]
+    assert json.loads(socket.sent[-1]) == {"type": "tool_result", "id": "t1",
+                                           "result": "не нашлось"}
+
+
+def test_no_tools_no_key_and_a_call_without_an_id_is_ignored() -> None:
+    start = start_message(model="", system="s", voice="", language="", greeting="",
+                          max_seconds=0, workflow="w")
+    assert "tools" not in start
+    assert event_of({"type": "tool_call", "name": "recall"}) is None

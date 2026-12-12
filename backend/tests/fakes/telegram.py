@@ -585,12 +585,16 @@ class FakeLiveSession:
         self.finished = asyncio.Event()
         self.audio_in: list[bytes] = []
         self.texts: list[str] = []
+        self.tool_results: list[tuple[str, str]] = []
 
     async def send_audio(self, pcm16k: bytes) -> None:
         self.audio_in.append(pcm16k)
 
     async def send_text(self, text: str) -> None:
         self.texts.append(text)
+
+    async def send_tool_result(self, call_id: str, result: str) -> None:
+        self.tool_results.append((call_id, result))
 
     async def events(self) -> AsyncIterator[LiveEvent]:
         for event in self.script:

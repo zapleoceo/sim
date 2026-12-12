@@ -83,12 +83,14 @@ from sim.telegram.calls.backend import (
     OutgoingCall,
 )
 from sim.telegram.calls.bridge import AudioBridge, Outcome
+from sim.telegram.calls.recall import RECALL_RULE, RECALL_TOOL, CallRecall
 from sim.telegram.calls.recording import CallRecorder
 from sim.telegram.calls.tempo import TempoFactory, ffmpeg_tempo
 
 log = logging.getLogger(__name__)
 # Facts from Vera for the owner's own call (docs/memory.md, «Звонок»): one look-up while the
-# phone rings, bounded by its own timeout (sim.services.memory.life.call_facts).
+# phone rings and, with `call_live_recall`, one for each `recall` of the model; each bounded by
+# its own timeout (sim.services.memory.life.call_facts).
 CallFacts = Callable[[Any], Awaitable[str]]
 
 ACTORS = {CallDirection.IN: "client", CallDirection.OUT: PERSONA_ACTOR}   # who called
@@ -237,10 +239,9 @@ class CallService:
             return await self.close(ring, CallStatus.MISSED, error="the caller hung up first")
         ctx = await self.with_facts(ring.context, facts)
         max_seconds = int(getattr(ctx, "max_seconds", 0) or self.settings.call_max_seconds)
+        recall = self.recall_for(ctx)
         try:
-            session = await self.live.open(
-                model=ctx.model, system=ctx.system, voice=ctx.voice, language=ctx.language,
-                greeting=ctx.greeting, max_seconds=max_seconds, key_tier=ctx.key_tier)
+            session = await self.open_live(ctx, max_seconds, recall)
         except Exception as exc:
             await call.decline()
             return await self.close(ring, CallStatus.FAILED, error=f"live: {short(exc)}")
@@ -252,7 +253,7 @@ class CallService:
         except Exception as exc:
             await self.finish_live(session)
             return await self.close(ring, CallStatus.FAILED, error=f"answer: {short(exc)}")
-        return await self.talk(ring, call, session, max_seconds)
+        return await self.talk(ring, call, session, max_seconds, recall)
 
     async def dial(self, contact_id: int, backends: Mapping[int, CallBackend]) -> CallStatus | None:
         """Her call of a started planned contact, to the end; None = it was not placed (the
@@ -281,14 +282,28 @@ class CallService:
             return await self.close(ring, CallStatus.FAILED, error=f"dial: {short(exc)}")
         ctx = await self.with_facts(ring.context, facts)
         max_seconds = int(getattr(ctx, "max_seconds", 0) or self.settings.call_max_seconds)
+        recall = self.recall_for(ctx)
         try:
-            session = await self.live.open(
-                model=ctx.model, system=ctx.system, voice=ctx.voice, language=ctx.language,
-                greeting=ctx.greeting, max_seconds=max_seconds, key_tier=ctx.key_tier)
+            session = await self.open_live(ctx, max_seconds, recall)
         except Exception as exc:
             await call.hangup()
             return await self.close(ring, CallStatus.FAILED, error=f"live: {short(exc)}")
-        return await self.talk(ring, call, session, max_seconds)
+        return await self.talk(ring, call, session, max_seconds, recall)
+
+    def recall_for(self, ctx: Any) -> CallRecall | None:
+        """The `recall` tool, only for a call that may see his memory (`ctx.facts`)."""
+        ask, memory = getattr(ctx, "facts", None), self.memory
+        if ask is None or memory is None or not self.settings.call_live_recall:
+            return None
+        return CallRecall(lambda query: memory(replace(ask, query=query, spoken=True)))
+
+    async def open_live(self, ctx: Any, max_seconds: int,
+                        recall: CallRecall | None) -> LiveSession:
+        extra: dict[str, Any] = {} if recall is None else {"tools": [RECALL_TOOL]}
+        return await self.live.open(
+            model=ctx.model, system=ctx.system + (RECALL_RULE if recall else ""),
+            voice=ctx.voice, language=ctx.language, greeting=ctx.greeting,
+            max_seconds=max_seconds, key_tier=ctx.key_tier, **extra)
 
     def look_up(self, ctx: Any) -> asyncio.Task[str] | None:
         """Facts from Vera for the owner's own call, looked up while the phone rings: the
@@ -392,7 +407,7 @@ class CallService:
             log.exception("call %s: phone check after the call not queued", ring.call_id)
 
     async def talk(self, ring: Ring, call: CallAudio, session: LiveSession,
-                   max_seconds: int) -> CallStatus:
+                   max_seconds: int, recall: CallRecall | None = None) -> CallStatus:
         started_at, started = self.clock.now(), self.mono()
         await self.mark_active(ring.call_id, started_at)
         recorder = (CallRecorder() if getattr(ring.context, "record", False)
@@ -404,7 +419,7 @@ class CallService:
                 phone=bool(getattr(ring.context, "phone_sound", False)),
                 nudge=str(getattr(ring.context, "nudge", "") or ""),
                 she_starts=bool(getattr(ring.context, "greeting", "")),
-                tempo=self.tempo, recorder=recorder).run()
+                tempo=self.tempo, recorder=recorder, recall=recall).run()
         except Exception as exc:          # never leave the row open
             outcome = Outcome("bridge_error", short(exc), [])
         finally:

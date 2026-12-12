@@ -4,6 +4,8 @@
       key_tier (only "paid" / "free")}
   <- {"type": "ready", input_rate_hz: 16000, output_rate_hz: 24000, max_seconds}
   -> binary 16 kHz mono s16le PCM, {"type": "text", text} (a typed turn) ... {"type": "end"}
+  With `tools` in start (docs/calls.md): <- {"type": "tool_call", id, name, args} and
+  {"type": "tool_cancel", id}; -> {"type": "tool_result", id, result}
   <- binary 24 kHz PCM, {"type": "transcript", role, text}, {"type": "interrupted"} ...
   <- {"type": "done", transcript, duration_s, tokens_in, tokens_out, cost_usd, end_reason}
 A refusal is {"type": "error", code, detail} and a close with 4000 + HTTP status.
@@ -15,7 +17,7 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from websockets.asyncio.client import connect as ws_connect
@@ -53,7 +55,8 @@ async def websocket_connect(url: str, headers: dict[str, str]) -> Any:  # pragma
 
 
 def start_message(*, model: str, system: str, voice: str, language: str, greeting: str,
-                  max_seconds: int, workflow: str, key_tier: str = AUTO_TIER) -> dict[str, Any]:
+                  max_seconds: int, workflow: str, key_tier: str = AUTO_TIER,
+                  tools: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
     message: dict[str, Any] = {"type": "start", "system": system, "workflow": workflow}
     for name, value in (("model", model), ("voice", voice), ("language", language),
                         ("greeting", greeting)):
@@ -61,6 +64,8 @@ def start_message(*, model: str, system: str, voice: str, language: str, greetin
             message[name] = value
     if max_seconds > 0:
         message["max_seconds"] = int(max_seconds)
+    if tools:
+        message["tools"] = [dict(tool) for tool in tools]
     return with_tier(message, key_tier, model)
 
 
@@ -99,6 +104,14 @@ def event_of(message: Mapping[str, Any]) -> LiveEvent | None:
         return None
     if kind == "interrupted":
         return LiveEvent("interrupted")
+    if kind == "tool_call":
+        call_id, args = str(message.get("id") or ""), message.get("args")
+        if not call_id:
+            return None
+        return LiveEvent("tool_call", data={"id": call_id, "name": str(message.get("name") or ""),
+                                            "args": args if isinstance(args, dict) else {}})
+    if kind == "tool_cancel":
+        return LiveEvent("tool_cancel", data={"id": str(message.get("id") or "")})
     if kind == "error":     # after `ready`: the call goes quiet, the Broker closes it
         return LiveEvent("error", text=str(message.get("detail") or "")[:ERROR_TEXT_LIMIT],
                          data={"code": message.get("code")})
@@ -161,6 +174,16 @@ class BrokerLiveSession:
         except Exception as exc:
             raise PortError(f"live: send failed: {type(exc).__name__}") from exc
 
+    async def send_tool_result(self, call_id: str, result: str) -> None:
+        """The answer to a `tool_call`: the model goes on with its turn."""
+        if self._finished:
+            return
+        try:
+            await self.ws.send(json.dumps({"type": "tool_result", "id": call_id,
+                                           "result": result}, ensure_ascii=False))
+        except Exception as exc:
+            raise PortError(f"live: send failed: {type(exc).__name__}") from exc
+
     async def events(self) -> AsyncIterator[LiveEvent]:
         while True:
             item = await self._queue.get()
@@ -200,11 +223,11 @@ class BrokerLive:
         return cls(http.base_url, http.project_key, **kwargs)
 
     async def open(self, *, model: str, system: str, voice: str, language: str,
-                   greeting: str, max_seconds: int,
-                   key_tier: str = AUTO_TIER) -> BrokerLiveSession:
+                   greeting: str, max_seconds: int, key_tier: str = AUTO_TIER,
+                   tools: Sequence[Mapping[str, Any]] = ()) -> BrokerLiveSession:
         start = start_message(model=model, system=system, voice=voice, language=language,
                               greeting=greeting, max_seconds=max_seconds,
-                              workflow=self.workflow, key_tier=key_tier)
+                              workflow=self.workflow, key_tier=key_tier, tools=tools)
         try:
             ws = await self.connect(self.url, {"X-Project-Key": self.project_key})
         except Exception as exc:

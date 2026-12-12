@@ -149,6 +149,9 @@ class FakeLiveSession:
         for event in self._events:
             yield event
 
+    async def send_tool_result(self, call_id: str, result: str) -> None:
+        return None
+
     async def finish(self) -> dict[str, Any]:
         return {"cost_usd": 0.0}
 
@@ -160,7 +163,7 @@ class FakeLive:
 
     async def open(self, *, model: str, system: str, voice: str, language: str,
                    greeting: str, max_seconds: int,
-                   key_tier: str = "auto") -> FakeLiveSession:
+                   key_tier: str = "auto", tools: Any = ()) -> FakeLiveSession:
         self.calls.append({"model": model, "system": system, "voice": voice,
                            "language": language, "greeting": greeting,
                            "max_seconds": max_seconds, "key_tier": key_tier})

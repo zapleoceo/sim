@@ -119,7 +119,8 @@ class VideoGenPort(Protocol):
 @dataclass(frozen=True)
 class LiveEvent:
     # audio | transcript_in | transcript_out | interrupted (caller talked over: drop queued
-    # audio) | done | error
+    # audio) | tool_call (data: id, name, args — the model waits for send_tool_result) |
+    # tool_cancel (data: id) | done | error
     kind: str
     audio: bytes = b""              # 24 kHz mono s16le PCM from the model
     text: str = ""
@@ -129,14 +130,15 @@ class LiveEvent:
 class LiveSession(Protocol):
     async def send_audio(self, pcm16k: bytes) -> None: ...
     async def send_text(self, text: str) -> None: ...      # a typed turn (the «алло» nudge)
+    async def send_tool_result(self, call_id: str, result: str) -> None: ...
     def events(self) -> AsyncIterator[LiveEvent]: ...
     async def finish(self) -> dict[str, Any]: ...
 
 
 class LivePort(Protocol):
     async def open(self, *, model: str, system: str, voice: str, language: str,
-                   greeting: str, max_seconds: int,
-                   key_tier: str = AUTO_TIER) -> LiveSession: ...
+                   greeting: str, max_seconds: int, key_tier: str = AUTO_TIER,
+                   tools: Sequence[Mapping[str, Any]] = ()) -> LiveSession: ...
 
 
 # --- messenger -------------------------------------------------------------------------------

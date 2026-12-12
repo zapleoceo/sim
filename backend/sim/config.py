@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     call_max_seconds: int = 540
     call_ring_min_s: float = 3.0
     call_ring_max_s: float = 7.0
+    # The model's `recall` of Vera during the owner's own call (docs/calls.md). Needs a Broker
+    # that carries tool calls on /v1/live; off until that and an owner preview.
+    call_live_recall: bool = False
 
     # Context window budget for the reply model, in estimated tokens (docs/context.md).
     context_budget_tokens: int = 60_000
