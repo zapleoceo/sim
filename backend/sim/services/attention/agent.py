@@ -5,7 +5,6 @@ default) system message; the chats go as one JSON user message; the answer must 
 and a reason, and the caller falls back."""
 from __future__ import annotations
 
-import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -18,13 +17,12 @@ from sim.domain.agents import AgentKey, agent_config
 from sim.domain.attention import AttentionPlan
 from sim.domain.enums import LlmPurpose
 from sim.ports import ChatMessage, ChatPart, LlmPort
+from sim.services.agent_runner import AgentRunner
 from sim.services.attention.decide import parse_plan
-from sim.services.llm_log import describe_messages, logged_call
 from sim.services.prompt_json import prompt_json
 
 log = logging.getLogger(__name__)
 
-PLAN_SCHEMA = AttentionPlan.model_json_schema()
 AGENT_TIMEOUT_S = 25.0            # the attention decision is fast or not at all
 NO_MODEL = "«Внимание» выключено"
 UNREADABLE = "«Внимание» ответило неразборчиво"
@@ -46,8 +44,7 @@ def attention_messages(persona: Persona, payload: dict[str, Any]) -> list[ChatMe
 
 class AttentionAgent:
     def __init__(self, llm: LlmPort, sessions: async_sessionmaker[AsyncSession]) -> None:
-        self.llm = llm
-        self.sessions = sessions
+        self.runner = AgentRunner(llm, sessions)
 
     async def decide(self, persona: Persona, payload: dict[str, Any]) -> AgentAnswer:
         cfg = agent_config(persona, AgentKey.ATTENTION)
@@ -55,21 +52,15 @@ class AttentionAgent:
             return AgentAnswer(None, NO_MODEL)
         messages = attention_messages(persona, payload)
         try:
-            result = await logged_call(
-                self.sessions, purpose=LlmPurpose.ATTENTION, model=cfg.model,
-                request={"messages": describe_messages(messages),
-                         "json_schema": "AttentionPlan"},
-                # A check needs an answer in seconds: past the limit the fallback answers
-                # at the end of what she is busy with (never lost).
-                call=lambda: asyncio.wait_for(
-                    self.llm.chat(model=cfg.model, messages=messages, json_schema=PLAN_SCHEMA,
-                                  max_tokens=cfg.max_tokens, label="attention",
-                                  key_tier=cfg.key_tier),
-                    AGENT_TIMEOUT_S),
-                key_tier=cfg.key_tier)
+            # A check needs an answer in seconds: past the limit the fallback answers at the
+            # end of what she is busy with (never lost).
+            answer = await self.runner.ask(
+                cfg, messages, purpose=LlmPurpose.ATTENTION, label="attention",
+                schema=AttentionPlan, note={"json_schema": "AttentionPlan"},
+                timeout_s=AGENT_TIMEOUT_S)
         except Exception as exc:        # a check must never be lost to the agent
             log.warning("persona %s: attention agent failed: %s", persona.id,
                         str(exc) or type(exc).__name__)
             return AgentAnswer(None, f"«Внимание» не ответило: {type(exc).__name__}")
-        plan = parse_plan(result.text)
+        plan = parse_plan(answer)
         return AgentAnswer(plan, "" if plan is not None else UNREADABLE)
