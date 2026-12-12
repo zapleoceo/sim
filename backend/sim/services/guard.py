@@ -26,8 +26,8 @@ from sim.domain.plan import (
     VoiceAction,
 )
 from sim.ports import ChatMessage, ChatPart, LlmPort
+from sim.services.agent_runner import AgentRunner
 from sim.services.context.facts import Facts
-from sim.services.llm_log import describe_messages, logged_call
 from sim.services.plan_check import extract_json
 
 NO_RULES = "(дополнительных запретов нет)"
@@ -100,8 +100,7 @@ def parse_verdict(text: str) -> GuardVerdict:
 
 class Guard:
     def __init__(self, llm: LlmPort, sessions: async_sessionmaker[AsyncSession]) -> None:
-        self.llm = llm
-        self.sessions = sessions
+        self.runner = AgentRunner(llm, sessions)
 
     async def check(self, *, persona: Persona, facts: Facts, client_lines: Sequence[str],
                     plan: ReplyPlan, chat_id: int, reply_run_id: int,
@@ -109,16 +108,10 @@ class Guard:
         """Fails closed: an unreadable answer is a block; a Broker error propagates."""
         cfg = evidence_route(persona) if memory else agent_config(persona, AgentKey.GUARD)
         messages = guard_messages(persona, facts, client_lines, plan, memory)
-        result = await logged_call(
-            self.sessions, purpose=LlmPurpose.GUARD, model=cfg.model,
-            request={"messages": describe_messages(messages)},
-            call=lambda: self.llm.chat(model=cfg.model, messages=messages,
-                                       json_schema=GuardVerdict.model_json_schema(),
-                                       max_tokens=cfg.max_tokens, label="guard",
-                                       key_tier=cfg.key_tier),
-            chat_id=chat_id, reply_run_id=reply_run_id, key_tier=cfg.key_tier,
-        )
-        verdict = parse_verdict(result.text)
+        answer = await self.runner.ask(
+            cfg, messages, purpose=LlmPurpose.GUARD, label="guard", schema=GuardVerdict,
+            chat_id=chat_id, reply_run_id=reply_run_id)
+        verdict = parse_verdict(answer)
         if not verdict.ok and not verdict.reason:
             return GuardVerdict(ok=False, reason="без объяснения причины")
         return verdict
