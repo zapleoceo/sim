@@ -98,3 +98,23 @@ async def test_the_full_mode_lets_vera_think_and_keeps_his_messages_only() -> No
     assert json.loads(seen[0].content) == {"q": "какой фильм смотрел", "limit": 8,
                                            "use_agent": True,
                                            "filters": {"author_ids": [18]}}
+
+
+async def test_a_ringing_call_asks_within_veras_live_budget() -> None:
+    """muai #124: `budget: "live"` with retrieval only — a call waits seconds, not ten."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"answer": "", "results": [
+            {"event_id": 900, "occurred_at": "2026-07-01 10:00:00+00:00",
+             "content_preview": PREVIEW}]})
+
+    vera = memory(handler)
+    found = await vera.live_messages("где отдыхал летом", author_id=18, limit=5)
+    await vera.aclose()
+
+    assert [item.event_id for item in found] == [900]
+    assert json.loads(seen[0].content) == {
+        "q": "где отдыхал летом", "limit": 5, "use_agent": False, "retrieve_only": True,
+        "budget": "live", "filters": {"author_ids": [18]}}

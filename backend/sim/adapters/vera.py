@@ -39,17 +39,25 @@ class VeraMemory:
         """Retrieval only: his messages, no answer of Vera's (seconds)."""
         return (await self._search(query, author_id, limit, think=False)).messages
 
+    async def live_messages(self, query: str, *, author_id: int,
+                            limit: int) -> list[OwnMessage]:
+        """Retrieval within Vera's live budget (`budget: "live"`, muai #124): a ringing call
+        waits about three seconds, not ten."""
+        return (await self._search(query, author_id, limit, think=False, live=True)).messages
+
     async def think(self, query: str, *, author_id: int, limit: int) -> LifeAnswer:
         """Vera's full mode (the owner, 2026-12-06: «Дай Вере думать в переписках без
         лимита»): search, her answer and agent steps over his own messages; may take a minute."""
         return await self._search(query, author_id, limit, think=True)
 
     async def _search(self, query: str, author_id: int, limit: int, *,
-                      think: bool) -> LifeAnswer:
+                      think: bool, live: bool = False) -> LifeAnswer:
         body: dict[str, object] = {"q": query, "limit": limit, "use_agent": think,
                                    "filters": {"author_ids": [author_id]}}
         if not think:
             body["retrieve_only"] = True
+        if live:
+            body["budget"] = "live"
         try:
             response = await self._client.post("/search", json=body)
             response.raise_for_status()
