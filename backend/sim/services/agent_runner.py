@@ -3,7 +3,7 @@ its settings → the messages → `logged_call` → text answering the role's JS
 messages say and how the answer is read stays with the role. Roles move here one by one;
 moved: «Охранник» (sim/services/guard.py), «Летописец» (sim/services/memory/chronicler.py),
 «Паспортистка» (sim/services/passport.py), «Планировщик» (sim/services/life/planner.py),
-«Внимание» (sim/services/attention/agent.py)."""
+«Внимание» (sim/services/attention/agent.py), «Собеседник» (sim/services/reply.py)."""
 from __future__ import annotations
 
 import asyncio
@@ -19,6 +19,17 @@ from sim.domain.enums import LlmPurpose
 from sim.ports import ChatMessage, LlmPort
 from sim.services.llm_log import describe_messages, logged_call
 
+# The answer's JSON schema: a model, a ready schema (the reply's compact one) or None (free text).
+type Schema = type[BaseModel] | Mapping[str, Any] | None
+
+
+def json_schema(schema: Schema) -> dict[str, Any] | None:
+    if schema is None:
+        return None
+    if isinstance(schema, Mapping):
+        return dict(schema)
+    return schema.model_json_schema()
+
 
 @dataclass(frozen=True)
 class AgentRunner:
@@ -26,7 +37,7 @@ class AgentRunner:
     sessions: async_sessionmaker[AsyncSession]
 
     async def ask(self, cfg: AgentConfig, messages: list[ChatMessage], *, purpose: LlmPurpose,
-                  label: str, schema: type[BaseModel], chat_id: int | None = None,
+                  label: str, schema: Schema, chat_id: int | None = None,
                   reply_run_id: int | None = None,
                   note: Mapping[str, Any] | None = None,
                   timeout_s: float | None = None) -> str:
@@ -42,8 +53,7 @@ class AgentRunner:
         return result.text
 
     def _chat(self, cfg: AgentConfig, messages: list[ChatMessage], label: str,
-              schema: type[BaseModel], timeout_s: float | None) -> Any:
-        chat = self.llm.chat(model=cfg.model, messages=messages,
-                             json_schema=schema.model_json_schema(), max_tokens=cfg.max_tokens,
-                             label=label, key_tier=cfg.key_tier)
+              schema: Schema, timeout_s: float | None) -> Any:
+        chat = self.llm.chat(model=cfg.model, messages=messages, json_schema=json_schema(schema),
+                             max_tokens=cfg.max_tokens, label=label, key_tier=cfg.key_tier)
         return chat if timeout_s is None else asyncio.wait_for(chat, timeout_s)
