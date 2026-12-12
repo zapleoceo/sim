@@ -305,8 +305,8 @@ class ReplyService:
     def _burst_left(persona: Persona, waiting: Unanswered, now: datetime,
                     owner: bool = False) -> float:
         """Seconds until the client has finished a burst of messages (`reply_delay_s` after
-        the newest one; the owner's own chat — `reply_pause_s`). Nothing to wait for when no client message waits (a missed call, a
-        talk, a planned message: docs/initiative.md)."""
+        the newest one; the owner's own chat — `reply_pause_s`). Nothing to wait for when no
+        client message waits (a missed call, a talk, a planned message: docs/initiative.md)."""
         if waiting.last_in_message_id is None:
             return 0.0
         burst_until = waiting.last_in_at + timedelta(seconds=reply_pause_s(persona, owner))
