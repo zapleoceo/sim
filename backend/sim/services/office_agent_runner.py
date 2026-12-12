@@ -3,11 +3,14 @@ docs/office-agent-runner.md): an agent definition + an assignment → one call t
 `AgentRunner.ask` (journal, key tier) → an output checked against the assignment's JSON schema.
 
 The prompt is minimal (owner's decision, room #8616): the persona as the system message, the
-assignment and its input as the user message, nothing else."""
+assignment and its input as the user message, nothing else. Capabilities are explicit: no Broker
+lanes here, so an interactive assignment is refused rather than run as batch; the runner itself
+enforces the assignment's deadline (same as Vera's runner)."""
 from __future__ import annotations
 
+import asyncio
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -20,6 +23,8 @@ from sim.services.agent_runner import AgentRunner
 from sim.services.plan_check import extract_json
 
 QUOTA_HTTP_STATUS = 429
+#: SIM's `LlmPort` has no Broker lanes yet (plan step S1): only batch assignments run.
+SUPPORTED_PRIORITIES = frozenset({"batch"})
 
 
 def office_messages(agent_def: AgentDef, assignment: Assignment,
@@ -52,19 +57,27 @@ class OfficeAgentRunner:
     purpose: LlmPurpose
     key_tier: KeyTier = KeyTier.AUTO
     max_tokens: int = DEFAULT_MAX_TOKENS
+    capabilities: frozenset[str] = field(default=frozenset())
 
     async def run(self, agent_def: AgentDef, assignment: Assignment,
                   payload: dict[str, Any]) -> RunResult:
         if assignment.agent_def_id != agent_def.agent_def_id:
             raise ValueError(f"assignment {assignment.assignment_id} belongs to "
                              f"{assignment.agent_def_id}, not {agent_def.agent_def_id}")
+        if assignment.priority not in SUPPORTED_PRIORITIES:
+            return RunResult("failed", None, agent_def.model,
+                             {"reason": "unsupported_priority", "retryable": False})
         cfg = AgentConfig(model=agent_def.model, key_tier=self.key_tier, prompt="",
                           max_tokens=self.max_tokens)
+        ask = self.runner.ask(
+            cfg, office_messages(agent_def, assignment, payload), purpose=self.purpose,
+            label=f"agent:{agent_def.agent_def_id}:{assignment.assignment_id}",
+            schema=assignment.output_schema)
         try:
-            text = await self.runner.ask(
-                cfg, office_messages(agent_def, assignment, payload), purpose=self.purpose,
-                label=f"agent:{agent_def.agent_def_id}:{assignment.assignment_id}",
-                schema=assignment.output_schema)
+            text = await asyncio.wait_for(ask, timeout=assignment.deadline_s)
+        except TimeoutError:
+            return RunResult("failed", None, agent_def.model,
+                             {"reason": "deadline", "retryable": True})
         except PortError as exc:
             status = "quota_wait" if is_quota(exc) else "failed"
             return RunResult(status, None, agent_def.model,

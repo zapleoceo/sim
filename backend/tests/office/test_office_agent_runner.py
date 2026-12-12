@@ -3,6 +3,7 @@ muai verbatim but for the `port-import` line; version and digest are pinned belo
 in muai `vera3/docs/office-agents.md`). No database, no Broker: `logged_call` is a stand-in."""
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
@@ -24,7 +25,7 @@ from tests.office.agent_runner_contract import (
 )
 
 #: muai vera3/docs/office-agents.md publishes the same pair; a change there is a change here.
-MUAI_SUITE = ("e9-1", "34e9d53ddf225d31c0be631a040098356d659023d904eb083d7a418a9800f526")
+MUAI_SUITE = ("e9-2", "8be0cb3cc578ec81d606085105fb831ff9222d4f738fcaaa63934442b5f8c5c0")
 
 
 class ScriptedLlm:
@@ -41,6 +42,8 @@ class ScriptedLlm:
             messages=tuple({"role": m.role, "content": "".join(p.text or "" for p in m.parts)}
                            for m in messages)))
         reply = self.scripted.reply
+        if reply.kind == "hang":
+            await asyncio.sleep(30)
         if reply.kind == "quota":
             raise PortError("chat job j1 failed: quota_exhausted: weekly cap", retryable=True)
         if reply.kind == "fail":

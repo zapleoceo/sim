@@ -32,14 +32,18 @@ JSON Schema (an assignment's `output_schema`).
   other model is tried.
 - An assignment of another agent → `ValueError` before any call: the scope is not shared, a
   persona never gets another agent's access.
-- `purpose` is the journal purpose of the SIM role this agent stands for. SIM's `LlmPort` has
-  no priority lanes or deadline yet (plan step S1), so `Assignment.priority` and `deadline_s`
-  are not passed to the Broker.
+- `purpose` is the journal purpose of the SIM role this agent stands for.
+- Capabilities are explicit (`capabilities`, empty here; Vera's runner declares `lanes`). SIM's
+  `LlmPort` has no Broker lanes yet (plan step S1), so an `interactive` assignment is refused
+  before any call (`failed`, `reason = "unsupported_priority"`) instead of silently running as
+  batch (Dot #8688).
+- The runner enforces the assignment's `deadline_s` itself (`failed`, `reason = "deadline"`),
+  the same as Vera's runner; answers are read the same way (`extract_json`).
 
 ## Contract suite
 
 `tests/office/agent_runner_contract.py` is muai `vera3/tests/unit/agent_runner_contract.py`
-copied verbatim, except the line marked `port-import`. `tests/office/test_office_agent_runner.py`
+copied verbatim, except the line marked `port-import` (suite `e9-2`). `tests/office/test_office_agent_runner.py`
 runs every case against `OfficeAgentRunner` with a scripted `LlmPort` and pins the suite
 version and digest (`suite_digest()`: sha256 without the `port-import` line and blank lines) that
 muai publishes in `vera3/docs/office-agents.md`. A suite change is a new version and a PR in both
