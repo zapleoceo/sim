@@ -5,7 +5,7 @@ Errors: every port raises `PortError` (or a subclass) with a short human text; `
 tells the task runner whether to try again."""
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol

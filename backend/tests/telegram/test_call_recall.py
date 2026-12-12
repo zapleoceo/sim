@@ -75,6 +75,11 @@ class AskingSession(FakeLiveSession):
         super().__init__([])
         self.answer = answer
         self.pending_while_talking: int | None = None
+        self.answered = asyncio.Event()
+
+    async def send_tool_result(self, call_id: str, result: str) -> None:
+        await super().send_tool_result(call_id, result)
+        self.answered.set()
 
     async def events(self) -> AsyncIterator[LiveEvent]:
         yield LiveEvent("transcript_in", text=QUESTION)
@@ -82,8 +87,7 @@ class AskingSession(FakeLiveSession):
         yield LiveEvent("audio", audio=HER_AUDIO)
         self.pending_while_talking = len(self.tool_results)   # the downlink did not wait
         async with asyncio.timeout(5):
-            while not self.tool_results:
-                await asyncio.sleep(0.01)
+            await self.answered.wait()
         yield LiveEvent("transcript_out", text=self.answer)
         await asyncio.sleep(0.05)                   # her frames reach the call
         self.emitted.set()
