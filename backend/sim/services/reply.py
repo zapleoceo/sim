@@ -186,11 +186,11 @@ class _Decision:
     blocked: bool = False
 
 
-def needs_guard(plan: ReplyPlan, turn: _Turn) -> bool:
+def needs_guard(plan: ReplyPlan, turn: _Turn, owner_guard: bool = False) -> bool:
     """The guard checks every answer except when nothing of his waits (she writes first) and in
-    the owner's own chat (the owner, 2026-12-12: «в чате со мной выключи проверку»,
-    sim/services/owner.py)."""
-    if turn.owner:
+    the owner's own chat unless `SIM_OWNER_GUARD` (the owner, 2026-12-12: «в чате со мной
+    выключи проверку», sim/services/owner.py)."""
+    if turn.owner and not owner_guard:
         return False
     return bool(plan.messages) or turn.last_in_message_id is not None
 
@@ -372,7 +372,7 @@ class ReplyService:
             if decision is None:
                 decision = _Decision(plan=plan)
             decision.plan, decision.attempts = plan, attempt
-            if not needs_guard(plan, turn):
+            if not needs_guard(plan, turn, self.deps.settings.owner_guard):
                 return decision
             verdict = await self.guard.check(
                 persona=turn.persona, facts=turn.ctx.facts, client_lines=turn.ctx.client_lines,

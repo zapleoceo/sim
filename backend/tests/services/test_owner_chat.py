@@ -99,3 +99,4 @@ def test_the_guard_is_off_only_in_his_chat() -> None:
     assert needs_guard(PLAN, turn(owner=False))
     assert needs_guard(silent, turn(owner=False))              # silence to his question
     assert not needs_guard(silent, turn(owner=False, last_in=None))   # she writes first
+    assert needs_guard(PLAN, turn(owner=True), owner_guard=True)      # SIM_OWNER_GUARD=true
