@@ -24,6 +24,8 @@ jobs:
       AIBROKER_REF: 9b29dfac985be32c33343b272a5f67f0d958cd2e    # master after AIbroker#187, #188
       # Throwaway values the Broker's settings require to import; nothing is protected by them.
       TOKEN_SECRET: ueM0X5-w2TcWVG4gzvh-7oUZPz-YFAm3r4euvEaN1lo=
+      # Never connected to: the test drives the Broker below its database.
+      DATABASE_URL: postgresql+asyncpg://unused:unused@127.0.0.1:1/unused
       ADMIN_KEY: test-admin-key-not-for-prod-0123456789
       INTERNAL_SECRET: test-internal-secret
       SESSION_SECRET: test-session-secret-not-for-prod
