@@ -10,6 +10,7 @@ for «кадр где актёры», «Последнее фото вообще
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 
 from pydantic import BaseModel, Field, StrictBool, ValidationError
@@ -38,6 +39,35 @@ class InteriorVerdict(FrameVerdict):
     anchors: list[str] = Field(max_length=12)
 
 
+class VenueLightVerdict(InteriorVerdict):
+    """Only a venue with documented lighting opts into this additional check."""
+    light_ok: StrictBool
+    light_evidence: str = Field(max_length=350)
+
+
+# The typed flag is not enough when the critic explicitly disclaims its evidence.
+_UNCONFIRMED_LIGHT = re.compile(
+    r"\b(?:unknown|un(?:confirmed|verified|identified)|uncertain|maybe"
+    r"|(?:not|cannot\s+be)\s+(?:known|confirmed|verified|identified|determined)"
+    r"|(?:can(?:not|['’]t)|could\s+not)\s+(?:confirm|verify|identify|determine)"
+    r"|(?:do\s+not|don['’]t)\s+know|не\s+зна(?:ю|ем|ємо)|не\s+уверен\w*"
+    r"|не\s*подтвержден\w*|не\s*підтверджен\w*|неизвест\w*|невідом\w*"
+    r"|не\s+(?:могу|удалось|можна|вдалося)\s+(?:подтвердить|підтвердити)"
+    r"|возможно|можливо)\b",
+)
+
+
+LIGHT_CHECK = (
+    "\nПроверь направление ключевого света по эталонам места и описанию. "
+    "Глухая стена без окна или светильника не может быть источником прямого света; "
+    "не приписывай ей свет или вспышку камеры. Рассеянный отражённый свет не равен "
+    "направленному свету в лицо. Если геометрию источника нельзя подтвердить, "
+    "ставь light_ok=false, даже если остальной кадр верен. "
+    "Добавь в JSON light_ok (true/false) и light_evidence "
+    "(конкретный источник, его положение и согласованность со светотенью; не догадка)."
+)
+
+
 INTERIOR_CHECK = (
     "\n\nДля этого кадра действует строгий эталон помещения. Сравни фото №1 с фото комнаты "
     "и её описанием. Проверь форму и материал видимой мебели, расстановку относительно стен, "
@@ -51,12 +81,14 @@ INTERIOR_CHECK = (
 
 def critic_messages(prompt: str, *, asked: str, task: str, frame: tuple[bytes, str],
                     rooms: Sequence[tuple[bytes, str]], film: str = "",
-                    interior: str = "", venue: bool = False) -> list[ChatMessage]:
+                    interior: str = "", venue: bool = False,
+                    lighting: str = "") -> list[ChatMessage]:
     text = "\n\n".join([
         f"# Последнее сообщение собеседника\n{asked or '(нет)'}",
         f"# Задание кадра\n{task}",
         *([f"# Фильм, который персонаж сейчас смотрит\n{film}"] if film else []),
         *([f"# Постоянные детали комнаты\n{interior}"] if interior else []),
+        *([f"# Подтверждённый свет места\n{lighting}"] if venue and lighting else []),
         f"# Изображения\n1 — кадр; эталоны комнаты: {len(rooms) or 'нет'}",
     ])
     parts = [ChatPart(text=text), ChatPart(data=frame[0], mime=frame[1])]
@@ -67,15 +99,25 @@ def critic_messages(prompt: str, *, asked: str, task: str, frame: tuple[bytes, s
                    "указанное заведение или его зону по фотографиям этого места. Не принимай "
                    "фон фотографий лица или костюма за эталон места. Для уличной зоны сверяй "
                    "видимые ориентиры, мебель, покрытия и их расположение.")
+    if venue and lighting:
+        system += LIGHT_CHECK
     return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
             ChatMessage(role="user", parts=parts)]
 
 
-def parse_frame_verdict(text: str, *, strict: bool = False) -> FrameVerdict:
+def parse_frame_verdict(text: str, *, strict: bool = False,
+                        check_light: bool = False) -> FrameVerdict:
     try:
         data = json.loads(extract_json(text))
         if strict:
-            checked = InteriorVerdict.model_validate(data)
+            checked = (VenueLightVerdict if check_light else InteriorVerdict).model_validate(data)
+            if isinstance(checked, VenueLightVerdict) and (
+                not checked.light_ok
+                or not checked.light_evidence.strip()
+                or _UNCONFIRMED_LIGHT.search(checked.light_evidence.casefold().replace("ё", "е"))
+            ):
+                checked.ok = False
+                checked.reason = checked.reason or "не подтверждён источник света"
             if not checked.interior_ok or not any(anchor.strip() for anchor in checked.anchors):
                 checked.ok = False
                 checked.reason = checked.reason or "не подтверждены видимые ориентиры комнаты"
@@ -89,12 +131,13 @@ async def check_frame(deps: Deps, *, agent: AgentConfig, asked: str, task: str,
                       frame: tuple[bytes, str], rooms: Sequence[tuple[bytes, str]],
                       chat_id: int | None, reply_run_id: int | None,
                       generation_id: int, film: str = "",
-                      interior: str = "", venue: bool = False) -> FrameVerdict | None:
+                      interior: str = "", venue: bool = False,
+                      lighting: str = "") -> FrameVerdict | None:
     """None when the critic has no model; the caller applies the selected room policy."""
     if not agent.model:
         return None
     messages = critic_messages(agent.prompt, asked=asked, task=task, frame=frame, rooms=rooms,
-                               film=film, interior=interior, venue=venue)
+                               film=film, interior=interior, venue=venue, lighting=lighting)
     result = await logged_call(
         deps.sessions, purpose=LlmPurpose.VISION, model=agent.model,
         request={"messages": describe_messages(messages), "task": "frame_critic",
@@ -107,7 +150,8 @@ async def check_frame(deps: Deps, *, agent: AgentConfig, asked: str, task: str,
                                    key_tier=agent.key_tier),
         chat_id=chat_id, reply_run_id=reply_run_id, key_tier=agent.key_tier,
     )
-    verdict = parse_frame_verdict(result.text, strict=bool(interior))
+    verdict = parse_frame_verdict(result.text, strict=bool(interior),
+                                  check_light=bool(venue and lighting))
     if not verdict.ok and not verdict.reason:
         return FrameVerdict(ok=False, reason="без объяснения причины")
     return verdict
