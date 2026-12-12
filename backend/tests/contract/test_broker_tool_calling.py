@@ -200,7 +200,7 @@ async def run_call(vera: Vera, model: Model, *, enabled: bool) -> tuple[Pipe, An
 async def test_a_recall_goes_to_memory_and_back_into_the_same_call() -> None:
     vera, model = Vera(0.1), Model()
 
-    pipe, outcome = await run_call(vera, model, enabled=True)
+    _, outcome = await run_call(vera, model, enabled=True)
 
     [declaration] = model.sent[0]["setup"]["tools"][0]["functionDeclarations"]
     assert declaration["name"] == "recall" and declaration["parameters"]["required"] == ["query"]
