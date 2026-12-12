@@ -55,9 +55,10 @@ from sim.domain.grammar import gendered
 from sim.domain.links import is_link_key
 from sim.events import append_event
 from sim.ports import ChatMessage, ChatPart, PortError
+from sim.services.agent_runner import AgentRunner
 from sim.services.deps import Deps
 from sim.services.generation import reference_ids
-from sim.services.llm_log import describe_messages, logged_call
+from sim.services.llm_log import logged_call
 
 log = logging.getLogger(__name__)
 
@@ -240,15 +241,9 @@ class Understanding:
         prompt = att.prompt(section) + (f"\n\n{note}" if note else "")
         messages = [ChatMessage(role="user", parts=[
             ChatPart(text=prompt), *(ChatPart(data=data, mime=mime) for data, mime in media)])]
-        result = await logged_call(
-            self.deps.sessions, purpose=purpose, model=vision.model,
-            request={"messages": describe_messages(messages), "media_id": att.media_id},
-            call=lambda: self.deps.llm.chat(model=vision.model, messages=messages,
-                                            max_tokens=vision.max_tokens, label="understand",
-                                            key_tier=vision.key_tier),
-            chat_id=att.chat_id, key_tier=vision.key_tier,
-        )
-        return result.text
+        return await AgentRunner(self.deps.llm, self.deps.sessions).ask(
+            vision, messages, purpose=purpose, label="understand", schema=None,
+            chat_id=att.chat_id, note={"media_id": att.media_id})
 
     async def _transcribe(self, att: Attachment) -> str:
         hearing = att.hearing
