@@ -143,6 +143,16 @@ def use_factual_life(settings: Settings, persona_id: int) -> bool:
 # while it goes, so his life is only what the call prompt holds — the same factual rule.
 CALL_LIFE_RULE = ("\n## Твоя настоящая жизнь в звонке\n- О своей жизни говори только то, что "
                   "есть в этом промпте: канон, распорядок, истории, переписка." + FACT_RULE)
+# The owner calls (the coordinator for Dima, 2026-12-12, call 39): to him her planned day is
+# not his day. «Was with Igor at the menu» came from the planner, not from Vera — in his own
+# call only what his memory found is said about what he did.
+CALL_OWNER_LIFE_RULE = (
+    "\n## Твоя настоящая жизнь в звонке\n- Звонит тот, чья это жизнь. «ТВОИ ТОЧНЫЕ ДАННЫЕ НА "
+    "СЕЙЧАС», распорядок, истории и канон — придуманный набросок, а не то, что было на самом "
+    "деле: по ним видно, свободен ли ты сейчас, но о них не рассказывают как о прожитом.\n"
+    "- О своих делах, встречах, людях и датах говори только то, что найдено в твоей памяти "
+    "(раздел «Найдено в твоей памяти» или инструмент recall). Не нашлось — скажи «не помню "
+    "точно» или уточни, не выдумывай." + FACT_RULE)
 
 
 async def owner_chat(session: AsyncSession, settings: Settings, persona_id: int,

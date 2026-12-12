@@ -12,6 +12,7 @@ person writes to her in other messengers too, what he wrote there follows the di
 («Он же в других мессенджерах», sim/services/context/other_chats.py)."""
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field, replace
@@ -52,7 +53,12 @@ from sim.services.capabilities import (
     with_call_out,
     with_camera,
 )
-from sim.services.context.budget import estimate_tokens, fit_newest, lines_tokens
+from sim.services.context.budget import (
+    CHARS_PER_TOKEN,
+    estimate_tokens,
+    fit_newest,
+    lines_tokens,
+)
 from sim.services.context.diary import Diary, load_diary, usable
 from sim.services.context.facts import Facts, FactsInput, compute_facts, stamp, to_local
 from sim.services.context.instructions import (
@@ -86,6 +92,7 @@ from sim.services.life.store import load_life
 from sim.services.media_library import catalog_for_chat
 from sim.services.memory.life import (
     CALL_LIFE_RULE,
+    CALL_OWNER_LIFE_RULE,
     FACT_RULE,
     LIFE_RULE,
     CallFactsAsk,
@@ -97,7 +104,15 @@ from sim.services.stickers import chat_stickers, stickers_block
 from sim.services.voices import voice_for_calls
 from sim.services.writing import style_block, writing_mode
 
+log = logging.getLogger(__name__)
+
 MIN_TIMELINE_TOKENS = 2_000
+# The live model takes a system text of at most 60 000 characters (the Broker refuses a longer
+# one, call 38). The facts found while it rings and the recall rule are added after the build.
+CALL_SYSTEM_MAX_CHARS = 60_000
+CALL_RESERVE_CHARS = 4_000
+CALL_CONTEXT_MAX_CHARS = CALL_SYSTEM_MAX_CHARS - CALL_RESERVE_CHARS
+CALL_CONTEXT_TOKENS = int(CALL_CONTEXT_MAX_CHARS / CHARS_PER_TOKEN)
 GUARD_CLIENT_LINES = 6
 KIND_WORDS = {MediaKind.PHOTO: "фото", MediaKind.VIDEO: "видео"}
 
@@ -373,10 +388,12 @@ class ContextBuilder:
     # --- shared knowledge ----------------------------------------------------------------
 
     async def knowledge(self, session: AsyncSession, chat_id: int, *,
-                        fixed_tokens: int = 0, source_facts: bool = True) -> Knowledge:
+                        fixed_tokens: int = 0, source_facts: bool = True,
+                        budget_tokens: int | None = None) -> Knowledge:
         """`fixed_tokens`: what the caller adds around the knowledge (prompt, catalog); the
-        timeline gets the rest of the budget. `source_facts=False`: facts taken from a private
-        source (canon and films from Vera) stay out — a call outside the owner's chat."""
+        timeline gets the rest of the budget (`budget_tokens`, the reply model's by default).
+        `source_facts=False`: facts taken from a private source (canon and films from Vera)
+        stay out — a call outside the owner's chat."""
         chat = await session.get(Chat, chat_id)
         if chat is None:
             raise ChatNotFound(f"chat {chat_id} not found")
@@ -416,7 +433,8 @@ class ContextBuilder:
         fixed = fixed_tokens + estimate_tokens(
             facts.text + card + lead + notes.morning + others + "\n\n".join(
                 [*life.texts(), *diary.stable_blocks(), diary.notes_block()]))
-        budget = max(self.settings.context_budget_tokens - fixed, MIN_TIMELINE_TOKENS)
+        total = self.settings.context_budget_tokens if budget_tokens is None else budget_tokens
+        budget = max(total - fixed, MIN_TIMELINE_TOKENS)
         return Knowledge(
             persona=persona, client=client, chat=chat, speakers=speakers, facts=facts,
             capabilities=caps, client_card=card, life=life, diary=diary, today=today,
@@ -548,14 +566,14 @@ class ContextBuilder:
         # the owner's own chat; SIM Dima also gets the factual rule in the call.
         real, own = await self.vera_scope(session, persona.id, chat)
         if use_factual_life(self.settings, persona.id):
-            rules += CALL_LIFE_RULE
+            rules += CALL_OWNER_LIFE_RULE if own else CALL_LIFE_RULE
         head = f"{persona.prompt.strip()}\n\n{gendered(rules, persona.gender)}".strip()
         know = await self.knowledge(session, chat_id, fixed_tokens=estimate_tokens(head),
-                                    source_facts=own or not real)
-        blocks = [head, *know.shared_blocks(), know.timeline_block(), *know.volatile_blocks()]
+                                    source_facts=own or not real,
+                                    budget_tokens=CALL_CONTEXT_TOKENS)
         live = agent_config(persona, AgentKey.LIVE)
         return CallContext(
-            system="\n\n".join(blocks),
+            system=call_system(head, know),
             greeting=("" if outgoing_topic is not None
                       else gendered(CALL_PICKUP.get(persona.language, DEFAULT_PICKUP),
                                     persona.gender)),
@@ -566,6 +584,26 @@ class ContextBuilder:
             phone_sound=bool(persona.call_phone_sound),
             facts=CallFactsAsk(persona.id, talk_topic(know.lines)) if own else None,
         )
+
+
+def call_system(head: str, know: Knowledge, limit: int = CALL_CONTEXT_MAX_CHARS) -> str:
+    """The call's system text within the live model's limit: the oldest lines of today go
+    first; past the limit with no line left, the text is cut (logged, never a failed call)."""
+    def joined(k: Knowledge) -> str:
+        return "\n\n".join([head, *k.shared_blocks(), k.timeline_block(), *k.volatile_blocks()])
+
+    system = joined(know)
+    while len(system) > limit and know.lines:
+        excess, drop = len(system) - limit, 0
+        while drop < len(know.lines) and excess > 0:
+            excess -= len(know.lines[drop].text) + 1
+            drop += 1
+        know = replace(know, lines=know.lines[drop:])
+        system = joined(know)
+    if len(system) > limit:
+        log.warning("call system over %s characters without a timeline: cut", limit)
+        system = system[:limit]
+    return system
 
 
 def writing_snapshot(writing: WritingMode) -> dict[str, Any]:

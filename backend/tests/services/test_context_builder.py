@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,7 +29,13 @@ from sim.domain.enums import (
     MessageKind,
 )
 from sim.domain.memory import with_notes
-from sim.services.context.builder import ContextBuilder, ReplyContext
+from sim.services.context.builder import (
+    CALL_CONTEXT_MAX_CHARS,
+    CALL_RESERVE_CHARS,
+    ContextBuilder,
+    ReplyContext,
+    call_system,
+)
 from sim.services.context.instructions import REPLY_TURN
 from sim.services.writing import NO_REFUSALS
 from tests.services.factories import (
@@ -288,6 +295,30 @@ async def test_call_context(db: AsyncSession, clock: FixedClock, settings: Setti
     assert "[звонок входящий, 1:05]\n  Дима: алло" in ctx.system
     assert "звонков: 1" in ctx.system and "Вчера переписывались." in ctx.system
     assert ctx.system.index("# Прошлые дни") < ctx.system.index("# Факты")
+
+
+async def test_a_long_day_fits_the_live_models_limit(db: AsyncSession, clock: FixedClock,
+                                                     settings: Settings) -> None:
+    """Call 38: the reply model's budget let a long day through and the Broker refused the call
+    (system over 60 000 characters). A call keeps the newest lines within the live limit."""
+    chat = await make_chat(db)
+    for n in range(300):
+        await add_message(db, chat, f"строка {n:03d} " + "слово " * 80,
+                          at=clock.now() - timedelta(seconds=10 * (300 - n)))
+
+    ctx = await ContextBuilder(clock, settings).for_call(db, chat.id)
+
+    assert len(ctx.system) <= CALL_CONTEXT_MAX_CHARS
+    assert CALL_CONTEXT_MAX_CHARS + CALL_RESERVE_CHARS == 60_000
+    assert "строка 299" in ctx.system and "строка 000" not in ctx.system
+    assert ctx.system.index("# Факты") > ctx.system.index("строка 299")
+
+
+def test_the_system_is_cut_only_when_no_line_is_left() -> None:
+    knowledge = SimpleNamespace(lines=[], shared_blocks=lambda: ["x" * 50],
+                                timeline_block=lambda: "", volatile_blocks=lambda: [])
+
+    assert call_system("head", knowledge, limit=20) == ("head\n\n" + "x" * 50)[:20]
 
 
 async def test_a_male_persona_speaks_about_himself_as_a_man(

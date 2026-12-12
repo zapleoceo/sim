@@ -30,7 +30,7 @@ from sim.ports import LiveSession
 from sim.telegram.calls.backend import CallAudio
 from sim.telegram.calls.opening import OPENING_SILENCE_S, OPENING_TICK_S, Opening
 from sim.telegram.calls.pcm import FRAME_MS, PcmBuffer, frame_bytes, resample
-from sim.telegram.calls.recall import CallRecall
+from sim.telegram.calls.recall import MEMORY, CallRecall
 from sim.telegram.calls.recording import CallRecorder
 from sim.telegram.calls.tempo import Tempo, TempoFactory
 
@@ -71,6 +71,10 @@ class Transcript:
             return
         self.lines.append({"who": who, "text": text, "t": round(max(0.0, t), 1)})
 
+    def note(self, who: str, text: str, t: float) -> None:
+        """A line of its own, never joined to the one before (a memory look-up)."""
+        self.lines.append({"who": who, "text": text, "t": round(max(0.0, t), 1)})
+
     def result(self) -> list[dict[str, Any]]:
         return [{**line, "text": " ".join(line["text"].split())} for line in self.lines
                 if line["text"].strip()]
@@ -106,7 +110,8 @@ class AudioBridge:
         self.recorder = recorder
         self.recall = recall
         if recall is not None:
-            recall.bind(session.send_tool_result)
+            recall.bind(session.send_tool_result,
+                        lambda text: self.transcript.note(MEMORY, text, self.elapsed()))
         self.tempo: Tempo | None = (
             tempo(speed, LIVE_OUT_HZ, call.rate_hz, self.out.push, phone=phone) if tempo
             else None)

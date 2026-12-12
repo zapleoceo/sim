@@ -115,7 +115,8 @@ function MessageBubble({ item, message, onExplain, channel }: {
   );
 }
 
-const WHO: Record<string, string> = { client: 'Клиент', persona: 'Она' };
+/** `memory`: her memory's look-ups in the call, the call's journal (docs/calls.md). */
+const WHO: Record<string, string> = { client: 'Клиент', persona: 'Она', memory: 'Память' };
 
 export function CallCard({ call, at }: { call: TimelineCall; at: string }) {
   const missed = call.status === 'missed' || call.status === 'declined' || call.status === 'failed';
@@ -151,7 +152,7 @@ export function CallCard({ call, at }: { call: TimelineCall; at: string }) {
           </summary>
           <ol className="mt-2 flex flex-col gap-1.5">
             {call.transcript.map((line, i) => (
-              <li key={i} className="text-xs leading-snug">
+              <li key={i} className={line.who === 'memory' ? 'text-xs leading-snug text-muted-foreground' : 'text-xs leading-snug'}>
                 {line.t !== null && <span className="mr-1 text-muted-foreground tabular">{formatDuration(line.t)}</span>}
                 <span className="font-medium">{WHO[line.who] ?? line.who}: </span>
                 <span className="whitespace-pre-wrap">{line.text}</span>

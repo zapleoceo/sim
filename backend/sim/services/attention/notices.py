@@ -30,7 +30,7 @@ from sim.domain.passport import Passport, passport_of
 from sim.services.attention.schedule import DUE_SLACK
 from sim.services.attention.timing import local_hhmm
 from sim.services.context.facts import clock_duration
-from sim.services.context.render import MEDIA_LABELS, one_line
+from sim.services.context.render import MEDIA_LABELS, one_line, spoken
 from sim.services.turn_state import (
     AFTER_CALL_KEY,
     LIFE_ACTIVITY_KEY,
@@ -241,7 +241,7 @@ def _call_line(call: Call, client: str, persona: str) -> str:
         return f"звонок от {caller}: {CallStatus(call.status).value}"
     last = [f"{persona if line.get('who') == 'persona' else client}: "
             f"{one_line(str(line.get('text', '')))[:LINE_CHARS]}"
-            for line in (call.transcript or [])[-CALL_WORDS:]]
+            for line in spoken(call.transcript)[-CALL_WORDS:]]
     talk = f" — в конце: {' / '.join(last)}" if last else ""
     return f"звонок от {caller}, поговорили {clock_duration(call.duration_s)}{talk}"
 

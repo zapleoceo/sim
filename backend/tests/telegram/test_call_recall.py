@@ -17,10 +17,12 @@ from sim.domain.enums import CallStatus
 from sim.ports import LiveEvent, OwnMessage, PortError
 from sim.services.memory.life import CallFactsAsk, call_facts
 from sim.telegram.calls.recall import (
+    MEMORY,
     RECALL_NOTHING,
     RECALL_RULE,
     RECALL_TOOL,
     CallRecall,
+    memory_note,
 )
 from sim.telegram.calls.service import CallService
 from tests.fakes.telegram import (
@@ -123,8 +125,12 @@ async def test_a_fresh_fact_reaches_the_next_words_of_the_same_call(db, sessions
     assert session.pending_while_talking == 0 and call.played and session.audio_in
     assert session.texts == []                                # no typed turn, no second reply
     [row] = await call_rows(db)
-    assert [line["who"] for line in row.transcript] == ["client", "persona"]
-    assert row.transcript[1]["text"] == "я теперь в Дананге"
+    # Call 39: the journal of the look-ups is in the transcript, between the words.
+    assert [line["who"] for line in row.transcript] == [MEMORY, "client", MEMORY, "persona"]
+    assert row.transcript[0]["text"] == "До звонка «привет как ты» → ничего не нашлось"
+    assert row.transcript[2]["text"].startswith(
+        "Вспомнить «где живёшь» → найдено 1: 2026-12-01 [событие 7], ")
+    assert row.transcript[3]["text"] == "я теперь в Дананге"
 
 
 async def test_a_conflict_goes_newest_first_with_the_rule_to_ask_or_not_remember(db, sessions,
@@ -151,6 +157,42 @@ async def test_nothing_found_never_becomes_a_fact(db, sessions, clock, vera: Ver
     assert session.tool_results == [("t1", RECALL_NOTHING)]
     assert call.played                                        # her audio went on
     assert vera.cancelled is vera.hold
+    [row] = await call_rows(db)
+    [note] = [line["text"] for line in row.transcript if line["text"].startswith("Вспомнить")]
+    assert note.startswith("Вспомнить «где живёшь» → ничего")
+
+
+@pytest.mark.parametrize(("found", "failed", "note"), [
+    ("Найдено:\n- 2026-12-12 [событие 619204]: курьер\n- 2026-12-05: касса", "",
+     "Вспомнить «бот» → найдено 2: 2026-12-12 [событие 619204], 2026-12-05, 0.8 с"),
+    ("", "", "Вспомнить «бот» → ничего не нашлось, 0.8 с"),
+    ("", "не успела", "Вспомнить «бот» → ничего (не успела), 0.8 с"),
+], ids=["found", "nothing", "timeout"])
+def test_a_memory_note_says_what_was_asked_found_and_how_long(found, failed, note) -> None:
+    assert memory_note("Вспомнить", " бот ", found, seconds=0.8, failed=failed) == note
+
+
+async def test_a_timeout_and_an_empty_question_are_journaled_and_logged(caplog) -> None:
+    notes: list[str] = []
+    clock = iter([0.0, 3.5, 10.0, 10.0])
+
+    async def lookup(query: str) -> str:
+        raise TimeoutError
+
+    async def send(call_id: str, result: str) -> None:
+        pass
+
+    recall = CallRecall(lookup, monotonic=lambda: next(clock))
+    recall.bind(send, notes.append)
+    caplog.set_level("INFO", logger="sim.telegram.calls.recall")
+    recall.asked({"id": "a", "name": "recall", "args": {"query": "где был вчера"}})
+    await asyncio.sleep(0.01)
+    recall.asked({"id": "b", "name": "recall", "args": {}})
+    await asyncio.sleep(0.01)
+
+    assert notes == ["Вспомнить «где был вчера» → ничего (не успела), 3.5 с",
+                     "Вспомнить: ничего (без запроса), 0.0 с"]
+    assert "call recall: Вспомнить «где был вчера»" in caplog.text
 
 
 @pytest.mark.parametrize(("facts", "enabled"), [(None, True), (PRE_CALL, False)],

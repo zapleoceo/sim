@@ -21,7 +21,7 @@ from tests.fakes.telegram import (
     RecordingSleep,
 )
 from tests.telegram.conftest import seed_world
-from tests.telegram.test_calls import SILENCE_20MS, settings
+from tests.telegram.test_calls import SILENCE_20MS, call_rows, settings
 
 ASK = CallFactsAsk(persona_id=2, query="где отдыхал летом")
 PACK = "# Твои сообщения по теме разговора\n- 2026-07-01: были в Далате, холодно)"
@@ -109,3 +109,34 @@ async def test_a_call_gone_while_ringing_cancels_the_look_up(db, sessions, clock
 
     assert status == CallStatus.MISSED and live.opened == []
     assert memory.asked == [ASK] and memory.cancelled
+
+
+async def test_the_look_up_while_it_rings_is_the_first_line_of_the_transcript(db, sessions,
+                                                                               clock):
+    """Call 39: after the call it is clear what his memory gave before the first word."""
+    world = await seed_world(db)
+    live, call = answered_call()
+    calls, _ = service(sessions, clock, live, Memory())
+
+    await calls.handle(world.channel.id, call)
+
+    [row] = await call_rows(db)
+    assert row.transcript[0] == {"who": "memory", "t": 0.0,
+                                 "text": "До звонка «где отдыхал летом» → найдено 1: 2026-07-01"}
+    assert [line["who"] for line in row.transcript] == ["memory", "client"]
+
+
+async def test_no_lines_today_means_no_look_up_and_says_so(db, sessions, clock):
+    """Call 39: the owner's chat had nothing since two days — the empty topic was searched for
+    nothing, silently. Now no look-up, and the transcript tells why."""
+    world = await seed_world(db)
+    live, call = answered_call()
+    memory = Memory()
+    calls, _ = service(sessions, clock, live, memory, facts=CallFactsAsk(persona_id=2, query=" "))
+
+    await calls.handle(world.channel.id, call)
+
+    [row] = await call_rows(db)
+    assert memory.asked == []
+    assert row.transcript[0]["text"] == (
+        "До звонка: ничего (в переписке нет строк, искать не по чему)")

@@ -42,6 +42,13 @@ GENERATION_LABELS = {GenerationKind.PHOTO: "фото", GenerationKind.VIDEO: "в
                      GenerationKind.VIDEO_NOTE: "кружок",
                      GenerationKind.VOICE: "голосовое"}
 CALL_DIRECTIONS = {CallDirection.IN: "входящий", CallDirection.OUT: "исходящий"}
+SPOKEN = frozenset({"client", "persona"})
+
+
+def spoken(transcript: Iterable[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """The words of a call: the memory's look-ups in its transcript are its journal
+    (docs/calls.md, «Вспомнить во время разговора»), never something said."""
+    return [line for line in transcript or [] if line.get("who") in SPOKEN]
 
 
 @dataclass(frozen=True)
@@ -207,7 +214,7 @@ def _render_call(event: ChatEvent, data: dict[str, Any], rel: Related,
     if call.status == CallStatus.FAILED:
         return f"[звонок {direction}, сорвался]"
     lines = [f"[звонок {direction}, {clock_duration(call.duration_s)}]"]
-    for turn in call.transcript or []:
+    for turn in spoken(call.transcript):
         speaker = who.client if turn.get("who") == "client" else who.persona
         text = one_line(str(turn.get("text", "")))
         if text:
