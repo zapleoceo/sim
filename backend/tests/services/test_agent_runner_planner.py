@@ -20,7 +20,7 @@ from sim.services.life.planner import LifePlanner, PlanRejected, _Input
 from sim.services.llm_log import describe_messages
 
 GOOD = ('{"events": [' + ",".join(
-    f'{{"start": "{h:02d}:00", "end": "{h:02d}:30", "title": "дела", "place": "дома"}}'
+    f'{{"start": "{h:02d}:00", "end": "{h:02d}:30", "title": "дела", "place": "дома", "outfit": "футболка"}}'
     for h in range(8, 14)) + "]}")
 SHORT = '{"events": [{"start": "08:00", "end": "09:00", "title": "дела"}]}'
 CASES = [[GOOD], ["не план", GOOD], [SHORT, SHORT], ["не план", "опять не план"],
