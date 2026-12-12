@@ -74,6 +74,7 @@ from sim.services.life.store import load_days
 from sim.services.llm_log import describe_messages, logged_call
 from sim.services.memory.life import NOT_REMEMBER_MARK, LifeRecall, guard_evidence, recall_life
 from sim.services.memory.recall import Recollection, recollect
+from sim.services.owner import is_owner_chat, reply_pause_s
 from sim.services.plan_check import MEDIA_RULES, PlanError, validated_plan
 from sim.services.presence import mark_read, show_busy, stop_busy
 from sim.services.queue import after_commit
@@ -174,6 +175,7 @@ class _Turn:
     plan_today: date | None = None          # today has no plan: ask the planner for it
     recall: Recollection | None = None      # what she looked up this turn (once)
     life: LifeRecall | None = None          # what his memory gave this turn (Vera asked)
+    owner: bool = False                     # the owner's own chat (sim/services/owner.py)
 
 
 @dataclass
@@ -271,7 +273,8 @@ class ReplyService:
             if waiting is None:
                 return TurnResult(None, reason="nothing to answer")
             now = self.deps.clock.now()
-            wait_left = self._burst_left(persona, waiting, now)
+            owner = await is_owner_chat(session, self.deps.settings, chat)
+            wait_left = self._burst_left(persona, waiting, now, owner)
             if wait_left > DEBOUNCE_SLACK_S:
                 return TurnResult(None, reason="client is still typing", requeue_s=wait_left)
             understanding_s = None
@@ -295,16 +298,18 @@ class ReplyService:
             return _Turn(run_id=run.id, chat_id=chat_id, persona=persona, ctx=ctx,
                          last_in_message_id=waiting.last_in_message_id,
                          trigger_event_id=waiting.last_in_event_id,
-                         plan_today=await self._unplanned_today(session, persona, now))
+                         plan_today=await self._unplanned_today(session, persona, now),
+                         owner=owner)
 
     @staticmethod
-    def _burst_left(persona: Persona, waiting: Unanswered, now: datetime) -> float:
+    def _burst_left(persona: Persona, waiting: Unanswered, now: datetime,
+                    owner: bool = False) -> float:
         """Seconds until the client has finished a burst of messages (`reply_delay_s` after
-        the newest one). Nothing to wait for when no client message waits (a missed call, a
+        the newest one; the owner's own chat — `reply_pause_s`). Nothing to wait for when no client message waits (a missed call, a
         talk, a planned message: docs/initiative.md)."""
         if waiting.last_in_message_id is None:
             return 0.0
-        burst_until = waiting.last_in_at + timedelta(seconds=persona.reply_delay_s)
+        burst_until = waiting.last_in_at + timedelta(seconds=reply_pause_s(persona, owner))
         return (burst_until - now).total_seconds()
 
     @staticmethod
@@ -363,7 +368,7 @@ class ReplyService:
             verdict = await self.guard.check(
                 persona=turn.persona, facts=turn.ctx.facts, client_lines=turn.ctx.client_lines,
                 plan=plan, chat_id=turn.chat_id, reply_run_id=turn.run_id,
-                memory=guard_evidence(turn.ctx.self_known, turn.life),
+                memory=guard_evidence(turn.ctx.self_known, turn.life), owner=turn.owner,
             )
             decision.verdicts.append({**verdict.model_dump(), "attempt": attempt})
             if verdict.ok:
@@ -499,7 +504,7 @@ class ReplyService:
             else:
                 await self._apply(session, chat, turn, decision, prepared, result, run)
         if requeue and persona is not None:
-            await self.deps.tasks.reply(turn.chat_id, float(persona.reply_delay_s))
+            await self.deps.tasks.reply(turn.chat_id, reply_pause_s(persona, turn.owner))
             return TurnResult(RunStatus.SKIPPED, turn.run_id, "newer client message")
         if run.status == RunStatus.SKIPPED:
             return TurnResult(RunStatus.SKIPPED, turn.run_id, run.error or "")
