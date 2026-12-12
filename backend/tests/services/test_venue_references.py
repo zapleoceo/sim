@@ -1,0 +1,88 @@
+"""Explicit venue sets are scoped to one persona and the scheduled location."""
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from sim.clock import FixedClock
+from sim.domain.enums import ClonePart, GenerationKind, GenerationStatus
+from sim.domain.life import PersonaLife, Place
+from sim.domain.plan import GenerateSpec
+from sim.services.deps import Deps
+from sim.services.generation import GenerationService, start_generation
+from sim.services.life.scene import place_details
+from sim.services.persona_clone import clone_persona
+from tests.services.conftest import CRITIC_MODEL, Fakes
+from tests.services.factories import fresh, make_chat, make_media, make_persona
+from tests.services.life_seed import SATURDAY, day_plan, utc
+from tests.services.test_look_and_home import _day, _persona
+from tests.services.test_strict_interior import MATCH
+
+
+def test_whole_labels_only_and_no_cross_zone_inheritance() -> None:
+    terrace = Place(name="Linden / Terrace", aliases=["Двор Липы"],
+                    details="cedar bench", media_ids=[7])
+    hall = Place(name="Linden / Hall", aliases=["Зал Липы"], media_ids=[8])
+    life = PersonaLife(places=[terrace, hall])
+    assert life.reference_place("  LINDEN: terrace  ") == terrace
+    assert life.reference_place("ЗАЛ ЛИПЫ") == hall
+    for elsewhere in ("Linden", "driving past Linden / Terrace", "дома", "зал"):
+        assert life.reference_place(elsewhere) is None
+        assert place_details(life, elsewhere) == ""
+    assert place_details(life, "двор липы") == "cedar bench"
+    assert life.own_photo_ids() == [7, 8]
+    with pytest.raises(ValidationError):
+        PersonaLife(places=[terrace, Place(name="Other", aliases=["Linden: terrace"],
+                                           media_ids=[9])])
+
+
+async def test_venue_copies_do_not_share_ids(db: AsyncSession, fakes: Fakes) -> None:
+    original = await make_persona(db, name="Venue test")
+    photo = await make_media(db, original.id, storage=fakes.storage, data=b"PLACE")
+    photo.private = True
+    original.life = {"places": [{"name": "Cafe", "media_ids": [photo.id]}]}
+    await db.flush()
+    copied = await clone_persona(db, fakes.storage, original.id, "With venue",
+                                 [ClonePart.WORLD, ClonePart.MEDIA])
+    [copy_id] = copied.life["places"][0]["media_ids"]
+    assert copy_id != photo.id
+    no_media = await clone_persona(db, fakes.storage, original.id, "No venue", [ClonePart.WORLD])
+    assert no_media.life["places"][0]["media_ids"] == []
+
+
+@pytest.mark.parametrize(("place", "prompt", "want_ref"), [
+    ("Двор Липы", "улыбается за столом", True),
+    ("рынок", "показывает Двор Липы", False),
+    ("дома, спальня", "показывает Двор Липы", False),
+])
+async def test_only_scene_binds_the_nonhome_set(
+        db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock,
+        place: str, prompt: str, want_ref: bool) -> None:
+    person = await _persona(db)
+    chat = await make_chat(db, person)
+    face = await make_media(db, person.id, is_reference=True, storage=fakes.storage, data=b"FACE")
+    anchor = await make_media(db, person.id, storage=fakes.storage, data=b"PLACE")
+    anchor.private = True
+    person.life = {**person.life, "places": [{"name": "Cafe Linden", "aliases": ["Двор Липы"],
+                                              "details": "cedar bench", "media_ids": [anchor.id]}]}
+    events = day_plan()
+    events[3] = events[3].model_copy(update={"place": place})
+    await _day(db, person, events)
+    clock.at = utc(SATURDAY, "12:00")
+    fakes.llm.script(CRITIC_MODEL, MATCH if want_ref else '{"ok":true}')
+    generation = await start_generation(
+        db, persona=person, chat_id=chat.id, reply_run_id=None, kind=GenerationKind.PHOTO,
+        spec=GenerateSpec(prompt=prompt, shot="selfie", caption="проверка"))
+    assert await GenerationService(deps).run(generation.id) == GenerationStatus.DONE
+    current = await fresh(db, generation)
+    assert current.ref_media_ids == ([face.id, anchor.id] if want_ref else [face.id])
+    assert current.scene.get("canonical_place_ids") == ([anchor.id] if want_ref else None)
+    [img] = fakes.image_gen.calls
+    assert ("copy their fixed setting only" in img["prompt"]) == want_ref
+    if want_ref:
+        assert "room" not in current.scene and "canonical_room_ids" not in current.scene
+        assert "reference images 2–2" in img["prompt"]
+        [review] = fakes.llm.calls_for(CRITIC_MODEL)
+        assert "место не квартира" in review["messages"][0].parts[0].text
+        assert review["messages"][1].parts[-1].data == b"PLACE"

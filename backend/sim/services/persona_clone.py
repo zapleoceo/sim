@@ -173,6 +173,10 @@ def relink_media(job: CloneJob) -> None:
                                                 if i in copied]}
                          for room in home["rooms"]]
         life["home"] = home
+    if any(place.get("media_ids") for place in life.get("places") or []):
+        life["places"] = [
+            {**place, "media_ids": [copied[i] for i in place.get("media_ids") or [] if i in copied]}
+            if place.get("media_ids") else place for place in life["places"]]
     if life != (job.target.life or {}):
         job.target.life = life
 

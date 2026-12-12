@@ -38,6 +38,8 @@ class Usage:
     tokens_out: int | None = None
     latency_ms: int | None = None
     job_id: str | None = None
+    cache_read_tokens: int | None = None     # reported only, not an estimate
+    cache_write_tokens: int | None = None
 
 
 @dataclass(frozen=True)

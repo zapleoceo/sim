@@ -142,6 +142,13 @@ def pick(data: Mapping[str, Any], *names: str) -> Any:
     return None
 
 
+def _reported_count(value: Any) -> int | None:
+    # Only a genuine nonnegative count. Bad optional metadata must never fail a billed call.
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
 def usage_of(data: Mapping[str, Any], *, model: str, latency_ms: int,
              job_id: str | None) -> Usage:
     """Cost, tokens and model of a finished Broker call (job poll or synchronous answer)."""
@@ -157,6 +164,8 @@ def usage_of(data: Mapping[str, Any], *, model: str, latency_ms: int,
         else as_int(openai_usage.get("completion_tokens")),
         latency_ms=latency_ms,
         job_id=job_id,
+        cache_read_tokens=_reported_count(pick(data, "cache_read_tokens")),
+        cache_write_tokens=_reported_count(pick(data, "cache_write_tokens")),
     )
 
 

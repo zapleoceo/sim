@@ -53,10 +53,10 @@ from sim.domain.scene import Camera, CameraHold, SceneCard, ShotType, shot_words
 from sim.events import append_event
 from sim.ports import MediaResult, PortError
 from sim.services.deps import Deps
-from sim.services.frame_critic import FIX_LINE, check_frame
+from sim.services.frame_critic import FIX_LINE, UNREADABLE, check_frame
 from sim.services.generation_state import IN_PROGRESS
 from sim.services.life.films import film_shelf, film_words
-from sim.services.life.home import home_room
+from sim.services.life.home import at_home, home_room
 from sim.services.life.store import load_life
 from sim.services.llm_log import logged_call
 from sim.services.media_library import ROOM_REF, add_media, normalize_tags
@@ -180,6 +180,23 @@ async def by_task(session: AsyncSession, ids: Sequence[int], task: str) -> list[
     return sorted(ids, key=score, reverse=True)
 
 
+async def canonical_room_ids(session: AsyncSession, persona_id: int, own: Sequence[int],
+                             task: str) -> list[int]:
+    """All IDs must be distinct from face refs and be private library photos of this persona.
+    No generated/pinned fallback when a configured anchor goes missing."""
+    wanted = list(dict.fromkeys(own))
+    if not wanted:
+        return []
+    valid = set(await session.scalars(
+        select(MediaAsset.id).where(
+            MediaAsset.id.in_(wanted), MediaAsset.persona_id == persona_id,
+            MediaAsset.kind == MediaKind.PHOTO, MediaAsset.source == MediaSource.LIBRARY,
+            MediaAsset.private.is_(True), MediaAsset.is_reference.is_(False))))
+    if valid != set(wanted):
+        return []
+    return (await by_task(session, wanted, task))[:ROOM_REFS]
+
+
 async def room_ids(session: AsyncSession, persona_id: int, room: str,
                    skip: list[int], own: Sequence[int] = (), task: str = "") -> list[int]:
     """The owner's own photos of the room (`Room.media_ids`) first, those whose caption fits
@@ -258,6 +275,10 @@ class _Job:
     room_refs: int                  # the last references are the photos of her room
     film: str = ""                  # the film she saw the other day: what a screen shows
 
+    venue_refs: bool = False        # the canonical set is not the persona’s home
+    interior: str = ""              # selected strict set description; otherwise ordinary QA
+    reference_error: bool = False  # strict anchor unavailable/read error; no model call
+
     def rooms(self) -> list[tuple[bytes, str]]:
         return self.references[len(self.references) - self.room_refs:]
 
@@ -301,6 +322,11 @@ class GenerationService:
     async def _make(self, job: _Job, spent: _Spent) -> int | None:
         """The slow part: the media, stored, the generation DONE and its message enqueued (one
         transaction). Returns the message id; `spent` counts the cost as it goes."""
+        if job.interior:
+            if not job.room_refs or job.reference_error:
+                raise PortError("нет доступных эталонов строгого интерьера")
+            if not job.critic_agent.model:
+                raise PortError("не настроен критик строгого интерьера")
         duration: float | None = None
         await self._busy(job)
         photo = await self._image(job)
@@ -325,22 +351,28 @@ class GenerationService:
                        spent: _Spent) -> tuple[MediaResult, list[dict[str, object]]]:
         """«Критик кадра»: a picture that is not what he asked for, not taken from where a
         person would take it or not in her apartment is made once more with the reason; the
-        second one goes either way. A failing critic never holds the picture back."""
+        second one goes either way for ordinary rooms, but canonical interiors require a pass."""
         verdicts: list[dict[str, object]] = []
         for attempt in (1, 2):
             try:
                 verdict = await check_frame(
                     self.deps, agent=job.critic_agent, asked=job.asked, task=job.task,
-                    film=job.film,
+                    film=job.film, interior=job.interior, venue=job.venue_refs,
                     frame=await self.deps.tools.image_for_model(photo.data, photo.mime),
                     rooms=job.rooms(), chat_id=job.chat_id, reply_run_id=job.reply_run_id,
                     generation_id=job.id)
             except PortError as exc:
+                if job.interior:
+                    raise PortError("критик не проверил строгий интерьер") from exc
                 log.warning("generation %s: the critic failed: %s", job.id, exc)
                 return photo, verdicts
             if verdict is None:
+                if job.interior:
+                    raise PortError("нет вердикта для строгого интерьера")
                 return photo, verdicts
             verdicts.append({**verdict.model_dump(), "attempt": attempt})
+            if job.interior and not verdict.ok and (attempt == 2 or verdict.reason == UNREADABLE):
+                raise PortError(f"строгий интерьер не прошёл проверку: {verdict.reason[:200]}")
             if verdict.ok or attempt == 2:
                 return photo, verdicts
             await self._busy(job)
@@ -368,12 +400,29 @@ class GenerationService:
             scene = life.scene() if life.has_life else None
             identity = list(generation.ref_media_ids or [])
             room = home_room(life.life.home, scene, generation.prompt)
-            rooms = (await room_ids(session, persona.id, room.name, identity, room.media_ids,
-                                    generation.prompt)
-                     if room is not None else [])
+            venue = (life.life.reference_place(scene.place)
+                     if scene is not None and room is None
+                     and not at_home(life.life.home, scene.place) else None)
+            interior = ""
+            if venue is not None:
+                interior = f"{venue.name}\n{venue.details}"
+                rooms = await canonical_room_ids(session, persona.id, venue.media_ids,
+                                                 generation.prompt)
+            elif room is not None and room.strict_reference:
+                interior = "\n".join([room.name, room.details,
+                                      *(f"{k}: {v}" for k, v in room.fixed())])
+                rooms = await canonical_room_ids(session, persona.id, room.media_ids,
+                                                 generation.prompt)
+            else:
+                rooms = (await room_ids(session, persona.id, room.name, identity, room.media_ids,
+                                        generation.prompt)
+                         if room is not None else [])
             outfit = await outfit_ids(session, persona.id, life.life.wardrobe, scene, identity)
+            if interior:
+                outfit = [asset for asset in outfit if asset not in rooms]
             continuity = [media_id for media_id in (
-                await continuity_ids(session, persona.id, scene) if scene is not None else [])
+                await continuity_ids(session, persona.id, scene)
+                if scene is not None and not interior else [])
                 if media_id not in rooms and media_id not in identity and media_id not in outfit]
             here = scene is not None and await same_place(
                 session, continuity, scene, room.name if room is not None else None)
@@ -393,9 +442,22 @@ class GenerationService:
                                 **({"framing_hint": asked} if asked else {}),
                                 **({"camera": camera.hold.value, "camera_reason": camera.reason}
                                    if spoken else {}),
-                                **({"room": room.name} if room is not None else {})}
+                                **({"room": room.name} if room is not None else {}),
+                                **({"canonical_room_ids": rooms} if interior and not venue else {}),
+                                **({"canonical_place": venue.name, "canonical_place_ids": rooms}
+                                   if venue else {})}
             generation.ref_media_ids = identity + outfit + continuity + rooms
-            refs = await self._references(session, generation.ref_media_ids)
+            reference_error = False
+            try:
+                refs = await self._references(session, generation.ref_media_ids)
+            except (PortError, OSError, KeyError):
+                if not interior:
+                    raise
+                # Commit the claim then fail it normally, rather than rolling back to queued.
+                refs = []
+                reference_error = True
+            if interior and len(refs) != len(generation.ref_media_ids):
+                reference_error = True
             prompt_args = {"action": generation.prompt, "scene": scene, "shot": shot,
                            "look": life.life.look, "room": room, "home": life.life.home,
                            "gender": persona.gender, "framing": framing, "film": film}
@@ -404,27 +466,39 @@ class GenerationService:
             if generation.kind in VIDEO_KINDS:
                 # A provider switch affects new jobs, not already queued video jobs.
                 video_agent = replace(video_agent, model=generation.model)
+            venue_note = ""
+            if venue is not None:
+                first = 1 + len(identity) + len(outfit) + len(continuity)
+                venue_note = (
+                    f"\nVenue: {venue.name}. Approved location photos are reference images "
+                    f"{first}–{first + len(rooms) - 1}; copy their fixed setting only, not "
+                    "people, outfits, or any assumed event. This is the named venue, not home. "
+                    "Keep the furniture, placement, fixtures, openings and visible surroundings "
+                    "consistent. Crop to documented surroundings if necessary.")
             return _Job(
                 id=generation.id, kind=generation.kind, persona_id=generation.persona_id,
                 chat_id=generation.chat_id, reply_run_id=generation.reply_run_id,
                 image_prompt=media_prompt(
                     stage="image", appearance=persona.appearance, identity_refs=len(identity),
                     outfit_refs=len(outfit), continuity_refs=len(continuity),
-                    continuity_same_place=here, room_refs=len(rooms), **prompt_args),
+                    continuity_same_place=here, room_refs=len(rooms), **prompt_args) + venue_note,
                 video_prompt=media_prompt(
                     stage="video", speech=generation.speech or "",
                     language=persona.language or "",
                     round_note=generation.kind == GenerationKind.VIDEO_NOTE, camera=camera,
-                    **prompt_args),
+                    **prompt_args) + (
+                        "\nKeep the named venue and its fixed details exactly as in the first "
+                        "frame." if venue else ""),
                 caption=generation.caption, tags=list(generation.tags or []),
                 image_agent=agent_config(persona, AgentKey.IMAGE),
                 video_agent=video_agent,
                 references=refs,
+                venue_refs=venue is not None,
                 critic_agent=replace(critic, prompt=render_prompt(
                     critic.prompt, name=persona.name, gender=persona.gender)),
                 asked=await last_asked(session, generation),
                 task=f"{generation.prompt} (кадр: {shot_words(shot.value, framing or '')})",
-                room_refs=len(rooms), film=film,
+                room_refs=len(rooms), film=film, interior=interior, reference_error=reference_error,
             )
 
     async def _references(self, session: AsyncSession,

@@ -629,6 +629,10 @@ export interface Place {
   name: string;
   kind: string;
   details: string;
+  /** Whole scene-place labels only. */
+  aliases?: string[];
+  /** Private photos of this venue or zone; not face references. */
+  media_ids?: number[];
 }
 
 /** Constant details of her look (sim/domain/life.Look). */
@@ -651,6 +655,7 @@ export interface Room {
   window_view: string;
   /** The owner's own photos of this room (private): the image model gets them first. */
   media_ids?: number[];
+  strict_reference?: boolean;
 }
 
 /** Her one apartment (sim/domain/life.Home). */

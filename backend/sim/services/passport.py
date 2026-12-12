@@ -33,6 +33,7 @@ from sim.services.context.window import day_bounds, local_day
 from sim.services.deps import Deps
 from sim.services.llm_log import describe_messages, logged_call
 from sim.services.plan_check import extract_json
+from sim.services.prompt_json import prompt_json
 
 log = logging.getLogger(__name__)
 
@@ -134,5 +135,5 @@ def passport_messages(snap: _Snapshot) -> list[ChatMessage]:
     system = render_prompt(snap.agent.prompt, name=snap.persona_name, gender=snap.gender)
     return [
         ChatMessage(role="system", parts=[ChatPart(text=system)]),
-        ChatMessage(role="user", parts=[ChatPart(text=json.dumps(payload, ensure_ascii=False))]),
+        ChatMessage(role="user", parts=[ChatPart(text=prompt_json(payload))]),
     ]
