@@ -27,18 +27,17 @@ from sim.domain.enums import LlmPurpose
 from sim.domain.memory import notes_of
 from sim.domain.passport import Passport, PassportUpdate, merge_update, passport_of, stored
 from sim.ports import ChatMessage, ChatPart
+from sim.services.agent_runner import AgentRunner
 from sim.services.context.builder import ChatNotFound, ContextBuilder, timeline_lines
 from sim.services.context.diary import RECENT_DAYS, day_rows, day_title, usable
 from sim.services.context.window import day_bounds, local_day
 from sim.services.deps import Deps
-from sim.services.llm_log import describe_messages, logged_call
 from sim.services.plan_check import extract_json
 from sim.services.prompt_json import prompt_json
 
 log = logging.getLogger(__name__)
 
 DIALOG_LINES = 200              # newest lines of the day the writer reads
-PASSPORT_SCHEMA = PassportUpdate.model_json_schema()
 
 
 @dataclass(frozen=True)
@@ -65,25 +64,8 @@ class PassportService:
         snap = await self._read(chat_id, day)
         if snap is None:
             return False
-        messages = passport_messages(snap)
-        agent = snap.agent
-        result = await logged_call(
-            self.deps.sessions, purpose=LlmPurpose.PASSPORT, model=agent.model,
-            request={"messages": describe_messages(messages), "json_schema": "PassportUpdate",
-                     "day": snap.day.isoformat()},
-            call=lambda: self.deps.llm.chat(model=agent.model, messages=messages,
-                                            json_schema=PASSPORT_SCHEMA,
-                                            max_tokens=agent.max_tokens, label="passport",
-                                            key_tier=agent.key_tier),
-            chat_id=chat_id, key_tier=agent.key_tier,
-        )
-        try:
-            update = PassportUpdate.model_validate(json.loads(extract_json(result.text)))
-        except (json.JSONDecodeError, ValidationError) as exc:
-            log.warning("chat %s: unreadable passport: %s", chat_id, type(exc).__name__)
-            return False
-        if not update.text.strip():
-            log.warning("chat %s: the passport writer returned an empty text", chat_id)
+        update = await ask_passport(self.deps, snap, chat_id)
+        if update is None:
             return False
         return await self._write(snap, update)
 
@@ -126,6 +108,25 @@ class PassportService:
                 return False
             client.passport = stored(merge_update(current, update, self.deps.clock.now()))
             return True
+
+
+async def ask_passport(deps: Deps, snap: _Snapshot, chat_id: int) -> PassportUpdate | None:
+    """One logged call of the writer (`llm_call.purpose = passport`); None for an unusable
+    answer (the passport stays), a Broker error propagates."""
+    messages = passport_messages(snap)
+    answer = await AgentRunner(deps.llm, deps.sessions).ask(
+        snap.agent, messages, purpose=LlmPurpose.PASSPORT, label="passport",
+        schema=PassportUpdate, chat_id=chat_id,
+        note={"json_schema": "PassportUpdate", "day": snap.day.isoformat()})
+    try:
+        update = PassportUpdate.model_validate(json.loads(extract_json(answer)))
+    except (json.JSONDecodeError, ValidationError) as exc:
+        log.warning("chat %s: unreadable passport: %s", chat_id, type(exc).__name__)
+        return None
+    if not update.text.strip():
+        log.warning("chat %s: the passport writer returned an empty text", chat_id)
+        return None
+    return update
 
 
 def passport_messages(snap: _Snapshot) -> list[ChatMessage]:
