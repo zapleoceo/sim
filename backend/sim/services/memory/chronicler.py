@@ -29,12 +29,12 @@ from sim.domain.memory import DiaryTask, Digest, clean_facts, notes_of
 from sim.domain.passport import passport_of
 from sim.events import append_event
 from sim.ports import ChatMessage, ChatPart, PortError
+from sim.services.agent_runner import AgentRunner
 from sim.services.context.budget import fit_newest
 from sim.services.context.builder import speakers_of, timeline_lines
 from sim.services.context.diary import day_rows, day_title, usable, week_title
 from sim.services.context.window import day_bounds
 from sim.services.deps import Deps
-from sim.services.llm_log import describe_messages, logged_call
 from sim.services.plan_check import extract_json
 from sim.services.prompt_json import prompt_json
 
@@ -42,7 +42,6 @@ log = logging.getLogger(__name__)
 
 DAY_DIALOG_TOKENS = 40_000      # one day's timeline for the night summary (newest kept)
 PREVIOUS_DAYS = 3               # earlier day summaries given for continuity
-DIGEST_SCHEMA = Digest.model_json_schema()
 
 
 class Outcome(StrEnum):
@@ -83,18 +82,12 @@ async def ask_chronicler(deps: Deps, writer: Writer, payload: dict[str, Any]) ->
     """One logged call (`llm_call.purpose = memory`); raises DigestRejected on an unusable
     answer and PortError when the Broker fails."""
     messages = chronicler_messages(writer, payload)
-    agent = writer.agent
-    result = await logged_call(
-        deps.sessions, purpose=LlmPurpose.MEMORY, model=agent.model,
-        request={"messages": describe_messages(messages), "json_schema": "Digest",
-                 "task": payload.get("task")},
-        call=lambda: deps.llm.chat(model=agent.model, messages=messages,
-                                   json_schema=DIGEST_SCHEMA, max_tokens=agent.max_tokens,
-                                   label="memory", key_tier=agent.key_tier),
-        chat_id=writer.chat_id, key_tier=agent.key_tier,
-    )
+    answer = await AgentRunner(deps.llm, deps.sessions).ask(
+        writer.agent, messages, purpose=LlmPurpose.MEMORY, label="memory", schema=Digest,
+        chat_id=writer.chat_id,
+        note={"json_schema": "Digest", "task": payload.get("task")})
     try:
-        digest = Digest.model_validate(json.loads(extract_json(result.text)))
+        digest = Digest.model_validate(json.loads(extract_json(answer)))
     except (json.JSONDecodeError, ValidationError) as exc:
         raise DigestRejected(f"нечитаемый ответ: {type(exc).__name__}") from exc
     if not digest.summary.strip():
