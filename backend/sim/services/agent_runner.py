@@ -4,7 +4,9 @@ messages say and how the answer is read stays with the role. Roles move here one
 first is «Охранник» (sim/services/guard.py)."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -21,14 +23,16 @@ class AgentRunner:
     sessions: async_sessionmaker[AsyncSession]
 
     async def ask(self, cfg: AgentConfig, messages: list[ChatMessage], *, purpose: LlmPurpose,
-                  label: str, schema: type[BaseModel], chat_id: int | None = None,
-                  reply_run_id: int | None = None) -> str:
-        """One logged call of the role; a Broker error propagates."""
+                  label: str, schema: type[BaseModel] | Mapping[str, Any],
+                  chat_id: int | None = None, reply_run_id: int | None = None) -> str:
+        """One logged call of the role; a Broker error propagates. `schema` is a role's pydantic
+        model or a ready JSON Schema (an Office assignment, sim/services/office_agent_runner.py)."""
+        json_schema = dict(schema) if isinstance(schema, Mapping) else schema.model_json_schema()
         result = await logged_call(
             self.sessions, purpose=purpose, model=cfg.model,
             request={"messages": describe_messages(messages)},
             call=lambda: self.llm.chat(model=cfg.model, messages=messages,
-                                       json_schema=schema.model_json_schema(),
+                                       json_schema=json_schema,
                                        max_tokens=cfg.max_tokens, label=label,
                                        key_tier=cfg.key_tier),
             chat_id=chat_id, reply_run_id=reply_run_id, key_tier=cfg.key_tier,
