@@ -4,7 +4,7 @@ messages say and how the answer is read stays with the role. Roles move here one
 moved: «Охранник» (sim/services/guard.py), «Летописец» (sim/services/memory/chronicler.py),
 «Паспортистка» (sim/services/passport.py), «Планировщик» (sim/services/life/planner.py),
 «Внимание» (sim/services/attention/agent.py), «Собеседник» (sim/services/reply.py),
-«Портретист» (sim/services/appearance.py)."""
+«Портретист» (sim/services/appearance.py), «Критик кадра» (sim/services/frame_critic.py)."""
 from __future__ import annotations
 
 import asyncio
