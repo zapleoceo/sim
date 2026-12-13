@@ -42,6 +42,7 @@ from sim.domain.life import (
     wardrobe_errors,
 )
 from sim.ports import ChatMessage, ChatPart
+from sim.services.agent_runner import AgentRunner
 from sim.services.context.facts import WEEKDAYS, human_date, to_local
 from sim.services.context.render import one_line
 from sim.services.deps import Deps
@@ -49,7 +50,6 @@ from sim.services.life.calendar import date_facts
 from sim.services.life.render import routine_block
 from sim.services.life.store import load_days
 from sim.services.life.world import day_events, life_of
-from sim.services.llm_log import describe_messages, logged_call
 from sim.services.plan_check import extract_json
 
 log = logging.getLogger(__name__)
@@ -59,7 +59,6 @@ RETRY_AFTER = timedelta(hours=3)
 HISTORY_DAYS = 3
 PROMPT_CHARS = 6000
 CANON_FOR_PLANNER = 20
-PLAN_SCHEMA = DayPlan.model_json_schema()
 
 # The owner (2026-11-27): «у Марины та же одежда, что и всегда дома?» — her prompt says only
 # «дома джинсы и свитер», so without the past days' clothes every day came out the same. Gender
@@ -276,17 +275,9 @@ class LifePlanner:
             return parse_day_plan(await self._call(prepared, repair), prepared.wardrobe)
 
     async def _call(self, prepared: _Input, messages: list[ChatMessage]) -> str:
-        agent = prepared.agent
-        result = await logged_call(
-            self.deps.sessions, purpose=LlmPurpose.LIFE, model=agent.model,
-            request={"messages": describe_messages(messages), "json_schema": "DayPlan"},
-            call=lambda: self.deps.llm.chat(model=agent.model, messages=messages,
-                                            json_schema=PLAN_SCHEMA,
-                                            max_tokens=agent.max_tokens, label="life",
-                                            key_tier=agent.key_tier),
-            key_tier=agent.key_tier,
-        )
-        return result.text
+        return await AgentRunner(self.deps.llm, self.deps.sessions).ask(
+            prepared.agent, messages, purpose=LlmPurpose.LIFE, label="life", schema=DayPlan,
+            note={"json_schema": "DayPlan"})
 
     async def _write(self, prepared: _Input, day: date, plan: DayPlan, *,
                      force: bool) -> Outcome:
