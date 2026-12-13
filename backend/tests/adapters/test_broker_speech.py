@@ -113,7 +113,6 @@ async def test_stream_failures_are_port_errors_with_the_status(
     assert getattr(info.value, "status", None) == status and detail in str(info.value)
 
 
-
 async def chunks(*parts: bytes):
     for part in parts:
         yield part
