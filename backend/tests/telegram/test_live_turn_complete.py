@@ -23,16 +23,24 @@ def frames_of(pcm_24k: bytes) -> int:
     return len(pcm_24k) * 2 // frame_bytes(48_000)
 
 
-async def until(condition, timeout: float = 2.0) -> None:
-    async with asyncio.timeout(timeout):
-        while not condition():
-            await asyncio.sleep(0.005)
+class Call(FakeIncomingCall):
+    """The fake call that says when `want` frames of hers were played."""
+
+    def __init__(self, want: int) -> None:
+        super().__init__(hang_up=asyncio.Event())          # he stays on the line
+        self.want = want
+        self.enough = asyncio.Event()
+
+    async def play(self, pcm: bytes) -> None:
+        await super().play(pcm)
+        if len(self.played) >= self.want:
+            self.enough.set()
 
 
 async def test_two_turns_an_interruption_and_the_end_lose_none_of_her_heard_words() -> None:
     socket = FakeSocket()
     session = await open_session(Connector(socket))
-    call = FakeIncomingCall(hang_up=asyncio.Event())        # he stays on the line
+    call = Call(want=frames_of(FIRST))
     factory = FakeTempoFactory()
     bridge = asyncio.ensure_future(
         AudioBridge(call, session, max_seconds=5, speed=1.1, tempo=factory).run())
@@ -41,14 +49,15 @@ async def test_two_turns_an_interruption_and_the_end_lose_none_of_her_heard_word
     # it stayed in the tempo until something else came).
     socket.push(FIRST, json.dumps({"type": "transcript", "role": "assistant", "text": "Алло!"}),
                 json.dumps({"type": "turn_complete"}))
-    await until(lambda: len(call.played) >= frames_of(FIRST))
+    await asyncio.wait_for(call.enough.wait(), 2)
     [tempo] = factory.made
     assert tempo.log == ["feed", "flush"]
 
     # He talks over her second turn: nothing of it plays.
     socket.push(json.dumps({"type": "transcript", "role": "user", "text": "Привет"}),
                 TALKED_OVER, json.dumps({"type": "interrupted"}))
-    await until(lambda: tempo.log[-1:] == ["reset"])
+    await asyncio.sleep(0.05)                               # the reader takes them in
+    assert tempo.log[-1:] == ["reset"]
 
     # Her answer, its end, then the model's end: her last words play in full.
     socket.push(THIRD, json.dumps({"type": "turn_complete"}), json.dumps(DONE))
