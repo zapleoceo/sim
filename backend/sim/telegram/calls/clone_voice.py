@@ -16,8 +16,9 @@ A turn of hers (the live model starts to answer):
 - Anything else BEFORE her clone's first sound — a failure, a refused quota (429 / no key
   for the TTS model), a late reply — and the held live audio plays at once: she answers in
   the live voice, a moment later, with no error and no silence for the caller. After her
-  clone's first sound the held live audio is gone: a later failure cuts her reply short. A refused quota closes the clone
-  (`CloneGate`) for a while, so the next turns go straight to the live voice.
+  clone's first sound the held live audio is gone: a later failure cuts her reply short.
+  A refused quota closes the clone (`CloneGate`) for a while, so the next turns go
+  straight to the live voice.
 - Calls use only `CALL_TTS_MODEL` (flash-lite-tts); her voice notes use flash-tts, so a
   call never spends the voice notes' daily quota.
 - The caller talks over her: the live model's `interrupted` stops the reply, the clone and
