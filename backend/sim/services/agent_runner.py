@@ -1,7 +1,8 @@
 """`AgentRunner` (docs/agents-catalog.md §4, stage 3): the common core of a role's model call —
 its settings → the messages → `logged_call` → text answering the role's JSON schema. What the
-messages say and how the answer is read stays with the role. Roles move here one by one; the
-moved: «Охранник» (sim/services/guard.py), «Летописец» (sim/services/memory/chronicler.py)."""
+messages say and how the answer is read stays with the role. Roles move here one by one;
+moved: «Охранник» (sim/services/guard.py), «Летописец» (sim/services/memory/chronicler.py),
+«Паспортистка» (sim/services/passport.py)."""
 from __future__ import annotations
 
 from collections.abc import Mapping
