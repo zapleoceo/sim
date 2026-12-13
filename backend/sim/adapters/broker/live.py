@@ -102,8 +102,10 @@ def event_of(message: Mapping[str, Any]) -> LiveEvent | None:
         if role == "assistant":
             return LiveEvent("transcript_out", text=text)
         return None
-    if kind == "interrupted":
-        return LiveEvent("interrupted")
+    if kind in ("interrupted", "turn_complete"):
+        # turn_complete: her turn ended — the bridge closes the turn (tempo flush) and her
+        # cloned voice (docs/calls.md, «Клон в звонке») knows the next audio is a new turn.
+        return LiveEvent(kind)
     if kind == "tool_call":
         call_id, args = str(message.get("id") or ""), message.get("args")
         if not call_id:

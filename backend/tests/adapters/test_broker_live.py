@@ -126,12 +126,13 @@ async def test_conversation_events_and_summary() -> None:
     summary = await session.finish()
     events = await collect(session)
     assert [event.kind for event in events] == [
-        "audio", "transcript_in", "transcript_out", "interrupted", "error", "done"]
+        "audio", "transcript_in", "transcript_out", "interrupted", "turn_complete", "error",
+        "done"]
     assert events[0].audio == b"\x02\x00" * 240
     assert events[1].text == "алло"
     assert events[2].text == "привет"
-    assert events[4].data == {"code": "upstream"}
-    assert events[5].data["cost_usd"] == 0.02
+    assert events[5].data == {"code": "upstream"}
+    assert events[6].data["cost_usd"] == 0.02
     assert summary == DONE
     assert socket.sent[1] == b"\x01\x00" * 160
     assert json.loads(socket.sent[-1]) == {"type": "end"}
@@ -237,7 +238,7 @@ def test_start_message_leaves_out_empty_fields() -> None:
 
 def test_event_of() -> None:
     assert event_of({"type": "transcript", "role": "system", "text": "x"}) is None
-    assert event_of({"type": "turn_complete"}) is None
+    assert event_of({"type": "turn_complete"}) == LiveEvent("turn_complete")
     assert event_of({"type": "interrupted"}) == LiveEvent("interrupted")
 
 
