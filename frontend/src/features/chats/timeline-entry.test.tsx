@@ -112,6 +112,18 @@ describe('TimelineEntry', () => {
     expect(screen.getByText('алло')).toBeInTheDocument();
   });
 
+  it('the memory look-ups of a call are signed as its journal', () => {
+    show(item({
+      kind: 'call',
+      call: {
+        id: 5, direction: 'in', status: 'ended', duration_s: 53,
+        transcript: [{ who: 'memory', text: 'До звонка: ничего', t: 0 }, { who: 'client', text: 'алло', t: 1 }],
+      },
+    }));
+    expect(screen.getByText('Память:')).toBeInTheDocument();
+    expect(screen.getByText('До звонка: ничего').closest('li')).toHaveClass('text-muted-foreground');
+  });
+
   it('an outgoing call is titled as such', () => {
     show(item({
       kind: 'call',

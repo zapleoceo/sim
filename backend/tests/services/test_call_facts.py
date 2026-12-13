@@ -18,19 +18,21 @@ from sim.db.models import Channel, Chat, ClientIdentity, Persona, PersonaCanon
 from sim.domain.enums import CanonStatus, ChannelKind, ChannelStatus
 from sim.domain.grammar import gendered
 from sim.ports import LifeAnswer, OwnMessage, PortError
-from sim.services.context.builder import ContextBuilder, talk_topic
+from sim.services.context.builder import CALL_RESERVE_CHARS, ContextBuilder, talk_topic
 from sim.services.deps import Deps
 from sim.services.life.films import FilmItem, import_films
 from sim.services.memory.life import (
     CALL_FACTS_HEADING,
     CALL_FACTS_LIMIT,
     CALL_LIFE_RULE,
+    CALL_OWNER_LIFE_RULE,
     LIFE_HEADING,
     CallFactsAsk,
     call_facts,
     owner_chat,
 )
 from sim.services.reply import ReplyService
+from sim.telegram.calls.recall import RECALL_RULE
 from tests.services.conftest import Fakes
 from tests.services.factories import add_message, make_chat, make_persona, ok_verdict
 from tests.services.test_context_builder import context_text
@@ -79,6 +81,24 @@ async def test_a_call_never_makes_up_his_life(db: AsyncSession, clock: FixedCloc
     assert gendered(CALL_LIFE_RULE, "male") in his and "## Проверяемые факты" in his
     assert "«не помню точно»" in his and "Не называй наугад имена" in his
     assert "Твоя настоящая жизнь" not in her and "Проверяемые факты" not in her   # Marina
+
+
+async def test_in_his_own_call_her_planned_day_is_not_his_day(
+        db: AsyncSession, clock: FixedClock, settings: Settings,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Call 39: «with Igor at the menu» came from the planner. When the owner calls, the plan
+    shows only whether he is free; what he did comes from his memory or «не помню точно»."""
+    _, dima, stranger, owner, _ = await dima_with_facts(db)
+    sim_dima(monkeypatch, dima.id)
+    builder = ContextBuilder(clock, configured(settings, dima.id))
+
+    own = (await builder.for_call(db, owner.id)).system
+    other = (await builder.for_call(db, stranger.id)).system
+
+    assert gendered(CALL_OWNER_LIFE_RULE, "male") in own and "## Проверяемые факты" in own
+    assert "придуманный набросок" in own and "инструмент recall" in own
+    assert gendered(CALL_LIFE_RULE, "male") not in own
+    assert "придуманный набросок" not in other and gendered(CALL_LIFE_RULE, "male") in other
 
 
 async def test_vera_facts_only_in_the_owners_own_call(db: AsyncSession, clock: FixedClock,
@@ -247,6 +267,17 @@ async def test_a_fresh_fact_goes_into_the_call(settings: Settings) -> None:
     assert "- 2026-07-01 [событие 900]: летом были в Далате, холодно)" in pack
     assert "4276" not in pack and "[скрыто]" in pack                     # redacted (PR 260)
     assert vera.asked == [("где отдыхал летом", 18, CALL_FACTS_LIMIT)]
+
+
+async def test_the_largest_facts_and_the_recall_rule_fit_the_calls_reserve(
+        settings: Settings) -> None:
+    """Call 38: what is added after the build never pushes the call over the live limit."""
+    long = [OwnMessage(day="2026-07-01", text="слово " * 200, event_id=900000 + n)
+            for n in range(CALL_FACTS_LIMIT * 2)]
+    config = configured(settings, 2)
+    biggest = max([await call_facts(SlowVera(long), config, CallFactsAsk(2, "x", spoken=spoken))
+                   for spoken in (False, True)], key=len)
+    assert len(f"\n\n{biggest}") + len(RECALL_RULE) < CALL_RESERVE_CHARS
 
 
 async def test_a_slow_vera_is_cut_and_cancelled_in_a_call(settings: Settings,

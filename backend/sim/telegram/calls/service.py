@@ -27,7 +27,7 @@ import asyncio
 import logging
 import secrets
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -64,6 +64,7 @@ from sim.ports import (
 from sim.services.attention.schedule import check_after_notice, queue_check
 from sim.services.attention.timing import Availability, availability
 from sim.services.context.facts import to_local
+from sim.services.context.render import spoken
 from sim.services.initiative import (
     PERSONA_ACTOR,
     calls_unavailable,
@@ -83,7 +84,14 @@ from sim.telegram.calls.backend import (
     OutgoingCall,
 )
 from sim.telegram.calls.bridge import AudioBridge, Outcome
-from sim.telegram.calls.recall import RECALL_RULE, RECALL_TOOL, CallRecall
+from sim.telegram.calls.recall import (
+    MEMORY,
+    RECALL_RULE,
+    RECALL_TOOL,
+    CallRecall,
+    memory_log,
+    memory_note,
+)
 from sim.telegram.calls.recording import CallRecorder
 from sim.telegram.calls.tempo import TempoFactory, ffmpeg_tempo
 
@@ -177,6 +185,15 @@ def broker_transcript(summary: dict[str, Any]) -> list[dict[str, Any]]:
     return lines
 
 
+def with_fallback(lines: list[dict[str, Any]], summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """The words heard in the call, or the Broker's own transcript when the live events carried
+    none — the memory's journal lines are not words and stay either way (Dot #8693)."""
+    if spoken(lines):
+        return lines
+    journal = [line for line in lines if line.get("who") == MEMORY]
+    return sorted([*broker_transcript(summary), *journal], key=lambda line: line["t"])
+
+
 @dataclass(frozen=True)
 class Ring:
     call_id: int
@@ -237,7 +254,7 @@ class CallService:
         if call.ended:
             drop(facts)
             return await self.close(ring, CallStatus.MISSED, error="the caller hung up first")
-        ctx = await self.with_facts(ring.context, facts)
+        ctx, notes = await self.with_facts(ring.context, facts)
         max_seconds = int(getattr(ctx, "max_seconds", 0) or self.settings.call_max_seconds)
         recall = self.recall_for(ctx)
         try:
@@ -253,7 +270,7 @@ class CallService:
         except Exception as exc:
             await self.finish_live(session)
             return await self.close(ring, CallStatus.FAILED, error=f"answer: {short(exc)}")
-        return await self.talk(ring, call, session, max_seconds, recall)
+        return await self.talk(ring, call, session, max_seconds, recall, notes)
 
     async def dial(self, contact_id: int, backends: Mapping[int, CallBackend]) -> CallStatus | None:
         """Her call of a started planned contact, to the end; None = it was not placed (the
@@ -280,7 +297,7 @@ class CallService:
             if call is not None:
                 await call.hangup()
             return await self.close(ring, CallStatus.FAILED, error=f"dial: {short(exc)}")
-        ctx = await self.with_facts(ring.context, facts)
+        ctx, notes = await self.with_facts(ring.context, facts)
         max_seconds = int(getattr(ctx, "max_seconds", 0) or self.settings.call_max_seconds)
         recall = self.recall_for(ctx)
         try:
@@ -288,7 +305,7 @@ class CallService:
         except Exception as exc:
             await call.hangup()
             return await self.close(ring, CallStatus.FAILED, error=f"live: {short(exc)}")
-        return await self.talk(ring, call, session, max_seconds, recall)
+        return await self.talk(ring, call, session, max_seconds, recall, notes)
 
     def recall_for(self, ctx: Any) -> CallRecall | None:
         """The `recall` tool, only for a call that may see his memory (`ctx.facts`)."""
@@ -309,20 +326,29 @@ class CallService:
         """Facts from Vera for the owner's own call, looked up while the phone rings: the
         answer does not wait for them (docs/memory.md, «Звонок»)."""
         ask = getattr(ctx, "facts", None)
-        if ask is None or self.memory is None:
+        if ask is None or self.memory is None or not ask.query.strip():
             return None
         return asyncio.create_task(self.memory(ask))
 
-    async def with_facts(self, ctx: Any, task: asyncio.Task[str] | None) -> Any:
-        """The call prompt with the facts found, or as it was: a look-up never fails a call."""
+    async def with_facts(self, ctx: Any,
+                         task: asyncio.Task[str] | None) -> tuple[Any, list[dict[str, Any]]]:
+        """The call prompt with the facts found, or as it was: a look-up never fails a call.
+        With the prompt, the transcript's line about the look-up (none outside his memory)."""
+        ask = getattr(ctx, "facts", None)
+        if ask is None or self.memory is None:
+            return ctx, []
+        pack, failed = "", ""
         if task is None:
-            return ctx
-        try:
-            pack = await task
-        except Exception as exc:
-            log.info("call facts dropped: %s", type(exc).__name__)
-            return ctx
-        return replace(ctx, system=f"{ctx.system}\n\n{pack}") if pack else ctx
+            failed = "в переписке нет строк, искать не по чему"
+        else:
+            try:
+                pack = await task
+            except Exception as exc:
+                failed = f"ошибка {type(exc).__name__}"
+        log.info("call facts: %s", memory_log(pack, failed=failed))
+        line = {"who": MEMORY, "text": memory_note("До звонка", ask.query, pack, failed=failed),
+                "t": 0.0}
+        return (replace(ctx, system=f"{ctx.system}\n\n{pack}") if pack else ctx), [line]
 
     async def place(self, contact_id: int) -> tuple[Ring, int, Peer] | None:
         """Checks and records her call (the `call` row, ringing) for a started contact:
@@ -407,7 +433,8 @@ class CallService:
             log.exception("call %s: phone check after the call not queued", ring.call_id)
 
     async def talk(self, ring: Ring, call: CallAudio, session: LiveSession,
-                   max_seconds: int, recall: CallRecall | None = None) -> CallStatus:
+                   max_seconds: int, recall: CallRecall | None = None,
+                   notes: Sequence[dict[str, Any]] = ()) -> CallStatus:
         started_at, started = self.clock.now(), self.mono()
         await self.mark_active(ring.call_id, started_at)
         recorder = (CallRecorder() if getattr(ring.context, "record", False)
@@ -429,7 +456,7 @@ class CallService:
         if not outcome.frames_out:
             log.warning("call %s: the caller never heard her (%s)", ring.call_id, outcome.reason)
         cost = summary.get("cost_usd")
-        transcript = outcome.transcript or broker_transcript(summary)
+        transcript = [*notes, *with_fallback(outcome.transcript, summary)]
         she_spoke = any(line.get("who") == "persona" for line in transcript)
         status = await self.close(
             ring, CallStatus.ENDED, error=outcome.error, started_at=started_at,

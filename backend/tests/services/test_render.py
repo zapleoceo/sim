@@ -135,11 +135,15 @@ def test_send_failed() -> None:
 
 def test_calls() -> None:
     ended = Call(id=7, chat_id=1, direction=CallDirection.IN, status=CallStatus.ENDED,
-                 duration_s=192, transcript=[{"who": "client", "text": "алло", "t": 0},
+                 duration_s=192, transcript=[{"who": "memory", "text": "До звонка: ничего",
+                                              "t": 0},
+                                             {"who": "client", "text": "алло", "t": 0},
+                                             {"who": "memory", "text": "Вспомнить «x»", "t": 1},
                                              {"who": "persona", "text": "привет!", "t": 1}])
     missed = Call(id=8, chat_id=1, direction=CallDirection.IN, status=CallStatus.MISSED,
                   transcript=[])
     rel = Related(calls={7: ended, 8: missed})
+    # The memory's look-ups are the call's journal: never her words in the next prompts.
     assert render_one(event(EventKind.CALL, call_id=7), rel) == (
         "[21.11 20:30] [звонок входящий, 3:12]\n  Дима: алло\n  Марина: привет!")
     assert render_one(event(EventKind.CALL, call_id=8), rel) == \
