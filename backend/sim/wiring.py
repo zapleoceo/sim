@@ -60,5 +60,6 @@ def wire(settings: Settings, *, pool_size: int = 5, tasks_pool_size: int = POOL_
         tasks=ProcrastinateQueue(tasks_app, router=DbChannelRouter(sessions)),
         links=YtDlpLinkVideo(settings.link_proxy or settings.ig_default_proxy),
         life_memory=vera,
+        voice_reply=broker.voice_reply,
     )
     return Wired(deps=deps, tasks_app=tasks_app, broker=broker, engine=engine, vera=vera)

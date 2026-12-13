@@ -1,0 +1,335 @@
+"""Her cloned voice in a call (docs/calls.md, «Клон в звонке»; Dima, 13.12: «Вариант В
+делай»): the live model listens and decides when she answers, a fast text model writes her
+words, streaming TTS speaks them with the clone; on any failure or a refused quota the held
+live voice answers at once. Fake live session, fake text model, fake TTS: no provider."""
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Sequence
+from typing import Any
+
+import pytest
+
+from sim.adapters.broker.http import BrokerHttpError
+from sim.domain.enums import CallStatus
+from sim.ports import LiveEvent, PortError
+from sim.telegram.calls import clone_voice as cv
+from sim.telegram.calls.clone_voice import (
+    CALL_REPLY_MODEL,
+    CALL_TTS_MODEL,
+    MEMORY_PREFIX,
+    QUOTA_BLOCK_S,
+    RATE_BLOCK_S,
+    REPLY_RULE,
+    CloneGate,
+    CloneVoiceSession,
+    Dialogue,
+    block_seconds,
+)
+from sim.telegram.calls.service import CallService
+from tests.fakes.telegram import (
+    FakeCallContext,
+    FakeChatResolver,
+    FakeContextBuilder,
+    FakeIncomingCall,
+    FakeLive,
+    FakeLiveSession,
+    FakeTasks,
+    RecordingSleep,
+)
+from tests.telegram.conftest import seed_world
+from tests.telegram.test_calls import SILENCE_20MS, call_rows, settings
+
+CLONE = "voice_pj4pw8ivyagl"
+LIVE_AUDIO = b"\x01\x00" * 480
+CLONE_AUDIO = [b"\x02\x00" * 2400, b"\x03\x00" * 2400]       # 0.1 s each at 24 kHz
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class Replier:
+    def __init__(self, text: str = "Привет! Да вот, завтракаю.", *,
+                 error: Exception | None = None, delay: float = 0.0) -> None:
+        self.text, self.error, self.delay = text, error, delay
+        self.asked: list[dict[str, Any]] = []
+
+    async def reply(self, *, system: str, turns: Sequence[tuple[str, str]], model: str,
+                    max_tokens: int = 200) -> str:
+        self.asked.append({"system": system, "turns": list(turns), "model": model})
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        if self.error is not None:
+            raise self.error
+        return self.text
+
+
+class Speech:
+    def __init__(self, parts: Sequence[bytes] = CLONE_AUDIO, *,
+                 error: Exception | None = None, hold: asyncio.Event | None = None) -> None:
+        self.parts, self.error, self.hold = list(parts), error, hold
+        self.asked: list[dict[str, Any]] = []
+        self.stopped = False
+        self.spoken = asyncio.Event()          # every part went out
+
+    async def stream(self, *, text: str, voice: str, model: str,
+                     key_tier: str = "auto") -> AsyncIterator[bytes]:
+        self.asked.append({"text": text, "voice": voice, "model": model})
+        if self.error is not None:
+            raise self.error
+        try:
+            for i, part in enumerate(self.parts):
+                if i and self.hold is not None:
+                    await self.hold.wait()
+                yield part
+            self.spoken.set()
+        except (asyncio.CancelledError, GeneratorExit):
+            self.stopped = True
+            raise
+
+
+class Live:
+    """The live model: a script of events; `gate` holds the script at an index."""
+
+    def __init__(self, script: Sequence[LiveEvent | float]) -> None:
+        self.script = list(script)
+        self.tool_results: list[tuple[str, str]] = []
+        self.texts: list[str] = []
+
+    async def send_audio(self, pcm16k: bytes) -> None:
+        return None
+
+    async def send_text(self, text: str) -> None:
+        self.texts.append(text)
+
+    async def send_tool_result(self, call_id: str, result: str) -> None:
+        self.tool_results.append((call_id, result))
+
+    async def finish(self) -> dict[str, Any]:
+        return {}
+
+    async def events(self) -> AsyncIterator[LiveEvent]:
+        for item in self.script:
+            if isinstance(item, float):
+                await asyncio.sleep(item)
+                continue
+            yield item
+        yield LiveEvent("done")
+
+
+def her_turn(*, text: str = "живой текст", pause: float = 0.0) -> list[LiveEvent | float]:
+    """He spoke; the live model answers with its own voice and words, then ends the turn."""
+    return [LiveEvent("transcript_in", text="Привет, как дела?"),
+            LiveEvent("audio", audio=LIVE_AUDIO), LiveEvent("transcript_out", text=text),
+            *([pause] if pause else []), LiveEvent("turn_complete")]
+
+
+async def run(session: CloneVoiceSession) -> list[LiveEvent]:
+    out = []
+    async with asyncio.timeout(5):
+        async for event in session.events():
+            out.append(event)
+    return out
+
+
+def kinds(events: list[LiveEvent]) -> list[str]:
+    return [e.kind for e in events]
+
+
+def make(live: Live, speech: Speech, replier: Replier, *, gate: CloneGate | None = None,
+         clock: Clock | None = None) -> CloneVoiceSession:
+    return CloneVoiceSession(live, speech, replier, voice=CLONE, system="Ты Дима.",
+                             gate=gate or CloneGate(clock or Clock()),
+                             monotonic=clock or Clock())
+
+
+# ─── a turn spoken by the clone ──────────────────────────────────────────
+
+
+async def test_her_reply_is_written_by_the_text_model_and_spoken_by_the_clone():
+    speech, replier = Speech(), Replier()
+    events = await run(make(Live(her_turn()), speech, replier))
+    assert kinds(events) == ["transcript_in", "transcript_out", "audio", "audio",
+                             "turn_complete", "done"]
+    assert events[1].text == "Привет! Да вот, завтракаю."         # not the live model's words
+    assert [e.audio for e in events if e.kind == "audio"] == CLONE_AUDIO   # no live audio
+    [asked] = replier.asked
+    assert asked["model"] == CALL_REPLY_MODEL
+    assert asked["system"] == "Ты Дима." + REPLY_RULE
+    assert asked["turns"] == [("user", "Привет, как дела?")]
+    assert speech.asked == [{"text": "Привет! Да вот, завтракаю.", "voice": CLONE,
+                             "model": CALL_TTS_MODEL}]
+
+
+async def test_the_turn_ends_after_her_last_clone_words():
+    """The live model ended its turn long before the clone finished speaking."""
+    hold = asyncio.Event()
+    speech = Speech(hold=hold)
+    session = make(Live(her_turn()), speech, Replier())
+    out: list[LiveEvent] = []
+
+    async def read():
+        async for event in session.events():
+            out.append(event)
+    reader = asyncio.ensure_future(read())
+    await asyncio.sleep(0.05)
+    assert kinds(out) == ["transcript_in", "transcript_out", "audio"]   # no turn end yet
+    hold.set()
+    await asyncio.wait_for(reader, 2)
+    assert kinds(out)[-2:] == ["turn_complete", "done"] and kinds(out).count("audio") == 2
+
+
+async def test_the_dialogue_keeps_what_was_really_said_and_the_memory_she_found():
+    replier = Replier()
+    session = make(Live(her_turn()), Speech(), replier)
+    await session.send_tool_result("t1", "Живёт в Днепре с 2019 года.")
+    await run(session)
+    assert session.dialogue.turns()[-1] == ("model", "Привет! Да вот, завтракаю.")
+    memory = replier.asked[0]["turns"][0]
+    assert memory[0] == "user" and MEMORY_PREFIX + "Живёт в Днепре" in memory[1]
+    assert session.session.tool_results == [("t1", "Живёт в Днепре с 2019 года.")]
+
+
+# ─── the live voice answers instead ──────────────────────────────────────
+
+
+@pytest.mark.parametrize("speech, replier, closed_for", [
+    (Speech(error=BrokerHttpError("speech stream: HTTP 503: no paid key", retryable=False,
+                                  status=503)), Replier(), QUOTA_BLOCK_S),
+    (Speech(error=BrokerHttpError("speech stream: HTTP 502: speech failed: rate_limited",
+                                  retryable=True, status=502)), Replier(), RATE_BLOCK_S),
+    (Speech(), Replier(error=PortError("voice reply: HTTP 502: voice reply failed: "
+                                       "provider_error")), 0.0),
+])
+async def test_a_failure_or_a_refused_quota_and_the_live_voice_answers_at_once(
+        speech, replier, closed_for):
+    clock = Clock()
+    gate = CloneGate(clock)
+    events = await run(make(Live(her_turn()), speech, replier, gate=gate, clock=clock))
+    assert kinds(events) == ["transcript_in", "audio", "transcript_out", "turn_complete", "done"]
+    assert events[1].audio == LIVE_AUDIO and events[2].text == "живой текст"
+    assert gate.until == clock.now + closed_for if closed_for else gate.is_open()
+
+
+async def test_a_late_reply_gives_way_to_the_live_voice(monkeypatch):
+    monkeypatch.setattr(cv, "CLONE_DEADLINE_S", 0.05)
+    events = await run(make(Live(her_turn(pause=0.2)), Speech(), Replier(delay=1.0)))
+    assert kinds(events) == ["transcript_in", "audio", "transcript_out", "turn_complete", "done"]
+    assert events[1].audio == LIVE_AUDIO
+
+
+async def test_a_closed_clone_skips_the_text_model_for_the_next_turns():
+    clock = Clock()
+    gate = CloneGate(clock)
+    gate.close_for(QUOTA_BLOCK_S)
+    replier = Replier()
+    events = await run(make(Live(her_turn()), Speech(), replier, gate=gate, clock=clock))
+    assert replier.asked == []
+    assert kinds(events) == ["transcript_in", "audio", "transcript_out", "turn_complete", "done"]
+    clock.now += QUOTA_BLOCK_S
+    assert gate.is_open()
+
+
+@pytest.mark.parametrize("error, seconds", [
+    (BrokerHttpError("x: HTTP 503", retryable=False, status=503), QUOTA_BLOCK_S),
+    (PortError("speech stream: HTTP 502: speech failed: budget"), QUOTA_BLOCK_S),
+    (BrokerHttpError("x: HTTP 502: speech failed: rate_limited", retryable=True, status=502),
+     RATE_BLOCK_S),
+    (TimeoutError(), 0.0),
+    (PortError("speech stream: HTTP 502: speech failed: provider_error"), 0.0),
+])
+def test_how_long_a_failure_closes_the_clone(error, seconds):
+    assert block_seconds(error) == seconds
+
+
+# ─── he talks over her ───────────────────────────────────────────────────
+
+
+async def test_the_live_models_interruption_stops_the_clone():
+    hold = asyncio.Event()
+    speech = Speech(hold=hold)
+    live = Live([LiveEvent("transcript_in", text="Привет"),
+                 LiveEvent("audio", audio=LIVE_AUDIO), 0.05,
+                 LiveEvent("interrupted"), LiveEvent("turn_complete")])
+    events = await run(make(live, speech, Replier()))
+    assert kinds(events) == ["transcript_in", "transcript_out", "audio", "interrupted",
+                             "turn_complete", "done"]
+    assert speech.stopped                                      # the rest is never spoken
+
+
+async def test_his_words_over_her_trailing_clone_words_stop_her():
+    clock = Clock()
+    live = Live([*her_turn(), 0.05, LiveEvent("transcript_in", text="Подожди")])
+    events = await run(make(live, Speech(), Replier(), clock=clock))
+    assert kinds(events) == ["transcript_in", "transcript_out", "audio", "audio",
+                             "turn_complete", "interrupted", "transcript_in", "done"]
+
+
+async def test_his_words_after_her_clone_words_were_heard_stop_nothing():
+    clock = Clock()
+
+    class Later(Live):
+        async def events(self):
+            async for event in super().events():
+                if event.kind == "transcript_in" and event.text == "Ещё вопрос":
+                    clock.now += 5                       # her 0.2 s were heard long ago
+                yield event
+    live = Later([*her_turn(), 0.05, LiveEvent("transcript_in", text="Ещё вопрос")])
+    events = await run(make(live, Speech(), Replier(), clock=clock))
+    assert "interrupted" not in kinds(events)
+
+
+def test_the_dialogue_starts_with_him_and_joins_pieces():
+    dialogue = Dialogue()
+    dialogue.add("model", "Алло?")
+    dialogue.add("user", "Привет, ")
+    dialogue.add("user", "как дела?")
+    assert dialogue.turns() == [("user", cv.CALL_START), ("model", "Алло?"),
+                                ("user", "Привет, как дела?")]
+
+
+# ─── through the call service ────────────────────────────────────────────
+
+
+async def test_a_call_with_the_switch_on_is_spoken_by_her_clone(db, sessions, clock):
+    world = await seed_world(db)
+    session = FakeLiveSession([LiveEvent("transcript_in", text="Привет"),
+                               LiveEvent("audio", audio=LIVE_AUDIO),
+                               LiveEvent("transcript_out", text="живой текст"),
+                               LiveEvent("turn_complete")])
+    speech, replier = Speech(), Replier(text="Здорово! Рад слышать.")
+    call = FakeIncomingCall(frames=[SILENCE_20MS] * 4, hang_up=speech.spoken)
+    service = CallService(
+        sessions=sessions, settings=settings(), clock=clock, live=FakeLive(session),
+        inbox=FakeChatResolver(), tasks=FakeTasks(), sleep=RecordingSleep(),
+        context=FakeContextBuilder(context=FakeCallContext(clone_voice=CLONE)),
+        uniform=lambda low, high: low, speech=speech, replier=replier,
+        gate=CloneGate(Clock()))
+    assert await service.handle(world.channel.id, call) == CallStatus.ENDED
+    [row] = await call_rows(db)
+    assert [(line["who"], line["text"]) for line in row.transcript] == [
+        ("client", "Привет"), ("persona", "Здорово! Рад слышать.")]
+    assert speech.asked[0]["voice"] == CLONE
+    assert replier.asked[0]["system"].startswith("Ты Марина.")
+
+
+async def test_a_call_with_the_switch_off_never_asks_the_clone(db, sessions, clock):
+    world = await seed_world(db)
+    session = FakeLiveSession([LiveEvent("transcript_in", text="Привет"),
+                               LiveEvent("transcript_out", text="живой текст")])
+    speech, replier = Speech(), Replier()
+    call = FakeIncomingCall(frames=[SILENCE_20MS] * 4, hang_up=session.emitted)
+    service = CallService(
+        sessions=sessions, settings=settings(), clock=clock, live=FakeLive(session),
+        inbox=FakeChatResolver(), tasks=FakeTasks(), sleep=RecordingSleep(),
+        context=FakeContextBuilder(), uniform=lambda low, high: low,
+        speech=speech, replier=replier)
+    assert await service.handle(world.channel.id, call) == CallStatus.ENDED
+    assert speech.asked == [] and replier.asked == []
+    [row] = await call_rows(db)
+    assert row.transcript[-1]["text"] == "живой текст"

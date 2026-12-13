@@ -376,3 +376,11 @@ def test_her_own_manner_follows_films(scripts):
     assert revision is not None and revision.down_revision == "0021"
     column = Base.metadata.tables["persona"].columns["writing"]
     assert not column.nullable and "'{}'::jsonb" in str(column.server_default.arg)
+
+
+def test_call_clone_voice_follows_the_writing_revision(scripts):
+    """docs/calls.md «Клон в звонке»: off by default, so every persona keeps her call voice."""
+    revision = scripts.get_revision("0023")
+    assert revision is not None and revision.down_revision == "0022"
+    column = Base.metadata.tables["persona"].columns["call_clone_voice"]
+    assert not column.nullable and str(column.server_default.arg) == "false"

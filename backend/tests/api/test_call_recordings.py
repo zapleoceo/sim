@@ -106,3 +106,13 @@ async def test_the_phone_sound_of_her_calls(api: ApiClient, world: World,
     assert saved.json()["call_phone_sound"] is True
     persona = await db.get(Persona, world.persona_id)
     assert persona is not None and persona.call_phone_sound
+
+
+async def test_her_clone_in_calls_is_a_saved_switch(api: ApiClient, world: World,
+                                                    db: AsyncSession) -> None:
+    """«Клон в звонке» (docs/calls.md): off by default, saved like the other settings."""
+    assert (await api.get(pp(world))).json()["call_clone_voice"] is False
+    saved = await api.put(pp(world), json={"call_clone_voice": True})
+    assert saved.status_code == 200, saved.text
+    persona = await db.get(Persona, world.persona_id)
+    assert persona is not None and persona.call_clone_voice

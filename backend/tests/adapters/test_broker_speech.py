@@ -80,3 +80,29 @@ async def test_speech_errors(http: BrokerHttp, broker: respx.MockRouter,
     with pytest.raises(PortError) as info:
         await BrokerSpeech(http).synthesize(text="hi", voice="Kore", style="", model="")
     assert info.value.retryable is retryable
+
+
+# ─── her cloned voice in a call: the streamed phrase (docs/calls.md «Клон в звонке») ───
+
+
+async def test_stream_yields_the_pcm_parts(http: BrokerHttp, broker: respx.MockRouter) -> None:
+    post = broker.post("/v1/speech/stream").mock(return_value=httpx.Response(
+        200, content=b"\x01\x00" * 4800, headers={"content-type": "audio/l16;rate=24000"}))
+    parts = [part async for part in BrokerSpeech(http).stream(
+        text=" Привет! ", voice="voice_pj4pw8ivyagl", model="gemini/gemini-3.8-flash-lite-tts")]
+    assert b"".join(parts) == b"\x01\x00" * 4800
+    body = sent_json(post)
+    assert body == {"text": "Привет!", "voice": "voice_pj4pw8ivyagl",
+                    "model": "gemini/gemini-3.8-flash-lite-tts", "workflow": "sim-call-voice"}
+
+
+@pytest.mark.parametrize("status, detail", [(503, "no paid key"),
+                                            (502, "speech failed: rate_limited")])
+async def test_stream_failures_are_port_errors_with_the_status(
+        http: BrokerHttp, broker: respx.MockRouter, status: int, detail: str) -> None:
+    broker.post("/v1/speech/stream").mock(return_value=httpx.Response(
+        status, json={"detail": detail}))
+    with pytest.raises(PortError) as info:
+        async for _ in BrokerSpeech(http).stream(text="hi", voice="v", model="m"):
+            pass
+    assert getattr(info.value, "status", None) == status and detail in str(info.value)

@@ -95,6 +95,20 @@ class SpeechPort(Protocol):
                          key_tier: str = AUTO_TIER) -> AudioResult: ...
 
 
+class VoiceReplyPort(Protocol):
+    async def reply(self, *, system: str, turns: Sequence[tuple[str, str]], model: str,
+                    max_tokens: int = 200) -> str:
+        """The text of her next spoken reply; `turns` are (user | model, text)."""
+        ...
+
+
+class SpeechStreamPort(Protocol):
+    def stream(self, *, text: str, voice: str, model: str,
+               key_tier: str = AUTO_TIER) -> AsyncIterator[bytes]:
+        """24 kHz mono s16le PCM of `text`, part by part while it is generated."""
+        ...
+
+
 @dataclass(frozen=True)
 class MediaResult:
     data: bytes

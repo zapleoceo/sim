@@ -13,7 +13,8 @@
 |---|---|---|
 | `BrokerLlm` (+ `BrokerModelCatalog`) | `LlmPort` | `POST /v1/jobs?capability=…` → опрос `GET /v1/jobs/{id}`; `GET /v1/models` |
 | `BrokerTranscriber` | `TranscriberPort` | `POST /v1/transcribe/keyed-jobs` → опрос `poll_url` |
-| `BrokerSpeech` | `SpeechPort` | `POST /v1/speech` (синхронно, WAV в base64) |
+| `BrokerSpeech` | `SpeechPort`, `SpeechStreamPort` | `POST /v1/speech` (синхронно, WAV в base64); `stream` — `POST /v1/speech/stream` (сырой PCM 24 кГц по мере синтеза, клон в звонке) |
+| `BrokerVoiceReply` | `VoiceReplyPort` | `POST /v1/voice/reply` (синхронно, текст реплики в звонке; сбой — `PortError`, звонок идёт голосом живой модели) |
 | `BrokerImageGen` | `ImageGenPort` | `POST /v1/images/jobs` → опрос; для `codex-sub/*` — `POST /v1/jobs` |
 | `BrokerVideoGen` | `VideoGenPort` | `POST /v1/video/jobs` → опрос |
 | `BrokerLive` / `BrokerLiveSession` | `LivePort` / `LiveSession` | WebSocket `/v1/live` |

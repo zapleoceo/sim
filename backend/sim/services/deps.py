@@ -23,6 +23,7 @@ from sim.ports import (
     SpeechPort,
     TranscriberPort,
     VideoGenPort,
+    VoiceReplyPort,
 )
 from sim.services.queue import TaskQueue
 
@@ -51,6 +52,9 @@ class Deps:
     links: LinkVideoPort | None = None
     # Vera, the real person's memory (docs/memory.md, «Память Веры»); None = off for all.
     life_memory: LifeMemoryPort | None = None
+    # The text of her reply in a call she speaks with her clone (docs/calls.md, «Клон в
+    # звонке»); None = calls speak with the live model's own voice.
+    voice_reply: VoiceReplyPort | None = None
 
 
 _registry: dict[str, Deps] = {}

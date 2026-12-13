@@ -60,6 +60,8 @@ from sim.ports import (
     MediaToolsPort,
     Peer,
     PortError,
+    SpeechStreamPort,
+    VoiceReplyPort,
 )
 from sim.services.attention.schedule import check_after_notice, queue_check
 from sim.services.attention.timing import Availability, availability
@@ -93,6 +95,7 @@ from sim.telegram.calls.recall import (
     memory_note,
 )
 from sim.telegram.calls.recording import CallRecorder
+from sim.telegram.calls.clone_voice import CloneGate, CloneVoiceSession
 from sim.telegram.calls.tempo import TempoFactory, ffmpeg_tempo
 
 log = logging.getLogger(__name__)
@@ -217,7 +220,8 @@ class CallService:
         uniform: Callable[[float, float], float] | None = None,
         tempo: TempoFactory | None = ffmpeg_tempo,
         tools: MediaToolsPort | None = None, storage: MediaStoragePort | None = None,
-        memory: CallFacts | None = None,
+        memory: CallFacts | None = None, speech: SpeechStreamPort | None = None,
+        replier: VoiceReplyPort | None = None, gate: CloneGate | None = None,
     ) -> None:
         self.sessions = sessions
         self.settings = settings
@@ -233,6 +237,9 @@ class CallService:
         self.tools = tools
         self.storage = storage
         self.memory = memory
+        self.speech = speech              # her cloned voice in calls (CloneVoiceSession)
+        self.replier = replier            # the words her clone speaks
+        self.gate = gate                  # None: the process-wide CloneGate
 
     # --- the call ------------------------------------------------------------------------
 
@@ -439,6 +446,11 @@ class CallService:
         await self.mark_active(ring.call_id, started_at)
         recorder = (CallRecorder() if getattr(ring.context, "record", False)
                     and self.tools is not None and self.storage is not None else None)
+        clone = str(getattr(ring.context, "clone_voice", "") or "")
+        if clone and self.speech is not None and self.replier is not None:
+            session = CloneVoiceSession(session, self.speech, self.replier, voice=clone,
+                                        system=str(getattr(ring.context, "system", "") or ""),
+                                        gate=self.gate, monotonic=self.mono)
         try:
             outcome = await AudioBridge(
                 call, session, max_seconds=max_seconds, monotonic=self.mono,

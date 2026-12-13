@@ -210,6 +210,17 @@ export function PersonaEditor({ persona, voices }: PersonaEditorProps) {
               />
             </SwitchRow>
             <SwitchRow
+              id="persona-call_clone_voice"
+              label="Клон в звонке"
+              hint="В звонке говорит клон её голоса, пока хватает дневной квоты; иначе обычный голос звонка. Только для голоса-клона."
+            >
+              <Switch
+                id="persona-call_clone_voice"
+                checked={values.call_clone_voice}
+                onCheckedChange={(v) => set('call_clone_voice', v)}
+              />
+            </SwitchRow>
+            <SwitchRow
               id="persona-call_recording"
               label="Записывать звонки"
               hint="Разговор сохраняется в стерео: собеседник слева, Марина справа. Слушать — в ленте чата у звонка."
