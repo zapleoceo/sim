@@ -324,6 +324,45 @@ def test_a_long_turn_is_cut_to_the_brokers_limit_keeping_its_newest_words():
     assert text.endswith("последний вопрос?")
 
 
+# The Broker's /v1/voice/reply contract (AIbroker#210, routes/voice_reply.py): what it refuses
+# with 422. Kept here as numbers so a change on either side breaks this test.
+BROKER_MAX_TURN_CHARS, BROKER_MAX_TURNS, BROKER_MAX_SYSTEM_CHARS = 2000, 60, 60_000
+
+
+class ContractReplier(Replier):
+    """Answers like the Broker would: 422 for a request outside its contract."""
+
+    async def reply(self, *, system: str, turns: Sequence[tuple[str, str]], model: str,
+                    max_tokens: int = 200) -> str:
+        bad = (len(system) > BROKER_MAX_SYSTEM_CHARS or not 1 <= len(turns) <= BROKER_MAX_TURNS
+               or any(not 1 <= len(text) <= BROKER_MAX_TURN_CHARS for _, text in turns)
+               or any(role not in ("user", "model") for role, _ in turns))
+        if bad:
+            self.asked.append({"refused": True})
+            raise BrokerHttpError("voice reply: HTTP 422: invalid body", retryable=False,
+                                  status=422)
+        return await super().reply(system=system, turns=turns, model=model,
+                                   max_tokens=max_tokens)
+
+
+async def test_a_long_unbroken_turn_of_his_stays_inside_the_brokers_contract():
+    """Dot #9419: he talks for minutes without a pause (one transcript line, no spaces to
+    cut at), several turns in a row: every reply request is accepted, none is refused
+    with 422, and her clone speaks every turn."""
+    replier, speech = ContractReplier(), Speech()
+    endless = "а" * 3000 + " " + "слово " * 900                      # ~8400 chars, one turn
+    script: list[LiveEvent | float] = []
+    for _ in range(3):
+        script += [LiveEvent("transcript_in", text=endless), LiveEvent("audio", audio=LIVE_AUDIO),
+                   LiveEvent("transcript_out", text="живой"), LiveEvent("turn_complete"), 0.05]
+    events = await run(make(Live(script), speech, replier))
+    assert [a for a in replier.asked if a.get("refused")] == []
+    assert len(replier.asked) == 3 and len(speech.asked) == 3
+    assert [e.text for e in events if e.kind == "transcript_out"] == [replier.text] * 3
+    longest = max(len(text) for a in replier.asked for _, text in a["turns"])
+    assert longest == BROKER_MAX_TURN_CHARS == cv.MAX_TURN_CHARS
+
+
 def test_the_dialogue_starts_with_him_and_joins_pieces():
     dialogue = Dialogue()
     dialogue.add("model", "Алло?")
