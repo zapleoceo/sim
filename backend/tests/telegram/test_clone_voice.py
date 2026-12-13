@@ -306,6 +306,15 @@ async def test_his_words_after_her_clone_words_were_heard_stop_nothing():
     assert "interrupted" not in kinds(events)
 
 
+def test_a_long_turn_is_cut_to_the_brokers_limit_keeping_its_newest_words():
+    """Dot #8943: the Broker takes at most 2000 characters a turn (/v1/voice/reply)."""
+    dialogue = Dialogue()
+    dialogue.add("user", "старое " * 400 + "последний вопрос?")
+    [(role, text)] = dialogue.turns()
+    assert role == "user" and len(text) == cv.MAX_TURN_CHARS == 2000
+    assert text.endswith("последний вопрос?")
+
+
 def test_the_dialogue_starts_with_him_and_joins_pieces():
     dialogue = Dialogue()
     dialogue.add("model", "Алло?")

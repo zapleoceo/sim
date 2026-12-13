@@ -13,9 +13,10 @@ A turn of hers (the live model starts to answer):
   (Google allows 100 TTS requests a day per model on tier 1: one per reply).
 - Her clone starts speaking within `CLONE_DEADLINE_S`: the held live audio is dropped,
   the clone's audio and words go out, the live model's turn end waits for her last words.
-- Anything else — a failure, a refused quota (429 / no key for the TTS model), a late
-  reply — and the held live audio plays at once: she answers in the live voice, a moment
-  later, with no error and no silence for the caller. A refused quota closes the clone
+- Anything else BEFORE her clone's first sound — a failure, a refused quota (429 / no key
+  for the TTS model), a late reply — and the held live audio plays at once: she answers in
+  the live voice, a moment later, with no error and no silence for the caller. After her
+  clone's first sound the held live audio is gone: a later failure cuts her reply short. A refused quota closes the clone
   (`CloneGate`) for a while, so the next turns go straight to the live voice.
 - Calls use only `CALL_TTS_MODEL` (flash-lite-tts); her voice notes use flash-tts, so a
   call never spends the voice notes' daily quota.
@@ -45,6 +46,7 @@ RATE_BLOCK_S = 60.0         # a per-minute limit: the live voice for a minute
 QUOTA_BLOCK_S = 1800.0      # the day's quota or a spent budget: the live voice for half an hour
 REPLY_MAX_TOKENS = 200
 MAX_TURNS = 40
+MAX_TURN_CHARS = 2000      # the Broker's /v1/voice/reply takes at most this per turn
 MEMORY_CHARS = 1500
 PCM_BYTES_PER_S = 24_000 * 2
 REPLY_RULE = (
@@ -103,7 +105,10 @@ class Dialogue:
             self.lines.append([role, text])
 
     def turns(self) -> list[tuple[str, str]]:
-        out = [(role, " ".join(text.split())) for role, text in self.lines][-MAX_TURNS:]
+        """The last `MAX_TURNS` turns, each cut to its last `MAX_TURN_CHARS` (the newest
+        words of a long one; the Broker refuses a longer turn)."""
+        out = [(role, " ".join(text.split())[-MAX_TURN_CHARS:])
+               for role, text in self.lines][-MAX_TURNS:]
         if not out or out[0][0] != "user":
             out.insert(0, ("user", CALL_START))
         return out
