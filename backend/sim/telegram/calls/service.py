@@ -277,7 +277,8 @@ class CallService:
         except Exception as exc:
             await self.finish_live(session)
             return await self.close(ring, CallStatus.FAILED, error=f"answer: {short(exc)}")
-        return await self.talk(ring, call, session, max_seconds, recall, notes)
+        return await self.talk(ring, call, session, max_seconds, recall, notes,
+                               system=str(getattr(ctx, "system", "") or ""))
 
     async def dial(self, contact_id: int, backends: Mapping[int, CallBackend]) -> CallStatus | None:
         """Her call of a started planned contact, to the end; None = it was not placed (the
@@ -312,7 +313,8 @@ class CallService:
         except Exception as exc:
             await call.hangup()
             return await self.close(ring, CallStatus.FAILED, error=f"live: {short(exc)}")
-        return await self.talk(ring, call, session, max_seconds, recall, notes)
+        return await self.talk(ring, call, session, max_seconds, recall, notes,
+                               system=str(getattr(ctx, "system", "") or ""))
 
     def recall_for(self, ctx: Any) -> CallRecall | None:
         """The `recall` tool, only for a call that may see his memory (`ctx.facts`)."""
@@ -441,7 +443,9 @@ class CallService:
 
     async def talk(self, ring: Ring, call: CallAudio, session: LiveSession,
                    max_seconds: int, recall: CallRecall | None = None,
-                   notes: Sequence[dict[str, Any]] = ()) -> CallStatus:
+                   notes: Sequence[dict[str, Any]] = (), system: str | None = None) -> CallStatus:
+        """`system`: the live model's context as it was opened, with the facts looked up while
+        the phone rang — her clone's text model gets the same (Astra #9312)."""
         started_at, started = self.clock.now(), self.mono()
         await self.mark_active(ring.call_id, started_at)
         recorder = (CallRecorder() if getattr(ring.context, "record", False)
@@ -449,7 +453,8 @@ class CallService:
         clone = str(getattr(ring.context, "clone_voice", "") or "")
         if clone and self.speech is not None and self.replier is not None:
             session = CloneVoiceSession(session, self.speech, self.replier, voice=clone,
-                                        system=str(getattr(ring.context, "system", "") or ""),
+                                        system=system if system is not None else str(
+                                            getattr(ring.context, "system", "") or ""),
                                         gate=self.gate, monotonic=self.mono)
         try:
             outcome = await AudioBridge(

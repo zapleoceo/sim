@@ -106,3 +106,28 @@ async def test_stream_failures_are_port_errors_with_the_status(
         async for _ in BrokerSpeech(http).stream(text="hi", voice="v", model="m"):
             pass
     assert getattr(info.value, "status", None) == status and detail in str(info.value)
+
+
+class Chunks(httpx.AsyncByteStream):
+    """A streamed body that arrives in exactly these chunks."""
+
+    def __init__(self, *parts: bytes) -> None:
+        self.parts = parts
+
+    async def __aiter__(self):
+        for part in self.parts:
+            yield part
+
+
+@pytest.mark.parametrize("parts, heard", [
+    ((b"\x01", b"\x02\x03\x04"), [b"\x01\x02", b"\x03\x04"]),     # 1 + 3 bytes: the odd byte waits
+    ((b"\x01\x02\x03",), [b"\x01\x02"]),                          # a lone byte at the end: dropped
+    ((b"\x01",), []),                                             # only half a sample: nothing
+])
+async def test_stream_never_splits_a_pcm16_sample(http: BrokerHttp, broker: respx.MockRouter,
+                                                  parts: tuple[bytes, ...],
+                                                  heard: list[bytes]) -> None:
+    """Astra #9312: a chunk may end inside a sample; the bridge must only see whole ones."""
+    broker.post("/v1/speech/stream").mock(return_value=httpx.Response(200, stream=Chunks(*parts)))
+    got = [part async for part in BrokerSpeech(http).stream(text="hi", voice="v", model="m")]
+    assert got == heard

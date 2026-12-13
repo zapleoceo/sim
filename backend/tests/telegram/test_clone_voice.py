@@ -5,6 +5,7 @@ live voice answers at once. Fake live session, fake text model, fake TTS: no pro
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
@@ -347,6 +348,32 @@ async def test_a_call_with_the_switch_on_is_spoken_by_her_clone(db, sessions, cl
         ("client", "Привет"), ("persona", "Здорово! Рад слышать.")]
     assert speech.asked[0]["voice"] == CLONE
     assert replier.asked[0]["system"].startswith("Ты Марина.")
+
+
+async def test_the_facts_found_while_the_phone_rang_reach_the_live_model_and_the_clone(
+        db, sessions, clock):
+    """Astra #9312: the live model is opened with the call context plus the facts looked up
+    while the phone rang; her clone's text model must get the same system, not the bare one."""
+    world = await seed_world(db)
+    session = FakeLiveSession([LiveEvent("transcript_in", text="Привет"),
+                               LiveEvent("audio", audio=LIVE_AUDIO),
+                               LiveEvent("transcript_out", text="живой текст"),
+                               LiveEvent("turn_complete")])
+    speech, replier = Speech(), Replier()
+    live = FakeLive(session)
+    call = FakeIncomingCall(frames=[SILENCE_20MS] * 4, hang_up=speech.spoken)
+    service = CallService(
+        sessions=sessions, settings=settings(), clock=clock, live=live,
+        inbox=FakeChatResolver(), tasks=FakeTasks(), sleep=RecordingSleep(),
+        context=FakeContextBuilder(context=FakeCallContext(clone_voice=CLONE)),
+        uniform=lambda low, high: low, speech=speech, replier=replier, gate=CloneGate(Clock()))
+
+    async def with_facts(ctx, facts):
+        return dataclasses.replace(ctx, system=ctx.system + "\nФАКТ-МАРКЕР-0451"), []
+    service.with_facts = with_facts                      # type: ignore[method-assign]
+    assert await service.handle(world.channel.id, call) == CallStatus.ENDED
+    assert "ФАКТ-МАРКЕР-0451" in live.opened[0]["system"]
+    assert "ФАКТ-МАРКЕР-0451" in replier.asked[0]["system"]
 
 
 async def test_a_call_with_the_switch_off_never_asks_the_clone(db, sessions, clock):

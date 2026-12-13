@@ -81,8 +81,14 @@ class BrokerSpeech:
                 if response.is_error:
                     await response.aread()
                 response.raise_for_status()
+                # PCM16: a chunk may end inside a sample; its odd byte waits for the next
+                # chunk (Astra #9312), and a lone byte at the end is half a sample: dropped.
+                odd = b""
                 async for part in response.aiter_bytes():
-                    if part:
-                        yield part
+                    data = odd + part
+                    cut = len(data) - len(data) % 2
+                    odd = data[cut:]
+                    if cut:
+                        yield data[:cut]
         except httpx.HTTPError as exc:
             raise http_error("speech stream", exc) from exc
