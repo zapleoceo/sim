@@ -119,7 +119,7 @@ async def chunks(*parts: bytes):
 
 
 @pytest.mark.parametrize("parts, heard", [
-    ((b"\x01", b"\x02\x03\x04"), [b"\x01\x02", b"\x03\x04"]),   # 1 + 3: the odd byte waits
+    ((b"\x01", b"\x02\x03\x04"), [b"\x01\x02\x03\x04"]),     # 1 + 3: the odd byte waits
     ((b"\x01\x02\x03",), [b"\x01\x02"]),                        # a lone byte at the end
     ((b"\x01",), []),                                           # only half a sample
     ((b"\x01\x02", b"", b"\x03\x04"), [b"\x01\x02", b"\x03\x04"]),
