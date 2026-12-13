@@ -305,6 +305,8 @@ class SourceRecall:           # что источник отдаёт ядру
    `tests/services/test_agent_runner*.py` сверяют запрос, журнал и разбор
    со старым путём. Чат-вызовы ролей идут только через ядро; вне его — «Слух»
    (расшифровка, не чат) и предпросмотр `sim/services/context/dima_preview.py`.
+   Офис v2 (E9): тот же `AgentRunner.ask` — ядро реализации общего порта Офиса
+   `OfficeAgentRunner` (docs/office-agent-runner.md); `ask` принимает и готовую JSON-схему.
 4. Разрезать builder и calls/service (без изменения поведения: снимки совпадают).
 5. Источники: `agent_source` (0023), `Source`/реестр, бюджет по типу хода с отменой, область
    собеседника, разрешения на сервере (`SIM_VERA_GRANTS`), Вера переезжает, канон `source_refs`

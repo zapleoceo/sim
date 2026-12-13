@@ -13,6 +13,7 @@ dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "httpx>=0.27",
+    "jsonschema>=4.20",
     "websockets>=13",
     "cryptography>=43",
     "telethon==1.45.0",
