@@ -166,6 +166,19 @@ async def test_her_reply_is_written_by_the_text_model_and_spoken_by_the_clone():
                              "model": CALL_TTS_MODEL}]
 
 
+async def test_every_turn_of_the_call_is_spoken_by_the_clone():
+    """After her first clone turn ends, the next live turn starts a new reply (the turn end
+    of the live model reaches the wrapper: docs/broker.md, `turn_complete`)."""
+    speech, replier = Speech(), Replier()
+    events = await run(make(Live([*her_turn(), *her_turn(text="второй живой")]), speech,
+                            replier))
+    assert len(replier.asked) == 2 and len(speech.asked) == 2
+    assert [e.text for e in events if e.kind == "transcript_out"] == [replier.text] * 2
+    assert all(e.audio != LIVE_AUDIO for e in events if e.kind == "audio")
+    assert replier.asked[1]["turns"][-2:] == [("model", replier.text),
+                                              ("user", "Привет, как дела?")]
+
+
 async def test_the_turn_ends_after_her_last_clone_words():
     """The live model ended its turn long before the clone finished speaking."""
     hold = asyncio.Event()
