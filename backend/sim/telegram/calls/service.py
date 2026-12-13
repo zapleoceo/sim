@@ -86,6 +86,7 @@ from sim.telegram.calls.backend import (
     OutgoingCall,
 )
 from sim.telegram.calls.bridge import AudioBridge, Outcome
+from sim.telegram.calls.clone_voice import CloneGate, CloneVoiceSession
 from sim.telegram.calls.recall import (
     MEMORY,
     RECALL_RULE,
@@ -95,7 +96,6 @@ from sim.telegram.calls.recall import (
     memory_note,
 )
 from sim.telegram.calls.recording import CallRecorder
-from sim.telegram.calls.clone_voice import CloneGate, CloneVoiceSession
 from sim.telegram.calls.tempo import TempoFactory, ffmpeg_tempo
 
 log = logging.getLogger(__name__)

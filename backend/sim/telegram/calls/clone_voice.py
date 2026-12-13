@@ -239,7 +239,7 @@ class CloneVoiceSession:
                     first = await anext(stream)
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # noqa: BLE001 — every failure: the live voice answers
+            except Exception as exc:  # every failure: the live voice answers
                 self.gate.close_for(block_seconds(exc))
                 log.info("call clone voice: the live voice answers (%s)", type(exc).__name__)
                 self._live_answers()
@@ -254,7 +254,7 @@ class CloneVoiceSession:
                     self._audio(part)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # noqa: BLE001 — her reply is cut, the call goes on
+        except Exception as exc:  # her reply is cut, the call goes on
             log.warning("call clone voice: the reply was cut (%s)", type(exc).__name__)
         finally:
             if stream is not None and hasattr(stream, "aclose"):
