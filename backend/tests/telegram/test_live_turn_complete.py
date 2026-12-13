@@ -52,12 +52,18 @@ async def test_two_turns_an_interruption_and_the_end_lose_none_of_her_heard_word
     await asyncio.wait_for(call.enough.wait(), 2)
     [tempo] = factory.made
     assert tempo.log == ["feed", "flush"]
+    was_reset = asyncio.Event()
+    reset = tempo.reset
+
+    async def reset_and_say() -> None:
+        await reset()
+        was_reset.set()
+    tempo.reset = reset_and_say                             # type: ignore[method-assign]
 
     # He talks over her second turn: nothing of it plays.
     socket.push(json.dumps({"type": "transcript", "role": "user", "text": "Привет"}),
                 TALKED_OVER, json.dumps({"type": "interrupted"}))
-    await asyncio.sleep(0.05)                               # the reader takes them in
-    assert tempo.log[-1:] == ["reset"]
+    await asyncio.wait_for(was_reset.wait(), 2)
 
     # Her answer, its end, then the model's end: her last words play in full.
     socket.push(THIRD, json.dumps({"type": "turn_complete"}), json.dumps(DONE))
