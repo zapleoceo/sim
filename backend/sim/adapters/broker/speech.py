@@ -44,6 +44,18 @@ def speech_body(*, text: str, voice: str, style: str, model: str,
     return with_tier(body, key_tier, model)
 
 
+async def whole_samples(parts: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    """PCM16 in whole samples only: a chunk may end inside a sample, its odd byte waits for
+    the next chunk (Astra #9312); a lone byte at the end is half a sample and is dropped."""
+    odd = b""
+    async for part in parts:
+        data = odd + part
+        cut = len(data) - len(data) % 2
+        odd = data[cut:]
+        if cut:
+            yield data[:cut]
+
+
 class BrokerSpeech:
     def __init__(self, http: BrokerHttp, *, workflow: str = DEFAULT_WORKFLOW) -> None:
         self.http = http
@@ -81,14 +93,7 @@ class BrokerSpeech:
                 if response.is_error:
                     await response.aread()
                 response.raise_for_status()
-                # PCM16: a chunk may end inside a sample; its odd byte waits for the next
-                # chunk (Astra #9312), and a lone byte at the end is half a sample: dropped.
-                odd = b""
-                async for part in response.aiter_bytes():
-                    data = odd + part
-                    cut = len(data) - len(data) % 2
-                    odd = data[cut:]
-                    if cut:
-                        yield data[:cut]
+                async for part in whole_samples(response.aiter_bytes()):
+                    yield part
         except httpx.HTTPError as exc:
             raise http_error("speech stream", exc) from exc

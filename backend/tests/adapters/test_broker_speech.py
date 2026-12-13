@@ -8,7 +8,12 @@ import pytest
 import respx
 
 from sim.adapters.broker.http import BrokerHttp
-from sim.adapters.broker.speech import MAX_TEXT_CHARS, BrokerSpeech, speech_body
+from sim.adapters.broker.speech import (
+    MAX_TEXT_CHARS,
+    BrokerSpeech,
+    speech_body,
+    whole_samples,
+)
 from sim.ports import PortError
 from tests.adapters.helpers import sent_json, wav_bytes
 
@@ -108,26 +113,19 @@ async def test_stream_failures_are_port_errors_with_the_status(
     assert getattr(info.value, "status", None) == status and detail in str(info.value)
 
 
-class Chunks(httpx.AsyncByteStream):
-    """A streamed body that arrives in exactly these chunks."""
 
-    def __init__(self, *parts: bytes) -> None:
-        self.parts = parts
-
-    async def __aiter__(self):
-        for part in self.parts:
-            yield part
+async def chunks(*parts: bytes):
+    for part in parts:
+        yield part
 
 
 @pytest.mark.parametrize("parts, heard", [
-    ((b"\x01", b"\x02\x03\x04"), [b"\x01\x02", b"\x03\x04"]),     # 1 + 3 bytes: the odd byte waits
-    ((b"\x01\x02\x03",), [b"\x01\x02"]),                          # a lone byte at the end: dropped
-    ((b"\x01",), []),                                             # only half a sample: nothing
+    ((b"\x01", b"\x02\x03\x04"), [b"\x01\x02", b"\x03\x04"]),   # 1 + 3: the odd byte waits
+    ((b"\x01\x02\x03",), [b"\x01\x02"]),                        # a lone byte at the end
+    ((b"\x01",), []),                                           # only half a sample
+    ((b"\x01\x02", b"", b"\x03\x04"), [b"\x01\x02", b"\x03\x04"]),
 ])
-async def test_stream_never_splits_a_pcm16_sample(http: BrokerHttp, broker: respx.MockRouter,
-                                                  parts: tuple[bytes, ...],
-                                                  heard: list[bytes]) -> None:
+async def test_stream_parts_are_whole_pcm16_samples(parts: tuple[bytes, ...],
+                                                    heard: list[bytes]) -> None:
     """Astra #9312: a chunk may end inside a sample; the bridge must only see whole ones."""
-    broker.post("/v1/speech/stream").mock(return_value=httpx.Response(200, stream=Chunks(*parts)))
-    got = [part async for part in BrokerSpeech(http).stream(text="hi", voice="v", model="m")]
-    assert got == heard
+    assert [part async for part in whole_samples(chunks(*parts))] == heard
