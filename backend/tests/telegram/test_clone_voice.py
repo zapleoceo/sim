@@ -132,8 +132,16 @@ def her_turn(*, text: str = "живой текст", pause: float = 0.0) -> list
 
 async def run(session: CloneVoiceSession) -> list[LiveEvent]:
     out = []
+    reply = None
     async with asyncio.timeout(5):
         async for event in session.events():
+            # This consumer plays each frame immediately. AudioBridge tests cover buffering.
+            if event.kind == "transcript_out":
+                reply = event.data.get("clone_reply")
+            if event.kind == "turn_complete" and reply is not None:
+                reply.played()
+            if event.kind in ("turn_complete", "interrupted"):
+                reply = None
             out.append(event)
     return out
 
@@ -333,9 +341,10 @@ async def test_a_call_with_the_switch_on_is_spoken_by_her_clone(db, sessions, cl
     session = FakeLiveSession([LiveEvent("transcript_in", text="Привет"),
                                LiveEvent("audio", audio=LIVE_AUDIO),
                                LiveEvent("transcript_out", text="живой текст"),
-                               LiveEvent("turn_complete")])
+                               LiveEvent("turn_complete")], end=True)
     speech, replier = Speech(), Replier(text="Здорово! Рад слышать.")
-    call = FakeIncomingCall(frames=[SILENCE_20MS] * 4, hang_up=speech.spoken)
+    # Let the bridge drain the audio. TTS finishing alone does not mean the call played it.
+    call = FakeIncomingCall(frames=[SILENCE_20MS] * 4, hang_up=asyncio.Event())
     service = CallService(
         sessions=sessions, settings=settings(), clock=clock, live=FakeLive(session),
         inbox=FakeChatResolver(), tasks=FakeTasks(), sleep=RecordingSleep(),

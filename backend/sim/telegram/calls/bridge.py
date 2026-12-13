@@ -22,12 +22,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from sim.ports import LiveSession
 from sim.telegram.calls.backend import CallAudio
+from sim.telegram.calls.clone_voice import INTERRUPTED_REPLY, CloneReply
 from sim.telegram.calls.opening import OPENING_SILENCE_S, OPENING_TICK_S, Opening
 from sim.telegram.calls.pcm import FRAME_MS, PcmBuffer, frame_bytes, resample
 from sim.telegram.calls.recall import MEMORY, CallRecall
@@ -64,7 +66,8 @@ class Transcript:
     def add(self, who: str, text: str, t: float) -> None:
         if not text.strip():
             return
-        if self.lines and self.lines[-1]["who"] == who:
+        if (self.lines and self.lines[-1]["who"] == who
+                and not self.lines[-1].get("interrupted")):
             last = self.lines[-1]["text"]
             glue = " " if last[-1:] in (".", "!", "?", "…") and text[:1].isalnum() else ""
             self.lines[-1]["text"] = last + glue + text
@@ -107,6 +110,10 @@ class AudioBridge:
         self.started = monotonic()
         self.model_error: str | None = None
         self.frames_out = 0
+        # Includes a frame currently inside call.play(). frames_out counts completed plays.
+        self._started_frames = 0
+        self._draft: tuple[int, CloneReply, dict[str, Any]] | None = None
+        self._pending: deque[tuple[int, CloneReply, dict[str, Any]]] = deque()
         self.recorder = recorder
         self.recall = recall
         if recall is not None:
@@ -183,6 +190,26 @@ class AudioBridge:
                     log.warning("call opening: nudge not sent (%s)", type(exc).__name__)
                     return
 
+    def _output_end(self) -> int:
+        return self._started_frames + len(self.out) // self.out.frame_size
+
+    def _finish_draft(self) -> None:
+        if self._draft is None:
+            return
+        start, reply, line = self._draft
+        self._draft = None
+        end = self._output_end()
+        if reply.synthesized and end > start:
+            self._pending.append((end, reply, line))
+            self._confirm_playback()
+
+    def _confirm_playback(self) -> None:
+        while self._pending and self._pending[0][0] <= self.frames_out:
+            _, reply, line = self._pending.popleft()
+            reply.played()
+            line["text"] = reply.text
+            line.pop("interrupted", None)
+
     async def downlink(self) -> None:
         async for event in self.session.events():
             self.opening.event(event.kind, self.mono())
@@ -191,6 +218,12 @@ class AudioBridge:
                     await self.tempo.feed(event.audio)
                 else:
                     self.out.push(resample(event.audio, LIVE_OUT_HZ, self.call.rate_hz))
+            elif event.kind == "transcript_out" and isinstance(
+                    reply := event.data.get("clone_reply"), CloneReply):
+                self.transcript.note(PERSONA, INTERRUPTED_REPLY, self.elapsed())
+                line = self.transcript.lines[-1]
+                line["interrupted"] = True
+                self._draft = self._output_end(), reply, line
             elif event.kind in SPEAKER_OF:
                 self.transcript.add(SPEAKER_OF[event.kind], event.text, self.elapsed())
             elif event.kind == "tool_call" and self.recall is not None:
@@ -198,6 +231,8 @@ class AudioBridge:
             elif event.kind == "tool_cancel" and self.recall is not None:
                 self.recall.cancel(str(event.data.get("id") or ""))
             elif event.kind == "interrupted":
+                self._draft = None
+                self._pending.clear()
                 if self.tempo is not None:
                     await self.tempo.reset()
                 self.out.clear()                 # the caller talks: stop her mid-sentence
@@ -205,6 +240,7 @@ class AudioBridge:
                 if self.tempo is not None:
                     await self.tempo.flush()
                 self.out.pad_to_frame()
+                self._finish_draft()
             elif event.kind == "error":
                 self.model_error = event.text or "live model error"
                 return
@@ -226,14 +262,17 @@ class AudioBridge:
                 continue
             if now - due > MAX_LAG_S:
                 due = now
+            self._started_frames += 1
             await self.call.play(frame)
             if self.recorder is not None:
                 self.recorder.persona(frame, self.call.rate_hz, self.elapsed())
             self.frames_out += 1
+            self._confirm_playback()
             due += step
             await self.sleep(max(0.0, due - self.mono()))
 
     async def drain(self) -> None:
         deadline = self.mono() + DRAIN_LIMIT_S
-        while len(self.out) >= self.out.frame_size and self.mono() < deadline:
+        while (len(self.out) >= self.out.frame_size or self._started_frames > self.frames_out
+               ) and self.mono() < deadline:
             await self.sleep(FRAME_MS / 1000)

@@ -191,7 +191,8 @@ def broker_transcript(summary: dict[str, Any]) -> list[dict[str, Any]]:
 def with_fallback(lines: list[dict[str, Any]], summary: dict[str, Any]) -> list[dict[str, Any]]:
     """The words heard in the call, or the Broker's own transcript when the live events carried
     none — the memory's journal lines are not words and stay either way (Dot #8693)."""
-    if spoken(lines):
+    # A cut-off clone reply must never be replaced by the live model's unheard words.
+    if spoken(lines) or any(line.get("interrupted") for line in lines):
         return lines
     journal = [line for line in lines if line.get("who") == MEMORY]
     return sorted([*broker_transcript(summary), *journal], key=lambda line: line["t"])
@@ -474,7 +475,7 @@ class CallService:
             log.warning("call %s: the caller never heard her (%s)", ring.call_id, outcome.reason)
         cost = summary.get("cost_usd")
         transcript = [*notes, *with_fallback(outcome.transcript, summary)]
-        she_spoke = any(line.get("who") == "persona" for line in transcript)
+        she_spoke = any(line.get("who") == "persona" for line in spoken(transcript))
         status = await self.close(
             ring, CallStatus.ENDED, error=outcome.error, started_at=started_at,
             duration_s=round(duration, 1), transcript=transcript,

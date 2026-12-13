@@ -57,6 +57,7 @@ REPLY_RULE = (
 CALL_START = "(Звонок соединился, разговор только начинается.)"
 MEMORY_PREFIX = "[найдено в твоей памяти] "
 
+INTERRUPTED_REPLY = "[реплика прервана]"
 IDLE, PENDING, CLONE, LIVE = "idle", "pending", "clone", "live"
 
 
@@ -100,7 +101,8 @@ class Dialogue:
     def add(self, role: str, text: str) -> None:
         if not text.strip():
             return
-        if self.lines and self.lines[-1][0] == role:
+        if (self.lines and self.lines[-1][0] == role
+                and self.lines[-1][1] != INTERRUPTED_REPLY):
             self.lines[-1][1] += text
         else:
             self.lines.append([role, text])
@@ -113,6 +115,19 @@ class Dialogue:
         if not out or out[0][0] != "user":
             out.insert(0, ("user", CALL_START))
         return out
+
+
+@dataclass
+class CloneReply:
+    """The generated text stays provisional until the bridge plays the final frame."""
+
+    text: str
+    dialogue_line: list[str]
+    synthesized: bool = False
+
+    def played(self) -> None:
+        if self.synthesized:
+            self.dialogue_line[1] = self.text
 
 
 class CloneVoiceSession:
@@ -256,12 +271,15 @@ class CloneVoiceSession:
                 return
             self.state = CLONE
             self.held = []
-            self.dialogue.add("model", text)
-            self._emit(LiveEvent("transcript_out", text=text))
+            # TTS gives us no word timings. Preserve the turn's place without claiming
+            # the caller heard a promise from the end of a reply that may be cut short.
+            reply = CloneReply(text, ["model", INTERRUPTED_REPLY])
+            self.dialogue.lines.append(reply.dialogue_line)
+            self._emit(LiveEvent("transcript_out", text=text, data={"clone_reply": reply}))
             self._audio(first)
-            with contextlib.suppress(StopAsyncIteration):
-                async for part in stream:
-                    self._audio(part)
+            async for part in stream:
+                self._audio(part)
+            reply.synthesized = True
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # her reply is cut, the call goes on

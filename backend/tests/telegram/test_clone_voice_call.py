@@ -17,9 +17,11 @@ from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 from sim.ports import PortError
+from sim.services.context.render import spoken
 from sim.telegram.calls.bridge import HUNG_UP, AudioBridge
-from sim.telegram.calls.clone_voice import CloneGate, CloneVoiceSession
+from sim.telegram.calls.clone_voice import INTERRUPTED_REPLY, CloneGate, CloneVoiceSession
 from sim.telegram.calls.pcm import frame_bytes
+from sim.telegram.calls.service import with_fallback
 from tests.adapters.test_broker_live import Connector, FakeSocket, open_session
 from tests.fakes.telegram import FakeIncomingCall
 
@@ -83,14 +85,16 @@ class Speech:
             raise
 
 
-async def a_call(speech: Speech, replier: Replier, want: int) -> tuple[Any, Call, FakeSocket]:
+async def a_call(
+    speech: Speech, replier: Replier, want: int,
+) -> tuple[Any, Call, FakeSocket, CloneVoiceSession]:
     socket = FakeSocket()
     live = await open_session(Connector(socket))
     session = CloneVoiceSession(live, speech, replier, voice=CLONE, system="Ты Дима.",
                                 gate=CloneGate())
     call = Call(want)
     bridge = asyncio.ensure_future(AudioBridge(call, session, max_seconds=10).run())
-    return bridge, call, socket
+    return bridge, call, socket, session
 
 
 def her_live_turn(socket: FakeSocket) -> None:
@@ -102,7 +106,7 @@ def her_live_turn(socket: FakeSocket) -> None:
 
 async def test_her_whole_clone_reply_is_heard_before_he_hangs_up() -> None:
     speech, replier = Speech(parts=3), Replier()
-    bridge, call, socket = await a_call(speech, replier, want=3 * frames_of(PART))
+    bridge, call, socket, session = await a_call(speech, replier, want=3 * frames_of(PART))
     her_live_turn(socket)
     socket.push(json.dumps({"type": "turn_complete"}))
     await asyncio.wait_for(call.enough.wait(), 3)
@@ -111,6 +115,7 @@ async def test_her_whole_clone_reply_is_heard_before_he_hangs_up() -> None:
     await socket.close()
 
     assert outcome.reason == HUNG_UP
+    assert session.dialogue.turns()[-1] == ("model", REPLY)
     assert outcome.frames_out == 3 * frames_of(PART)            # every part, no live audio
     assert (replier.asked, speech.asked) == (1, 1)
     assert [(line["who"], line["text"]) for line in outcome.transcript] == [
@@ -120,7 +125,7 @@ async def test_her_whole_clone_reply_is_heard_before_he_hangs_up() -> None:
 async def test_he_talks_over_her_clone_then_hangs_up_and_nothing_more_is_paid() -> None:
     hold = asyncio.Event()                                      # the rest is never released
     speech, replier = Speech(parts=5, hold=hold), Replier()
-    bridge, call, socket = await a_call(speech, replier, want=frames_of(PART))
+    bridge, call, socket, session = await a_call(speech, replier, want=frames_of(PART))
     her_live_turn(socket)
     await asyncio.wait_for(call.enough.wait(), 3)               # her first words are heard
     socket.push(json.dumps({"type": "interrupted"}),
@@ -135,14 +140,53 @@ async def test_he_talks_over_her_clone_then_hangs_up_and_nothing_more_is_paid() 
     assert outcome.frames_out == frames_of(PART)                # and never played
     assert (replier.asked, speech.asked) == (1, 1)              # no second paid request
     assert [(line["who"], line["text"]) for line in outcome.transcript] == [
-        ("client", "Привет, как дела?"), ("persona", REPLY), ("client", "Подожди")]
+        ("client", "Привет, как дела?"), ("persona", INTERRUPTED_REPLY),
+        ("client", "Подожди")]
+    assert all(text != REPLY for _, text in session.dialogue.turns())
+    assert all(line["who"] == "client" for line in spoken(outcome.transcript))
+
+
+async def test_hangup_while_synthesized_audio_is_still_queued() -> None:
+    speech, replier = Speech(parts=5), Replier()
+    bridge, call, socket, session = await a_call(speech, replier, want=frames_of(PART))
+    her_live_turn(socket)
+    socket.push(json.dumps({"type": "turn_complete"}))
+    await asyncio.wait_for(call.enough.wait(), 3)
+    call.hang_up.set()
+    outcome = await asyncio.wait_for(bridge, 3)
+    await socket.close()
+    assert speech.yielded == 5 and 0 < outcome.frames_out < 5 * frames_of(PART)
+    assert outcome.transcript[-1]["interrupted"] is True
+    assert session.dialogue.turns()[-1] == ("model", INTERRUPTED_REPLY)
+    assert all(line["who"] == "client" for line in spoken(outcome.transcript))
+
+
+async def test_a_late_tts_failure_does_not_publish_unspoken_words() -> None:
+    class BrokenSpeech(Speech):
+        async def stream(self, **kwargs: Any) -> AsyncIterator[bytes]:
+            yield PART
+            raise PortError("stream ended unexpectedly")
+
+    bridge, call, socket, session = await a_call(BrokenSpeech(1), Replier(), want=frames_of(PART))
+    her_live_turn(socket)
+    socket.push(json.dumps({"type": "turn_complete"}))
+    await asyncio.wait_for(call.enough.wait(), 3)
+    call.hang_up.set()
+    outcome = await asyncio.wait_for(bridge, 3)
+    await socket.close()
+    assert outcome.transcript[-1]["text"] == INTERRUPTED_REPLY
+    assert session.dialogue.turns()[-1] == ("model", INTERRUPTED_REPLY)
+    interrupted = [outcome.transcript[-1]]
+    summary = {"transcript": [{"role": "assistant", "text": REPLY}]}
+    assert with_fallback(interrupted, summary) == interrupted
+    assert spoken(interrupted) == []
 
 
 async def test_a_failed_reply_and_the_live_voice_answers_at_once_with_no_tts() -> None:
     speech = Speech(parts=3)
     replier = Replier(error=PortError("voice reply: HTTP 502: voice reply failed: "
                                       "provider_error"))
-    bridge, call, socket = await a_call(speech, replier, want=frames_of(LIVE_AUDIO))
+    bridge, call, socket, _ = await a_call(speech, replier, want=frames_of(LIVE_AUDIO))
     her_live_turn(socket)
     socket.push(json.dumps({"type": "turn_complete"}))
     await asyncio.wait_for(call.enough.wait(), 3)

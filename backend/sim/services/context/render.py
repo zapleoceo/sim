@@ -48,7 +48,8 @@ SPOKEN = frozenset({"client", "persona"})
 def spoken(transcript: Iterable[dict[str, Any]] | None) -> list[dict[str, Any]]:
     """The words of a call: the memory's look-ups in its transcript are its journal
     (docs/calls.md, «Вспомнить во время разговора»), never something said."""
-    return [line for line in transcript or [] if line.get("who") in SPOKEN]
+    return [line for line in transcript or []
+            if line.get("who") in SPOKEN and not line.get("interrupted")]
 
 
 @dataclass(frozen=True)
