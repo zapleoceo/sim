@@ -170,7 +170,7 @@ async def test_every_turn_of_the_call_is_spoken_by_the_clone():
     """After her first clone turn ends, the next live turn starts a new reply (the turn end
     of the live model reaches the wrapper: docs/broker.md, `turn_complete`)."""
     speech, replier = Speech(), Replier()
-    events = await run(make(Live([*her_turn(), *her_turn(text="второй живой")]), speech,
+    events = await run(make(Live([*her_turn(), 0.1, *her_turn(text="второй живой")]), speech,
                             replier))
     assert len(replier.asked) == 2 and len(speech.asked) == 2
     assert [e.text for e in events if e.kind == "transcript_out"] == [replier.text] * 2
@@ -281,6 +281,15 @@ async def test_his_words_over_her_trailing_clone_words_stop_her():
     events = await run(make(live, Speech(), Replier(), clock=clock))
     assert kinds(events) == ["transcript_in", "transcript_out", "audio", "audio",
                              "turn_complete", "interrupted", "transcript_in", "done"]
+
+
+async def test_his_words_while_her_reply_is_still_written_stop_it():
+    """The live model ended its turn, the text model has not answered yet, he talks again:
+    the reply is dropped, nothing of it is spoken."""
+    replier = Replier(delay=0.2)
+    live = Live([*her_turn(), 0.05, LiveEvent("transcript_in", text="Алло, слышишь?")])
+    events = await run(make(live, Speech(), replier))
+    assert kinds(events) == ["transcript_in", "interrupted", "transcript_in", "done"]
 
 
 async def test_his_words_after_her_clone_words_were_heard_stop_nothing():

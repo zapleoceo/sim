@@ -21,7 +21,8 @@ A turn of hers (the live model starts to answer):
   call never spends the voice notes' daily quota.
 - The caller talks over her: the live model's `interrupted` stops the reply, the clone and
   the held audio. The clone runs a moment behind the live model, so his words
-  (`transcript_in`) while her clone audio still plays after the live turn ended stop her too.
+  (`transcript_in`) after the live turn ended, while her reply is still being made or her
+  clone audio still plays, stop her too.
 """
 from __future__ import annotations
 
@@ -211,8 +212,11 @@ class CloneVoiceSession:
         self.out.put_nowait(event)
 
     def _clone_still_heard(self) -> bool:
-        live_quiet = self.state == IDLE or (self.state == CLONE and self.live_turn_over)
-        return live_quiet and self.mono() < self.audio_until
+        """His words stop her when the live model has ended its turn (so it will not say
+        `interrupted` itself) and her reply is still being made or played."""
+        if self.state in (PENDING, CLONE):
+            return self.live_turn_over
+        return self.state == IDLE and self.mono() < self.audio_until
 
     # --- one turn of hers ----------------------------------------------------------------
 
