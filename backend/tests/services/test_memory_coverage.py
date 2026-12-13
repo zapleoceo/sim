@@ -94,7 +94,7 @@ async def dima_turn(db: AsyncSession, deps: Deps, clock: FixedClock, found: list
     dima = await make_persona(db, name="Дима", gender="male", prompt="Ты Дима.")
     chat = await make_chat(db, dima, name="Дима", external_id=OWNER_TG if owner else None)
     await add_message(db, chat, question, at=clock.now() - timedelta(minutes=1))
-    vera = replace(deps, settings=vera_settings(deps.settings, dima.id),
+    vera = replace(deps, settings=vera_settings(deps.settings, dima.id, owner_guard=True),
                    life_memory=FakeLifeMemory(found=found))
     return ReplyService(vera), chat
 

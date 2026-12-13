@@ -507,7 +507,7 @@ class ContextBuilder:
         chat, persona = know.chat, know.persona
         stable = "\n\n".join([*know.shared_blocks(), know.timeline_block()])
         style = style_block(know.writing, no_refusals=chat.no_refusals,
-                            channel=know.channel_kind, gender=persona.gender)
+                            channel=know.channel_kind, gender=persona.gender, owner=frame.own)
         user = "\n\n".join([stable, *know.volatile_blocks(), style,
                             f"# Каталог медиа\n{catalog}",
                             *([frame.stickers] if frame.stickers else []), REPLY_TURN])

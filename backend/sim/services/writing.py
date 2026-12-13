@@ -31,6 +31,7 @@ from sim.domain.writing import (
     WritingProfile,
     mode,
 )
+from sim.services.owner import OWNER_RULE
 
 STYLE_HEADING = "# КАК ТЫ СЕЙЧАС ПИШЕШЬ"
 NIGHT_FROM, NIGHT_TO = 23, 6
@@ -176,9 +177,11 @@ def _device_and_pace(scene: SceneCard | None, local: datetime) -> WritingMode:
 
 
 def style_block(writing: WritingMode, *, no_refusals: bool = False,
-                channel: ChannelKind = ChannelKind.TELEGRAM_USER, gender: str = "female") -> str:
+                channel: ChannelKind = ChannelKind.TELEGRAM_USER, gender: str = "female",
+                owner: bool = False) -> str:
     """«КАК ТЫ СЕЙЧАС ПИШЕШЬ» in the persona's grammatical gender (an audit, 2026-12-06: СимДима
-    got «ты свободна», «ты устала»)."""
+    got «ты свободна», «ты устала»). In the owner's own chat his rule stands for «Без отказов»
+    (sim/services/owner.py)."""
     lines = [STYLE_HEADING,
              f"Сейчас ты пишешь {DEVICE_TEXT[writing.device]}: {writing.situation}.",
              PACE_RULES[writing.pace],
@@ -188,7 +191,9 @@ def style_block(writing: WritingMode, *, no_refusals: bool = False,
              *mood_lines(writing),
              *(f"- {rule}" for rule in ALWAYS),
              *(f"- {rule}" for rule in CHANNEL_STYLE.get(channel, ()))]
-    if no_refusals:
+    if owner:
+        lines.append(f"- {OWNER_RULE}")
+    elif no_refusals:
         lines.append(f"- {NO_REFUSALS}")
     return gendered("\n".join(lines), gender)
 

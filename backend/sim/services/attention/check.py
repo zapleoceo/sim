@@ -22,7 +22,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 
-from sim.db.models import Persona
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from sim.db.models import Chat, Persona
 from sim.db.session import transaction
 from sim.domain.ai_gate import persona_block
 from sim.domain.attention import AttentionSettings, attention_settings
@@ -50,6 +52,7 @@ from sim.services.attention.schedule import (
 from sim.services.attention.timing import Availability, availability
 from sim.services.deps import Deps
 from sim.services.life.store import load_life
+from sim.services.owner import is_owner_chat
 from sim.services.presence import mark_read
 
 log = logging.getLogger(__name__)
@@ -124,7 +127,9 @@ class PhoneCheck:
                 return CheckResult(CheckStatus.OFF)
             settings = attention_settings(persona.attention)
             av = availability(await load_life(session, persona, now), settings)
-            notices = await collect_notices(session, persona, now, settings)
+            notices = [replace(notice, instant=True)
+                       if not notice.instant and await self._owners(session, notice) else notice
+                       for notice in await collect_notices(session, persona, now, settings)]
             if not notices:
                 await release(session, persona_id, lease)
                 due = await request_earliest(
@@ -139,6 +144,11 @@ class PhoneCheck:
                 return CheckResult(CheckStatus.AWAY, next_check=due)
             return _Look(persona=persona, settings=settings, av=av, lease=lease,
                          notices=notices)
+
+    async def _owners(self, session: AsyncSession, notice: ChatNotice) -> bool:
+        """The owner's own chat is always «Отвечать сразу» (sim/services/owner.py)."""
+        chat = await session.get(Chat, notice.chat_id)
+        return chat is not None and await is_owner_chat(session, self.deps.settings, chat)
 
     # --- 2. decide -------------------------------------------------------------------------
 

@@ -147,6 +147,7 @@ Compose сам задаёт `SIM_ENV=prod`, `SIM_DATABASE_URL`, `SIM_MEDIA_DIR`,
 | `SIM_CALLS_ENABLED` | `true` | Звонки (выключатель на весь процесс telegram) |
 | `SIM_CALL_MAX_SECONDS` | `540` | Максимальная длина звонка |
 | `SIM_CALL_RING_MIN_S` / `SIM_CALL_RING_MAX_S` | `3` / `7` | Сколько «звонит» перед ответом |
+| `SIM_OWNER_GUARD` | `false` | Охранник в чате самого владельца (`SIM_VERA_OWNERS`): выключен по решению владельца 2026-12-12; `true` — полная проверка, включая проверку по его памяти ([reply.md](reply.md)) |
 | `SIM_CONTEXT_BUDGET_TOKENS` | `60000` | Бюджет контекста модели ответов (`docs/context.md`) |
 | `SIM_CONTEXT_KEEP_RECENT_EVENTS` | `60` | Сколько последних событий чата всегда в контексте |
 | `SIM_IG_POLL_ACTIVE_S` | `45` | Пауза между опросами Direct аккаунта Instagram, пока идёт разговор (сообщение моложе 10 мин), + до 25 % случайно ([channels.md](channels.md), «Темп опроса») |

@@ -50,6 +50,7 @@ from sim.ports import InboundAttachment, InboundMessage, Peer
 from sim.services.attention.schedule import check_after_notice, queue_check
 from sim.services.deps import Deps
 from sim.services.media_library import add_media, kind_from_mime
+from sim.services.owner import is_owner_chat, reply_pause_s
 
 log = logging.getLogger(__name__)
 
@@ -177,8 +178,9 @@ class Inbox:
         if persona is None or ai_block(persona, client, chat) is not None:
             return None
         now = self.deps.clock.now()
-        if attention_settings(persona.attention).is_instant(chat.attention_instant):
-            return Reaction(persona.id, now, reply_delay_s=float(persona.reply_delay_s))
+        owner = await is_owner_chat(session, self.deps.settings, chat)
+        if attention_settings(persona.attention).is_instant(chat.attention_instant or owner):
+            return Reaction(persona.id, now, reply_delay_s=reply_pause_s(persona, owner))
         check_at = await check_after_notice(session, persona, now, self.deps.uniform())
         return Reaction(persona.id, now, check_at=check_at)
 
