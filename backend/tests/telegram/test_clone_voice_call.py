@@ -93,7 +93,8 @@ async def a_call(
     session = CloneVoiceSession(live, speech, replier, voice=CLONE, system="Ты Дима.",
                                 gate=CloneGate())
     call = Call(want)
-    bridge = asyncio.ensure_future(AudioBridge(call, session, max_seconds=10).run())
+    bridge = asyncio.ensure_future(
+        AudioBridge(call, session, max_seconds=10, turn_ends=True).run())
     return bridge, call, socket, session
 
 

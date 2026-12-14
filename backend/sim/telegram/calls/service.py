@@ -452,7 +452,8 @@ class CallService:
         recorder = (CallRecorder() if getattr(ring.context, "record", False)
                     and self.tools is not None and self.storage is not None else None)
         clone = str(getattr(ring.context, "clone_voice", "") or "")
-        if clone and self.speech is not None and self.replier is not None:
+        cloned = bool(clone and self.speech is not None and self.replier is not None)
+        if cloned:
             session = CloneVoiceSession(session, self.speech, self.replier, voice=clone,
                                         system=system if system is not None else str(
                                             getattr(ring.context, "system", "") or ""),
@@ -464,7 +465,8 @@ class CallService:
                 phone=bool(getattr(ring.context, "phone_sound", False)),
                 nudge=str(getattr(ring.context, "nudge", "") or ""),
                 she_starts=bool(getattr(ring.context, "greeting", "")),
-                tempo=self.tempo, recorder=recorder, recall=recall).run()
+                tempo=self.tempo, recorder=recorder, recall=recall,
+                turn_ends=cloned).run()          # turn ends only with her clone (Dot #9631)
         except Exception as exc:          # never leave the row open
             outcome = Outcome("bridge_error", short(exc), [])
         finally:
