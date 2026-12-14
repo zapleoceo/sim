@@ -1,8 +1,9 @@
-"""A call WITHOUT her clone, end to end from the Broker's frames (Dot #8934): the live
-model's `turn_complete` now reaches the bridge (docs/broker.md; the adapter used to drop
-it). Two turns, the tempo tail, an interruption and a normal end — none of her words the
-caller should hear is lost, nothing he talked over is played. Fake socket, fake call, fake
-tempo: no Broker, no Telegram, no ffmpeg."""
+"""End to end from the Broker's frames: the live model's `turn_complete` now reaches the
+bridge (docs/broker.md; the adapter used to drop it). With `turn_ends` (her cloned voice) it
+closes her turns (Dot #8934); without it (every ordinary call) the call is byte for byte what
+it was before (Dot #9631). Two turns, the tempo tail, an interruption and a normal end —
+none of her words the caller should hear is lost, nothing he talked over is played.
+Fake socket, fake call, fake tempo: no Broker, no Telegram, no ffmpeg."""
 from __future__ import annotations
 
 import asyncio
@@ -43,7 +44,8 @@ async def test_two_turns_an_interruption_and_the_end_lose_none_of_her_heard_word
     call = Call(want=frames_of(FIRST))
     factory = FakeTempoFactory()
     bridge = asyncio.ensure_future(
-        AudioBridge(call, session, max_seconds=5, speed=1.1, tempo=factory).run())
+        AudioBridge(call, session, max_seconds=5, speed=1.1, tempo=factory,
+                    turn_ends=True).run())
 
     # Her first turn: its end closes the tempo turn, so its tail is heard at once (before,
     # it stayed in the tempo until something else came).
@@ -75,3 +77,34 @@ async def test_two_turns_an_interruption_and_the_end_lose_none_of_her_heard_word
     assert outcome.frames_out == frames_of(FIRST) + frames_of(THIRD)
     assert [(line["who"], line["text"]) for line in outcome.transcript] == [
         ("persona", "Алло!"), ("client", "Привет")]
+
+
+async def an_ordinary_call(frames_script: list) -> tuple[object, list[str], list[bytes]]:
+    """The call with `turn_ends` off; the script is pushed in two halves, like a real line."""
+    socket = FakeSocket()
+    session = await open_session(Connector(socket))
+    call = Call(want=frames_of(FIRST))
+    factory = FakeTempoFactory()
+    bridge = asyncio.ensure_future(
+        AudioBridge(call, session, max_seconds=5, speed=1.1, tempo=factory).run())
+    first, rest = frames_script
+    socket.push(*first)
+    await asyncio.sleep(0.1)
+    socket.push(*rest)
+    outcome = await asyncio.wait_for(bridge, 5)
+    await session.finish()
+    return outcome, factory.made[0].log, call.played
+
+
+async def test_an_ordinary_call_is_byte_for_byte_what_it_was_without_turn_complete() -> None:
+    """Dot #9631: with `turn_ends` off, the same call with and without the Broker's
+    turn_complete frames plays the same bytes, the same tempo turns, the same transcript."""
+    said = json.dumps({"type": "transcript", "role": "assistant", "text": "Алло!"})
+    end = json.dumps({"type": "turn_complete"})
+    with_ends = ([FIRST, said, end], [THIRD, end, json.dumps(DONE)])
+    without = ([FIRST, said], [THIRD, json.dumps(DONE)])
+    a, b = await an_ordinary_call(with_ends), await an_ordinary_call(without)
+    assert a[1] == b[1] == ["feed", "feed", "flush", "reset"]     # no flush at a turn end
+    assert a[2] == b[2]                                             # the very same bytes
+    assert a[0].frames_out == b[0].frames_out
+    assert a[0].transcript == b[0].transcript
