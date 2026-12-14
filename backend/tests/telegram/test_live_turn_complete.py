@@ -1,7 +1,7 @@
 """End to end from the Broker's frames: the live model's `turn_complete` now reaches the
-bridge (docs/broker.md; the adapter used to drop it). With `turn_ends` (her cloned voice) it
-closes her turns (Dot #8934); without it (every ordinary call) the call is byte for byte what
-it was before (Dot #9631). Two turns, the tempo tail, an interruption and a normal end —
+bridge when the session is opened with `turn_ends` (her cloned voice): it closes her turns
+(Dot #8934). Without it (every ordinary call) the adapter drops it as before, and the call is
+byte for byte what it was (Dot #9631). Two turns, the tempo tail, an interruption and a normal end —
 none of her words the caller should hear is lost, nothing he talked over is played.
 Fake socket, fake call, fake tempo: no Broker, no Telegram, no ffmpeg."""
 from __future__ import annotations
@@ -11,7 +11,7 @@ import json
 
 from sim.telegram.calls.bridge import MODEL_DONE, AudioBridge
 from sim.telegram.calls.pcm import frame_bytes
-from tests.adapters.test_broker_live import DONE, Connector, FakeSocket, open_session
+from tests.adapters.test_broker_live import DONE, Connector, FakeSocket, live, open_session
 from tests.fakes.telegram import FakeIncomingCall, FakeTempoFactory
 
 FIRST = b"\x01\x00" * 480        # 20 ms of her first turn at 24 kHz
@@ -40,12 +40,13 @@ class Call(FakeIncomingCall):
 
 async def test_two_turns_an_interruption_and_the_end_lose_none_of_her_heard_words() -> None:
     socket = FakeSocket()
-    session = await open_session(Connector(socket))
+    session = await live(Connector(socket)).open(
+        model="gemini/live", system="Ты Марина.", voice="Vindemiatrix", language="ru-RU",
+        greeting="", max_seconds=300, turn_ends=True)                  # her clone's call
     call = Call(want=frames_of(FIRST))
     factory = FakeTempoFactory()
     bridge = asyncio.ensure_future(
-        AudioBridge(call, session, max_seconds=5, speed=1.1, tempo=factory,
-                    turn_ends=True).run())
+        AudioBridge(call, session, max_seconds=5, speed=1.1, tempo=factory).run())
 
     # Her first turn: its end closes the tempo turn, so its tail is heard at once (before,
     # it stayed in the tempo until something else came).
@@ -80,7 +81,7 @@ async def test_two_turns_an_interruption_and_the_end_lose_none_of_her_heard_word
 
 
 async def an_ordinary_call(frames_script: list) -> tuple[object, list[str], list[bytes]]:
-    """The call with `turn_ends` off; the script is pushed in two halves, like a real line."""
+    """An ordinary call (no `turn_ends`); the script is pushed in two halves, like a line."""
     socket = FakeSocket()
     session = await open_session(Connector(socket))
     call = Call(want=frames_of(FIRST))

@@ -127,8 +127,12 @@ async def close_quietly(ws: Any) -> None:
 
 class BrokerLiveSession:
     def __init__(self, ws: Any, ready: Mapping[str, Any], *,
-                 done_timeout_s: float = DONE_TIMEOUT_S) -> None:
+                 done_timeout_s: float = DONE_TIMEOUT_S, turn_ends: bool = False) -> None:
         self.ws = ws
+        # The Broker's turn_complete is passed on only when asked for (her cloned voice,
+        # docs/calls.md «Клон в звонке»); an ordinary call never sees it, exactly as before
+        # the adapter knew the event (Dot #9631).
+        self.turn_ends = turn_ends
         self.ready = dict(ready)
         self.done_timeout_s = done_timeout_s
         self.summary: dict[str, Any] = {}
@@ -150,7 +154,7 @@ class BrokerLiveSession:
                     self._queue.put_nowait(LiveEvent("done", data=message))
                     break
                 event = event_of(message)
-                if event is not None:
+                if event is not None and (event.kind != "turn_complete" or self.turn_ends):
                     self._queue.put_nowait(event)
         except Exception as exc:    # a dropped socket ends the call; it is not a crash
             log.warning("live session read ended: %s", type(exc).__name__)
@@ -226,7 +230,8 @@ class BrokerLive:
 
     async def open(self, *, model: str, system: str, voice: str, language: str,
                    greeting: str, max_seconds: int, key_tier: str = AUTO_TIER,
-                   tools: Sequence[Mapping[str, Any]] = ()) -> BrokerLiveSession:
+                   tools: Sequence[Mapping[str, Any]] = (),
+                   turn_ends: bool = False) -> BrokerLiveSession:
         start = start_message(model=model, system=system, voice=voice, language=language,
                               greeting=greeting, max_seconds=max_seconds,
                               workflow=self.workflow, key_tier=key_tier, tools=tools)
@@ -245,4 +250,5 @@ class BrokerLive:
         if first is None or first.get("type") != "ready":
             await close_quietly(ws)
             raise refusal_error(first or {})
-        return BrokerLiveSession(ws, first, done_timeout_s=self.done_timeout_s)
+        return BrokerLiveSession(ws, first, done_timeout_s=self.done_timeout_s,
+                                 turn_ends=turn_ends)

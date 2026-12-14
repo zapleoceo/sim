@@ -96,13 +96,8 @@ class AudioBridge:
         speed: float = 1.0, phone: bool = False, tempo: TempoFactory | None = None,
         recorder: CallRecorder | None = None, nudge: str = "", she_starts: bool = False,
         silence_s: float = OPENING_SILENCE_S, recall: CallRecall | None = None,
-        turn_ends: bool = False,
     ) -> None:
         self.call = call
-        # The live model's `turn_complete` closes her turn here only when asked for (her
-        # cloned voice, docs/calls.md «Клон в звонке»); otherwise the bridge drops it at once,
-        # so an ordinary call goes exactly as before the adapter passed it on (Dot #9631).
-        self.turn_ends = turn_ends
         self.session = session
         self.max_seconds = max_seconds
         self.sleep = sleep
@@ -190,8 +185,6 @@ class AudioBridge:
 
     async def downlink(self) -> None:
         async for event in self.session.events():
-            if event.kind == "turn_complete" and not self.turn_ends:
-                continue
             self.opening.event(event.kind, self.mono())
             if event.kind == "audio":
                 if self.tempo is not None:
