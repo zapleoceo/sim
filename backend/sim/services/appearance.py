@@ -10,8 +10,8 @@ from collections.abc import Sequence
 from sim.domain.agents import AgentConfig
 from sim.domain.enums import LlmPurpose
 from sim.ports import ChatMessage, ChatPart
+from sim.services.agent_runner import AgentRunner
 from sim.services.deps import Deps
-from sim.services.llm_log import describe_messages, logged_call
 
 
 def appearance_messages(prompt: str,
@@ -24,12 +24,7 @@ def appearance_messages(prompt: str,
 async def describe_appearance(deps: Deps, *, agent: AgentConfig,
                               references: Sequence[tuple[bytes, str]]) -> str:
     messages = appearance_messages(agent.prompt, references)
-    result = await logged_call(
-        deps.sessions, purpose=LlmPurpose.VISION, model=agent.model,
-        request={"messages": describe_messages(messages), "task": "appearance"},
-        call=lambda: deps.llm.chat(model=agent.model, messages=messages,
-                                   max_tokens=agent.max_tokens, label="appearance",
-                                   key_tier=agent.key_tier),
-        key_tier=agent.key_tier,
-    )
-    return " ".join(result.text.split())
+    answer = await AgentRunner(deps.llm, deps.sessions).ask(
+        agent, messages, purpose=LlmPurpose.VISION, label="appearance", schema=None,
+        note={"task": "appearance"})
+    return " ".join(answer.split())
