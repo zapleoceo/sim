@@ -327,10 +327,17 @@ class CallService:
     async def open_live(self, ctx: Any, max_seconds: int,
                         recall: CallRecall | None) -> LiveSession:
         extra: dict[str, Any] = {} if recall is None else {"tools": [RECALL_TOOL]}
+        if self.clones(ctx):
+            extra["turn_ends"] = True     # her clone needs the live model's turn ends
         return await self.live.open(
             model=ctx.model, system=ctx.system + (RECALL_RULE if recall else ""),
             voice=ctx.voice, language=ctx.language, greeting=ctx.greeting,
             max_seconds=max_seconds, key_tier=ctx.key_tier, **extra)
+
+    def clones(self, ctx: Any) -> bool:
+        """Her cloned voice speaks this call (docs/calls.md, «Клон в звонке»)."""
+        return bool(getattr(ctx, "clone_voice", "") and self.speech is not None
+                    and self.replier is not None)
 
     def look_up(self, ctx: Any) -> asyncio.Task[str] | None:
         """Facts from Vera for the owner's own call, looked up while the phone rings: the
@@ -452,8 +459,7 @@ class CallService:
         recorder = (CallRecorder() if getattr(ring.context, "record", False)
                     and self.tools is not None and self.storage is not None else None)
         clone = str(getattr(ring.context, "clone_voice", "") or "")
-        cloned = bool(clone and self.speech is not None and self.replier is not None)
-        if cloned:
+        if self.clones(ring.context):
             session = CloneVoiceSession(session, self.speech, self.replier, voice=clone,
                                         system=system if system is not None else str(
                                             getattr(ring.context, "system", "") or ""),
@@ -465,8 +471,7 @@ class CallService:
                 phone=bool(getattr(ring.context, "phone_sound", False)),
                 nudge=str(getattr(ring.context, "nudge", "") or ""),
                 she_starts=bool(getattr(ring.context, "greeting", "")),
-                tempo=self.tempo, recorder=recorder, recall=recall,
-                turn_ends=cloned).run()          # turn ends only with her clone (Dot #9631)
+                tempo=self.tempo, recorder=recorder, recall=recall).run()
         except Exception as exc:          # never leave the row open
             outcome = Outcome("bridge_error", short(exc), [])
         finally:

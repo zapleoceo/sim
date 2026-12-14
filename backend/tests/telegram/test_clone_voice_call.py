@@ -22,7 +22,8 @@ from sim.telegram.calls.bridge import HUNG_UP, AudioBridge
 from sim.telegram.calls.clone_voice import INTERRUPTED_REPLY, CloneGate, CloneVoiceSession
 from sim.telegram.calls.pcm import frame_bytes
 from sim.telegram.calls.service import with_fallback
-from tests.adapters.test_broker_live import Connector, FakeSocket, open_session
+from tests.adapters.test_broker_live import Connector, FakeSocket
+from tests.adapters.test_broker_live import live as broker_live
 from tests.fakes.telegram import FakeIncomingCall
 
 CLONE = "voice_pj4pw8ivyagl"
@@ -89,12 +90,13 @@ async def a_call(
     speech: Speech, replier: Replier, want: int,
 ) -> tuple[Any, Call, FakeSocket, CloneVoiceSession]:
     socket = FakeSocket()
-    live = await open_session(Connector(socket))
-    session = CloneVoiceSession(live, speech, replier, voice=CLONE, system="Ты Дима.",
+    live_session = await broker_live(Connector(socket)).open(        # as a clone call opens it
+        model="gemini/live", system="Ты Дима.", voice="Achird", language="ru-RU",
+        greeting="", max_seconds=300, turn_ends=True)
+    session = CloneVoiceSession(live_session, speech, replier, voice=CLONE, system="Ты Дима.",
                                 gate=CloneGate())
     call = Call(want)
-    bridge = asyncio.ensure_future(
-        AudioBridge(call, session, max_seconds=10, turn_ends=True).run())
+    bridge = asyncio.ensure_future(AudioBridge(call, session, max_seconds=10).run())
     return bridge, call, socket, session
 
 
