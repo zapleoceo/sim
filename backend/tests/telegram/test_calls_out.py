@@ -125,7 +125,7 @@ async def test_dial_passes_outgoing_context_and_only_the_owners_facts(db, sessio
     contact = await contact_of(db, world)
     config = settings(vera_memory={world.persona.id: 18}, call_live_recall=False,
                       vera_owners={world.persona.id: world.identity.external_id if owner else "99"})
-    requests = []
+    requests: list[CallFactsAsk] = []
     pack = "Тестовый факт для владельца"
 
     async def memory(ask: CallFactsAsk) -> str:

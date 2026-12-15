@@ -87,15 +87,16 @@ async def test_reply_contexts_match_the_snapshots(db: AsyncSession, clock: Fixed
 
 
 @pytest.mark.parametrize("persona", ["marina", "simdima"])
-@pytest.mark.parametrize(("direction", "topic"), [("in", None), ("out", "  обсудить фильм  ")])
+@pytest.mark.parametrize("direction", ["in", "out"])
 async def test_call_context_matches_snapshot(
     db: AsyncSession, clock: FixedClock, settings: Settings, monkeypatch: pytest.MonkeyPatch,
-    persona: str, direction: str, topic: str | None,
+    persona: str, direction: str,
 ) -> None:
     builder, her_chat, his_chat = await snapshot_chats(db, clock, settings)
     # The factual policy targets an ID in production. Test sequences vary with collection order.
     monkeypatch.setattr(life, "FACTUAL_PERSONA_IDS", frozenset({his_chat.persona_id}))
     chat = her_chat if persona == "marina" else his_chat
+    topic = "  обсудить фильм  " if direction == "out" else None
     ctx = await builder.for_call(db, chat.id, outgoing_topic=topic)
     fields = asdict(ctx)
     system = fields.pop("system")
