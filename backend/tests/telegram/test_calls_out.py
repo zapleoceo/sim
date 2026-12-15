@@ -23,7 +23,9 @@ from sim.domain.enums import (
 )
 from sim.domain.initiative import NO_ANSWER_TOPIC, RING_OUT_S
 from sim.ports import LiveEvent, Peer, PortError
+from sim.services.context.builder import ContextBuilder
 from sim.services.deps import reset_deps, set_deps
+from sim.services.memory.life import CallFactsAsk
 from sim.telegram import tasks as telegram_tasks
 from sim.telegram.calls.service import CallService
 from tests.fakes.ai import FakeMediaTools
@@ -41,6 +43,7 @@ from tests.fakes.telegram import (
     FakeTempoFactory,
     RecordingSleep,
 )
+from tests.services.factories import add_message
 from tests.telegram.conftest import World, seed_world
 from tests.telegram.test_calls import (
     SILENCE_20MS,
@@ -109,6 +112,49 @@ async def test_her_call_rings_talks_and_closes_the_contact(db, sessions, clock):
     assert await initiative_events(db, world) == []
     # After the talk she does what she promised there.
     assert tasks.replies == [(world.chat.id, 30.0)] and tasks.memory == [world.chat.id]
+
+
+@pytest.mark.parametrize("owner", [True, False])
+async def test_dial_passes_outgoing_context_and_only_the_owners_facts(db, sessions, clock, owner):
+    """Real builder and call lifecycle, synthetic memory and fake transports on both sides."""
+    world = await seed_world(db)
+    world.persona.prompt = "Ты Марина."
+    world.persona.voice_id = "Vindemiatrix"
+    message = "какой фильм смотрим?"
+    await add_message(db, world.chat, message, at=clock.now())
+    contact = await contact_of(db, world)
+    config = settings(vera_memory={world.persona.id: 18}, call_live_recall=False,
+                      vera_owners={world.persona.id: world.identity.external_id if owner else "99"})
+    requests: list[CallFactsAsk] = []
+    pack = "Тестовый факт для владельца"
+
+    async def memory(ask: CallFactsAsk) -> str:
+        requests.append(ask)
+        return pack
+
+    session = FakeLiveSession([LiveEvent("transcript_out", text="Привет!")])
+    call = FakeOutgoingCall(frames=[SILENCE_20MS], hang_up=session.emitted)
+    backend, live = FakeCallBackend(call), FakeLive(session)
+    service = CallService(
+        sessions=sessions, settings=config, clock=clock, live=live, inbox=FakeChatResolver(),
+        context=ContextBuilder(clock, config), memory=memory, tasks=FakeTasks(),
+        sleep=RecordingSleep())
+    backends = {world.channel.id: backend}
+    assert await service.dial(contact.id, backends) == CallStatus.ENDED
+    assert await service.dial(contact.id, backends) is None
+    assert len(backend.dialed) == 1 and session.finished.is_set()
+    [opened] = live.opened
+    system = opened["system"]
+    assert system.startswith("Ты Марина.\n\n") and message in system
+    assert f"# Это ты позвонила\n- Ты сама набрала его. Повод: {TOPIC}." in system
+    assert opened == {"model": "gemini-live", "system": system, "voice": "Vindemiatrix",
+                      "language": "ru", "greeting": "", "max_seconds": 30, "key_tier": "paid"}
+    if owner:
+        [ask] = requests
+        assert ask.persona_id == world.persona.id and message in ask.query and not ask.spoken
+        assert system.endswith(f"\n\n{pack}")
+    else:
+        assert requests == [] and pack not in system
 
 
 @pytest.mark.parametrize(("reason", "status", "result"), [
