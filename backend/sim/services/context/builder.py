@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -59,8 +59,10 @@ from sim.services.context.budget import (
     fit_newest,
     lines_tokens,
 )
+from sim.services.context.catalog import KIND_WORDS as KIND_WORDS
+from sim.services.context.catalog import catalog_text
 from sim.services.context.diary import Diary, load_diary, usable
-from sim.services.context.facts import Facts, FactsInput, compute_facts, stamp, to_local
+from sim.services.context.facts import Facts, FactsInput, compute_facts, to_local
 from sim.services.context.instructions import (
     CALL_NUDGE,
     CALL_OUT_ANY,
@@ -114,7 +116,6 @@ CALL_RESERVE_CHARS = 4_000
 CALL_CONTEXT_MAX_CHARS = CALL_SYSTEM_MAX_CHARS - CALL_RESERVE_CHARS
 CALL_CONTEXT_TOKENS = int(CALL_CONTEXT_MAX_CHARS / CHARS_PER_TOKEN)
 GUARD_CLIENT_LINES = 6
-KIND_WORDS = {MediaKind.PHOTO: "фото", MediaKind.VIDEO: "видео"}
 
 # The verbatim window (docs/memory.md): her whole local day, plus the conversation that crossed
 # midnight, plus yesterday while its summary is not written yet, plus unanswered messages.
@@ -280,28 +281,6 @@ def client_timezone(client: Client) -> str | None:
     """The client's time zone: the passport's (the operator edits it there, the writer finds it
     out), else the old profile field `client.timezone`."""
     return passport_of(client.passport).timezone or client.timezone or None
-
-
-def catalog_text(available: Iterable[MediaAsset], sent: Iterable[tuple[MediaAsset, datetime]],
-                 tz: str, gender: str = "female") -> str:
-    lines = [gendered("Можно отправить (ещё не ⟨отправляла|отправлял⟩ в этот чат):", gender)]
-    offer = [
-        f"- id {asset.id} · {KIND_WORDS.get(asset.kind, 'медиа')} · "
-        f"{one_line(asset.caption or asset.description or asset.file_name) or 'без подписи'}"
-        + (f" · теги: {', '.join(asset.tags)}" if asset.tags else "")
-        for asset in available
-    ]
-    lines.extend(offer or ["- ничего"])
-    sent_lines = [
-        f"- {KIND_WORDS.get(asset.kind, 'медиа')} "
-        f"«{one_line(asset.caption or asset.description) or 'без подписи'}» — {stamp(at, tz)}"
-        for asset, at in sent
-    ]
-    if sent_lines:
-        lines.append(gendered("Уже ⟨отправляла|отправлял⟩ в этот чат (повторно не отправлять):",
-                              gender))
-        lines.extend(sent_lines)
-    return "\n".join(lines)
 
 
 async def _by_id(
