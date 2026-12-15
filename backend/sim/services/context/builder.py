@@ -59,8 +59,8 @@ from sim.services.context.budget import (
     fit_newest,
     lines_tokens,
 )
-from sim.services.context.catalog import catalog_text
 from sim.services.context.catalog import KIND_WORDS as KIND_WORDS
+from sim.services.context.catalog import catalog_text
 from sim.services.context.diary import Diary, load_diary, usable
 from sim.services.context.facts import Facts, FactsInput, compute_facts, to_local
 from sim.services.context.instructions import (
