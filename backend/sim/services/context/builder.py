@@ -103,7 +103,7 @@ from sim.services.memory.life import (
     use_factual_life,
 )
 from sim.services.stickers import chat_stickers, stickers_block
-from sim.services.voices import voice_for_calls
+from sim.services.voices import call_clone, voice_for_calls
 from sim.services.writing import style_block, writing_mode
 
 log = logging.getLogger(__name__)
@@ -253,6 +253,8 @@ class CallContext:
     speed: float = 1.0              # persona.call_speed: her speech is stretched in the call
     record: bool = False            # persona.call_recording: the talk is recorded
     phone_sound: bool = False       # persona.call_phone_sound: her voice sounds like a phone
+    # persona.call_clone_voice: her cloned voice re-speaks the live model's words ("" = off)
+    clone_voice: str = ""
     nudge: str = ""                 # one more short «алло» when he is silent at the start
     # The owner's own chat of a Vera persona: what to look up while the phone rings
     # (docs/memory.md, «Звонок»); None — no facts from Vera in this call.
@@ -561,6 +563,7 @@ class ContextBuilder:
             max_seconds=self.settings.call_max_seconds, key_tier=live.key_tier,
             speed=float(persona.call_speed or 1.0), record=bool(persona.call_recording),
             phone_sound=bool(persona.call_phone_sound),
+            clone_voice=call_clone(persona.voice_id, bool(persona.call_clone_voice)),
             facts=CallFactsAsk(persona.id, talk_topic(know.lines)) if own else None,
         )
 
