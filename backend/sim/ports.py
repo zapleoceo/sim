@@ -138,7 +138,8 @@ class LiveSession(Protocol):
 class LivePort(Protocol):
     async def open(self, *, model: str, system: str, voice: str, language: str,
                    greeting: str, max_seconds: int, key_tier: str = AUTO_TIER,
-                   tools: Sequence[Mapping[str, Any]] = ()) -> LiveSession: ...
+                   tools: Sequence[Mapping[str, Any]] = (),
+                   turn_ends: bool = False) -> LiveSession: ...
 
 
 # --- messenger -------------------------------------------------------------------------------

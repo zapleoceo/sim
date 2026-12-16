@@ -163,7 +163,8 @@ class FakeLive:
 
     async def open(self, *, model: str, system: str, voice: str, language: str,
                    greeting: str, max_seconds: int,
-                   key_tier: str = "auto", tools: Any = ()) -> FakeLiveSession:
+                   key_tier: str = "auto", tools: Any = (),
+                   turn_ends: bool = False) -> FakeLiveSession:
         self.calls.append({"model": model, "system": system, "voice": voice,
                            "language": language, "greeting": greeting,
                            "max_seconds": max_seconds, "key_tier": key_tier})

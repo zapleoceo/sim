@@ -237,7 +237,7 @@ def test_start_message_leaves_out_empty_fields() -> None:
 
 def test_event_of() -> None:
     assert event_of({"type": "transcript", "role": "system", "text": "x"}) is None
-    assert event_of({"type": "turn_complete"}) is None
+    assert event_of({"type": "turn_complete"}) == LiveEvent("turn_complete")
     assert event_of({"type": "interrupted"}) == LiveEvent("interrupted")
 
 
