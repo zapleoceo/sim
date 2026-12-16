@@ -338,6 +338,7 @@ class FakeCallContext:
     phone_sound: bool = False
     nudge: str = ""
     facts: Any = None
+    clone_voice: str = ""
 
 
 class FakeContextBuilder:

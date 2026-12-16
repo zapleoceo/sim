@@ -147,6 +147,10 @@ class Persona(Base):
     # Her voice in a call sounds like a phone, not a studio (docs/calls.md, «Живой звук»).
     call_phone_sound: Mapped[bool] = mapped_column(Boolean, default=False,
                                                    server_default=text("false"))
+    # In a call she speaks with her cloned voice: the live model's words re-spoken by
+    # streaming TTS (migration 0023, docs/calls.md, «Клон в звонке»).
+    call_clone_voice: Mapped[bool] = mapped_column(Boolean, default=False,
+                                                   server_default=text("false"))
     call_recording_days: Mapped[int] = mapped_column(Integer, default=90,
                                                      server_default=text("90"))
     # Her internal agents (docs/agents.md): {agent_key: {model, key_tier, prompt, max_tokens}},

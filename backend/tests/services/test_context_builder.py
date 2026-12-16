@@ -437,3 +437,20 @@ async def test_no_other_messengers_block_for_a_client_with_one_chat(
     ctx = await ContextBuilder(clock, settings).for_reply(db, chat.id)
     assert ctx.snapshot["other_chats"] == ""
     assert "Он же в других мессенджерах" not in user_text(ctx)
+
+
+async def test_her_clone_speaks_in_calls_only_when_switched_on_and_cloned(
+        db: AsyncSession, clock: FixedClock, settings: Settings) -> None:
+    """docs/calls.md «Клон в звонке»: `persona.call_clone_voice` with a cloned voice gives the
+    call her clone; off, or a prebuilt voice, and the call speaks with the live voice only."""
+    builder = ContextBuilder(clock, settings)
+    on = await make_chat(db, await make_persona(db, name="Дмитрий", gender="male",
+                                                voice_id="voice_pj4pw8ivyagl",
+                                                call_clone_voice=True))
+    off = await make_chat(db, await make_persona(db, name="Дима 2", gender="male",
+                                                 voice_id="voice_pj4pw8ivyagl"))
+    prebuilt = await make_chat(db, await make_persona(db, name="Марина 2",
+                                                      call_clone_voice=True))
+    calls = [await builder.for_call(db, chat.id) for chat in (on, off, prebuilt)]
+    assert [c.clone_voice for c in calls] == ["voice_pj4pw8ivyagl", "", ""]
+    assert calls[0].voice == "Achird"            # the live model still speaks the stand-in
