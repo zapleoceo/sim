@@ -6,14 +6,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.clock import FixedClock
 from sim.config import Settings
-from sim.services.context import builder, knowledge, reply_context
+from sim.services.context import builder, call_context, knowledge, reply_context
 from sim.services.context.budget import estimate_tokens
+from sim.services.context.instructions import CALL_OUT_ANY
 from tests.services.factories import add_message, make_chat, make_media, make_sticker
 from tests.services.test_call_facts import configured, dima_with_facts
 from tests.services.test_context_builder import user_text
 
 
 def test_existing_consumers_share_the_same_types_and_timeline() -> None:
+    assert builder.CallContext is call_context.CallContext
+    assert builder.call_system is call_context.call_system
+    assert builder.talk_topic is call_context.talk_topic
+    assert builder.CALL_CONTEXT_MAX_CHARS == call_context.CALL_CONTEXT_MAX_CHARS
+    assert builder.CALL_CONTEXT_TOKENS == call_context.CALL_CONTEXT_TOKENS
     assert builder.ChatNotFound is knowledge.ChatNotFound
     assert builder.Knowledge is knowledge.Knowledge
     assert builder.load_events is knowledge.load_events
@@ -78,3 +84,35 @@ async def test_missing_chat_raises_the_same_error(
     for build in (facade.knowledge, facade.reply_frame, facade.for_reply, facade.for_call):
         with pytest.raises(builder.ChatNotFound, match="chat -1 not found"):
             await build(db, -1)
+
+
+async def test_blank_outgoing_topic_is_still_an_outgoing_call(
+    db: AsyncSession, clock: FixedClock, settings: Settings,
+) -> None:
+    chat = await make_chat(db)
+    loader = knowledge.KnowledgeLoader(clock, settings)
+    facade = builder.ContextBuilder(clock, settings)
+    incoming = await facade.for_call(db, chat.id)
+    outgoing = await facade.for_call(db, chat.id, outgoing_topic="   ")
+    assert incoming.greeting and CALL_OUT_ANY not in incoming.system
+    assert not outgoing.greeting and CALL_OUT_ANY in outgoing.system
+    assert outgoing == await call_context.build_call_context(loader, db, chat.id, outgoing_topic="")
+
+
+@pytest.mark.parametrize("owner", [False, True])
+async def test_outgoing_call_applies_the_same_memory_scope_as_the_reply(
+    db: AsyncSession, clock: FixedClock, settings: Settings, owner: bool,
+) -> None:
+    _, dima, stranger, own_chat, _ = await dima_with_facts(db)
+    chat = own_chat if owner else stranger
+    await add_message(db, chat, "обсудим кино?", at=clock.now())
+    loader = knowledge.KnowledgeLoader(clock, configured(settings, dima.id))
+    ctx = await call_context.build_call_context(loader, db, chat.id, outgoing_topic="фильм")
+    assert "кофе без сахара" in ctx.system
+    assert ("Дюну" in ctx.system) is owner
+    assert ("Джентльмены" in ctx.system) is owner
+    if owner:
+        assert ctx.facts is not None and ctx.facts.persona_id == dima.id
+        assert "обсудим кино?" in ctx.facts.query
+    else:
+        assert ctx.facts is None
