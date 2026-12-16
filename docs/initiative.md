@@ -1,7 +1,7 @@
 # Она пишет и звонит первой
 
 Код: `backend/sim/domain/initiative.py` (правила), `backend/sim/services/initiative.py`
-(планирование и минутный тик), `backend/sim/telegram/calls/service.py` (`dial`, её звонок),
+(планирование и минутный тик), `backend/sim/telegram/calls/outgoing.py` (её звонок через `CallService.dial`),
 `backend/sim/api/routes/contacts.py`. Тесты: `backend/tests/services/test_initiative.py`,
 `backend/tests/test_initiative_domain.py`, `backend/tests/telegram/test_calls.py`.
 
