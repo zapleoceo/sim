@@ -71,6 +71,85 @@ jobs:
           PYTHONPATH: .     # scripts import the `sim` package (a virtual project, not installed)
         run: uv run --frozen python scripts/ci_postgres_smoke.py
 
+  voice:
+    name: Joint voice (${{ matrix.stack }})
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [exact, combined]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_USER: sim_ci
+          POSTGRES_PASSWORD: sim_ci_disposable_only
+          POSTGRES_DB: ci_sim_release_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sim_ci -d ci_sim_release_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      SIM_ENV: test
+      SIM_PG_DISPOSABLE: "YES"
+      SIM_PG_TEST_URL: postgresql+psycopg://sim_ci:sim_ci_disposable_only@127.0.0.1:5432/ci_sim_release_test
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: zapleoceo/AIbroker
+          ref: 0771a36f3bb5eebc140b538c1893e41a68e3c8e4
+          path: broker
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pin both projects and verify the dependency
+        run: |
+          git worktree add --detach candidate a99e9a91c419000d61503d42026464aaf64f3b50
+          git -C candidate merge-base --is-ancestor da222ed05bc65f5c8360631c9b16bb9ef6a4f620 HEAD
+          git -C candidate rev-parse HEAD
+          test "$(git -C broker rev-parse HEAD)" = "0771a36f3bb5eebc140b538c1893e41a68e3c8e4"
+          git -C broker rev-parse HEAD
+          if [ "${{ matrix.stack }}" = combined ]; then
+            git -C candidate -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff c578ce6e9b089e44deb7ba88e76bd17249791b75
+            git -C broker -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff 4ac92aff479c17a80693d5059c31341ad76c461f
+          fi
+          git -C candidate write-tree
+          git -C broker write-tree
+      - name: Install each project's locked environment
+        run: |
+          python -m pip install uv==0.13.5
+          (cd broker && uv sync --locked --extra dev)
+          (cd candidate/backend && uv sync --frozen)
+      - name: Exercise SIM against loopback AIbroker with synthetic PCM
+        run: |
+          export NO_PROXY=127.0.0.1
+          PYTHONPATH="$PWD/broker/tests:$PWD/broker/src" broker/.venv/bin/python ci/voice/broker.py &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..45}; do
+            kill -0 "$pid"
+            if curl -fsS http://127.0.0.1:18765/observed >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18765/observed
+          cp ci/voice/test_joint_voice.py candidate/backend/tests/telegram/
+          cd candidate/backend
+          uv run --frozen pytest -v -s --tb=short tests/telegram/test_joint_voice.py | tee "$RUNNER_TEMP/voice.log"
+          grep -F '1 passed' "$RUNNER_TEMP/voice.log"
+
   frontend:
     name: Frontend
     runs-on: ubuntu-latest
