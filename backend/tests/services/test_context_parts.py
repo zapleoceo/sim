@@ -22,6 +22,10 @@ def test_existing_consumers_share_the_same_types_and_timeline() -> None:
     assert builder.window_start is knowledge.window_start
     assert builder.ReplyFrame is reply_context.ReplyFrame
     assert builder.ReplyContext is reply_context.ReplyContext
+    assert builder.chat_stickers is reply_context.chat_stickers
+    assert builder.stickers_block is reply_context.stickers_block
+    assert builder.style_block is reply_context.style_block
+    assert builder.writing_mode is knowledge.writing_mode
 
 
 async def test_memory_and_reply_budget_the_same_frame(

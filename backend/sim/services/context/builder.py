@@ -69,7 +69,9 @@ from sim.services.memory.life import (
     CallFactsAsk,
     use_factual_life,
 )
+from sim.services.stickers import chat_stickers, stickers_block
 from sim.services.voices import voice_for_calls
+from sim.services.writing import style_block, writing_mode
 
 log = logging.getLogger(__name__)
 
@@ -97,15 +99,19 @@ __all__ = [
     "ReplyFrame",
     "call_system",
     "catalog_text",
+    "chat_stickers",
     "client_card",
     "client_timezone",
     "first_unanswered_at",
     "load_events",
     "load_related",
     "speakers_of",
+    "stickers_block",
+    "style_block",
     "talk_topic",
     "timeline_lines",
     "window_start",
+    "writing_mode",
     "writing_snapshot",
 ]
 
