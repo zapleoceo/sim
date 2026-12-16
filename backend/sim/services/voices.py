@@ -138,6 +138,13 @@ def voice_for_calls(voice_id: str) -> str:
     return stand_in(voice_id)
 
 
+def call_clone(voice_id: str, enabled: bool) -> str:
+    """The cloned voice her calls re-speak the live model's words with
+    (`persona.call_clone_voice`, docs/calls.md «Клон в звонке»); "" = the live voice itself
+    (the switch is off, or her voice is a prebuilt one Live speaks anyway)."""
+    return voice_id if enabled and is_cloned(voice_id) else ""
+
+
 def voices_to_speak(voice_id: str) -> tuple[str, ...]:
     """Her voice for a voice note, then its stand-in: a failed clone still sends a voice
     note, not text (the owner, 2026-12-06)."""

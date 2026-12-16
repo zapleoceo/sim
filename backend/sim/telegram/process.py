@@ -43,7 +43,8 @@ def build_runtime(deps: Any) -> tuple[ChannelRuntime, CallService]:
     service = CallService(
         sessions=deps.sessions, settings=deps.settings, clock=deps.clock, live=deps.live,
         inbox=inbox, context=ContextBuilder(deps.clock, deps.settings), tasks=deps.tasks,
-        tools=deps.tools, storage=deps.storage,
+        tools=deps.tools, storage=deps.storage, speech=getattr(deps, "speech", None),
+        replier=getattr(deps, "voice_reply", None),
         memory=partial(call_facts, memory, deps.settings) if memory is not None else None)
     hooks: list[Hook] = [Receiver(inbox).attach, StickerSync(deps.sessions).attach]
     set_dialer(None)

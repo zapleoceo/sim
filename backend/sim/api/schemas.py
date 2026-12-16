@@ -158,6 +158,7 @@ class PersonaPatchIn(Struct):
     call_speed: Annotated[float, Meta(ge=0.8, le=1.5)] | UnsetType = UNSET
     call_recording: bool | UnsetType = UNSET
     call_phone_sound: bool | UnsetType = UNSET
+    call_clone_voice: bool | UnsetType = UNSET
     call_recording_days: Annotated[int, Meta(ge=1, le=3650)] | UnsetType = UNSET
     ai_enabled: bool | UnsetType = UNSET
     voice_enabled: bool | UnsetType = UNSET

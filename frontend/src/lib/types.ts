@@ -463,6 +463,8 @@ export interface Persona {
   call_recording_days: number;
   /** Her voice in a call sounds like a phone, not a studio (docs/calls.md, «Живой звук»). */
   call_phone_sound: boolean;
+  /** In a call she speaks with her cloned voice while the day's TTS quota lasts (docs/calls.md, «Клон в звонке»). */
+  call_clone_voice: boolean;
   reply_delay_s: number;
 }
 

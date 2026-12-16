@@ -13,7 +13,8 @@
 |---|---|---|
 | `BrokerLlm` (+ `BrokerModelCatalog`) | `LlmPort` | `POST /v1/jobs?capability=…` → опрос `GET /v1/jobs/{id}`; `GET /v1/models` |
 | `BrokerTranscriber` | `TranscriberPort` | `POST /v1/transcribe/keyed-jobs` → опрос `poll_url` |
-| `BrokerSpeech` | `SpeechPort` | `POST /v1/speech` (синхронно, WAV в base64) |
+| `BrokerSpeech` | `SpeechPort`, `SpeechStreamPort` | `POST /v1/speech` (синхронно, WAV в base64); `stream` — `POST /v1/speech/stream` (сырой PCM 24 кГц по мере синтеза, клон в звонке; куски только целыми 16-битными отсчётами: нечётный байт ждёт следующего куска, одинокий в конце отбрасывается) |
+| `BrokerVoiceReply` | `VoiceReplyPort` | `POST /v1/voice/reply` (синхронно, текст реплики в звонке; сбой — `PortError`, звонок идёт голосом живой модели) |
 | `BrokerImageGen` | `ImageGenPort` | `POST /v1/images/jobs` → опрос; для `codex-sub/*` — `POST /v1/jobs` |
 | `BrokerVideoGen` | `VideoGenPort` | `POST /v1/video/jobs` → опрос |
 | `BrokerLive` / `BrokerLiveSession` | `LivePort` / `LiveSession` | WebSocket `/v1/live` |
@@ -267,7 +268,8 @@ json_schema references`), остальным раскрытая схема не 
 3. `events()` — одна задача-читатель владеет сокетом и раскладывает в очередь
    `LiveEvent`: `audio` (24 кГц PCM), `transcript_in` (говорит клиент), `transcript_out`
    (говорит модель), `interrupted` (клиент перебил — недоигранный звук надо сбросить),
-   `error`, `done` (итог звонка). Обрыв сокета даёт `error` и конец потока.
+   `turn_complete` (ход модели кончился; передаётся только сессии, открытой с
+   `open(..., turn_ends=True)` — звонок с клоном; иначе адаптер его отбрасывает, как раньше), `error`, `done` (итог звонка). Обрыв сокета даёт `error` и конец потока.
 4. `finish()` — отправляет `{"type": "end"}`, ждёт `done` до 15 с, закрывает сокет и
    возвращает итог: `transcript`, `duration_s`, `tokens_in`, `tokens_out`, `cost_usd`,
    `end_reason` (или `{}`, если итога не было). Повторный вызов возвращает то же.

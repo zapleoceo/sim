@@ -11,6 +11,7 @@ from sim.adapters.broker.models import BrokerModelCatalog
 from sim.adapters.broker.speech import BrokerSpeech
 from sim.adapters.broker.transcribe import BrokerTranscriber
 from sim.adapters.broker.video import BrokerVideoGen
+from sim.adapters.broker.voice_reply import BrokerVoiceReply
 from sim.config import Settings
 
 __all__ = [
@@ -25,6 +26,7 @@ __all__ = [
     "BrokerSpeech",
     "BrokerTranscriber",
     "BrokerVideoGen",
+    "BrokerVoiceReply",
 ]
 
 
@@ -39,12 +41,14 @@ class BrokerAdapters:
     image: BrokerImageGen
     video: BrokerVideoGen
     live: BrokerLive
+    voice_reply: BrokerVoiceReply
 
     @classmethod
     def build(cls, http: BrokerHttp) -> BrokerAdapters:
         return cls(http=http, llm=BrokerLlm(http), transcriber=BrokerTranscriber(http),
                    speech=BrokerSpeech(http), image=BrokerImageGen(http),
-                   video=BrokerVideoGen(http), live=BrokerLive.from_http(http))
+                   video=BrokerVideoGen(http), live=BrokerLive.from_http(http),
+                   voice_reply=BrokerVoiceReply(http))
 
     @classmethod
     def from_settings(cls, settings: Settings) -> BrokerAdapters:

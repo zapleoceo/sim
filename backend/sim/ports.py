@@ -95,6 +95,20 @@ class SpeechPort(Protocol):
                          key_tier: str = AUTO_TIER) -> AudioResult: ...
 
 
+class VoiceReplyPort(Protocol):
+    async def reply(self, *, system: str, turns: Sequence[tuple[str, str]], model: str,
+                    max_tokens: int = 200) -> str:
+        """The text of her next spoken reply; `turns` are (user | model, text)."""
+        ...
+
+
+class SpeechStreamPort(Protocol):
+    def stream(self, *, text: str, voice: str, model: str,
+               key_tier: str = AUTO_TIER) -> AsyncIterator[bytes]:
+        """24 kHz mono s16le PCM of `text`, part by part while it is generated."""
+        ...
+
+
 @dataclass(frozen=True)
 class MediaResult:
     data: bytes
@@ -138,7 +152,8 @@ class LiveSession(Protocol):
 class LivePort(Protocol):
     async def open(self, *, model: str, system: str, voice: str, language: str,
                    greeting: str, max_seconds: int, key_tier: str = AUTO_TIER,
-                   tools: Sequence[Mapping[str, Any]] = ()) -> LiveSession: ...
+                   tools: Sequence[Mapping[str, Any]] = (),
+                   turn_ends: bool = False) -> LiveSession: ...
 
 
 # --- messenger -------------------------------------------------------------------------------

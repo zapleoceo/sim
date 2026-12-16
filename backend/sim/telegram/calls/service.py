@@ -60,6 +60,8 @@ from sim.ports import (
     MediaToolsPort,
     Peer,
     PortError,
+    SpeechStreamPort,
+    VoiceReplyPort,
 )
 from sim.services.attention.schedule import check_after_notice, queue_check
 from sim.services.attention.timing import Availability, availability
@@ -84,6 +86,7 @@ from sim.telegram.calls.backend import (
     OutgoingCall,
 )
 from sim.telegram.calls.bridge import AudioBridge, Outcome
+from sim.telegram.calls.clone_voice import CloneGate, CloneVoiceSession
 from sim.telegram.calls.recall import (
     MEMORY,
     RECALL_RULE,
@@ -188,7 +191,8 @@ def broker_transcript(summary: dict[str, Any]) -> list[dict[str, Any]]:
 def with_fallback(lines: list[dict[str, Any]], summary: dict[str, Any]) -> list[dict[str, Any]]:
     """The words heard in the call, or the Broker's own transcript when the live events carried
     none — the memory's journal lines are not words and stay either way (Dot #8693)."""
-    if spoken(lines):
+    # A cut-off clone reply must never be replaced by the live model's unheard words.
+    if spoken(lines) or any(line.get("interrupted") for line in lines):
         return lines
     journal = [line for line in lines if line.get("who") == MEMORY]
     return sorted([*broker_transcript(summary), *journal], key=lambda line: line["t"])
@@ -217,7 +221,8 @@ class CallService:
         uniform: Callable[[float, float], float] | None = None,
         tempo: TempoFactory | None = ffmpeg_tempo,
         tools: MediaToolsPort | None = None, storage: MediaStoragePort | None = None,
-        memory: CallFacts | None = None,
+        memory: CallFacts | None = None, speech: SpeechStreamPort | None = None,
+        replier: VoiceReplyPort | None = None, gate: CloneGate | None = None,
     ) -> None:
         self.sessions = sessions
         self.settings = settings
@@ -233,6 +238,9 @@ class CallService:
         self.tools = tools
         self.storage = storage
         self.memory = memory
+        self.speech = speech              # her cloned voice in calls (CloneVoiceSession)
+        self.replier = replier            # the words her clone speaks
+        self.gate = gate                  # None: the process-wide CloneGate
 
     # --- the call ------------------------------------------------------------------------
 
@@ -270,7 +278,8 @@ class CallService:
         except Exception as exc:
             await self.finish_live(session)
             return await self.close(ring, CallStatus.FAILED, error=f"answer: {short(exc)}")
-        return await self.talk(ring, call, session, max_seconds, recall, notes)
+        return await self.talk(ring, call, session, max_seconds, recall, notes,
+                               system=str(getattr(ctx, "system", "") or ""))
 
     async def dial(self, contact_id: int, backends: Mapping[int, CallBackend]) -> CallStatus | None:
         """Her call of a started planned contact, to the end; None = it was not placed (the
@@ -305,7 +314,8 @@ class CallService:
         except Exception as exc:
             await call.hangup()
             return await self.close(ring, CallStatus.FAILED, error=f"live: {short(exc)}")
-        return await self.talk(ring, call, session, max_seconds, recall, notes)
+        return await self.talk(ring, call, session, max_seconds, recall, notes,
+                               system=str(getattr(ctx, "system", "") or ""))
 
     def recall_for(self, ctx: Any) -> CallRecall | None:
         """The `recall` tool, only for a call that may see his memory (`ctx.facts`)."""
@@ -317,10 +327,17 @@ class CallService:
     async def open_live(self, ctx: Any, max_seconds: int,
                         recall: CallRecall | None) -> LiveSession:
         extra: dict[str, Any] = {} if recall is None else {"tools": [RECALL_TOOL]}
+        if self.clones(ctx):
+            extra["turn_ends"] = True     # her clone needs the live model's turn ends
         return await self.live.open(
             model=ctx.model, system=ctx.system + (RECALL_RULE if recall else ""),
             voice=ctx.voice, language=ctx.language, greeting=ctx.greeting,
             max_seconds=max_seconds, key_tier=ctx.key_tier, **extra)
+
+    def clones(self, ctx: Any) -> bool:
+        """Her cloned voice speaks this call (docs/calls.md, «Клон в звонке»)."""
+        return bool(getattr(ctx, "clone_voice", "") and self.speech is not None
+                    and self.replier is not None)
 
     def look_up(self, ctx: Any) -> asyncio.Task[str] | None:
         """Facts from Vera for the owner's own call, looked up while the phone rings: the
@@ -434,11 +451,19 @@ class CallService:
 
     async def talk(self, ring: Ring, call: CallAudio, session: LiveSession,
                    max_seconds: int, recall: CallRecall | None = None,
-                   notes: Sequence[dict[str, Any]] = ()) -> CallStatus:
+                   notes: Sequence[dict[str, Any]] = (), system: str | None = None) -> CallStatus:
+        """`system`: the live model's context as it was opened, with the facts looked up while
+        the phone rang — her clone's text model gets the same (Astra #9312)."""
         started_at, started = self.clock.now(), self.mono()
         await self.mark_active(ring.call_id, started_at)
         recorder = (CallRecorder() if getattr(ring.context, "record", False)
                     and self.tools is not None and self.storage is not None else None)
+        clone = str(getattr(ring.context, "clone_voice", "") or "")
+        if self.clones(ring.context):
+            session = CloneVoiceSession(session, self.speech, self.replier, voice=clone,
+                                        system=system if system is not None else str(
+                                            getattr(ring.context, "system", "") or ""),
+                                        gate=self.gate, monotonic=self.mono)
         try:
             outcome = await AudioBridge(
                 call, session, max_seconds=max_seconds, monotonic=self.mono,
@@ -457,7 +482,7 @@ class CallService:
             log.warning("call %s: the caller never heard her (%s)", ring.call_id, outcome.reason)
         cost = summary.get("cost_usd")
         transcript = [*notes, *with_fallback(outcome.transcript, summary)]
-        she_spoke = any(line.get("who") == "persona" for line in transcript)
+        she_spoke = any(line.get("who") == "persona" for line in spoken(transcript))
         status = await self.close(
             ring, CallStatus.ENDED, error=outcome.error, started_at=started_at,
             duration_s=round(duration, 1), transcript=transcript,
