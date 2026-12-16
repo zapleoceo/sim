@@ -107,11 +107,20 @@ async def play(mode, run):
         session = await live(Connector(socket)).open(
             model="gemini/live", system="fixture", voice="Achird", language="ru",
             greeting="", max_seconds=15, turn_ends=mode != "control")
-        if mode != "control":
+        if mode not in ("control", "turn_end"):
             session = CloneVoiceSession(session, BrokerSpeech(broker), BrokerVoiceReply(broker),
                                         voice="fixture", system="fixture", gate=CloneGate())
+        # Capture the exact PCM emitted by FFmpeg before the 10 ms frame buffer.
+        raw = bytearray()
+
+        def observed_tempo(speed, in_hz, out_hz, sink, *, phone):
+            def observe(pcm):
+                raw.extend(pcm)
+                sink(pcm)
+            return ffmpeg_tempo(speed, in_hz, out_hz, observe, phone=phone)
+
         bridge = AudioBridge(call, session, max_seconds=12, speed=1.1, phone=True,
-                             tempo=ffmpeg_tempo)
+                             tempo=observed_tempo)
         first = (OUT / "first.pcm").read_bytes()
         start = time.monotonic()
         socket.push(json.dumps({"type":"transcript", "role":"user", "text":"test"}),
@@ -123,11 +132,16 @@ async def play(mode, run):
         assert outcome.reason == MODEL_DONE and not outcome.error
         words = [line["text"] for line in outcome.transcript]
         assert words == ["test", REPLY_WORDS if mode == "stream" else LIVE_WORDS], words
-        expected = [] if mode == "control" else [VOICE_REPLY_PATH]
+        expected = [] if mode in ("control", "turn_end") else [VOICE_REPLY_PATH]
         if mode in ("stream", "rate_limit"):
             expected.append(SPEECH_STREAM_PATH)
         assert paths == expected, paths
-        return measure(call, start, mode, run)
+        # Ordinary sessions ignore turn ends. The opt-in path pads the final
+        # partial frame on turn_complete, retaining the last few milliseconds.
+        playable = raw[:len(raw) // 960 * 960] if mode == "control" else raw + bytes(-len(raw) % 960)
+        assert b"".join(call.played) == playable
+        return dict(measure(call, start, mode, run), raw_bytes=len(raw),
+                    raw_sha256=hashlib.sha256(raw).hexdigest())
 
 
 async def test_timed_playout():
@@ -138,7 +152,7 @@ async def test_timed_playout():
     for repeat in range(1, 6):
         for mode in ("control", "stream"):
             reports.append(await play(mode, repeat))
-    for mode in ("disabled", "quota", "rate_limit", "timeout"):
+    for mode in ("turn_end", "disabled", "quota", "rate_limit", "timeout"):
         reports.append(await play(mode, 1))
     (OUT / "measurements.json").write_text(json.dumps(reports, indent=2))
     lines = ["## Offline playout, milliseconds", "",
@@ -159,7 +173,14 @@ async def test_timed_playout():
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
         f.write(summary)
     print(summary)
-    control = reports[0]["sha256"]
+    control = reports[0]
+    ended = next(row for row in reports if row["mode"] == "turn_end")
     for row in reports:
-        assert (row["sha256"] == control) == (row["mode"] != "stream"), row["mode"]
+        mode = row["mode"]
+        assert (row["raw_sha256"] == control["raw_sha256"]) == (mode != "stream"), mode
+        if mode != "stream":
+            assert row["sha256"] == (control if mode == "control" else ended)["sha256"], mode
+    print("FFmpeg bytes before framing", control["raw_bytes"],
+          "pad bytes at turn end", -control["raw_bytes"] % 960,
+          "all four fallback outputs match the Live turn-end control byte for byte")
     assert reports[-1]["first_ms"] >= 1000 * CLONE_DEADLINE_S

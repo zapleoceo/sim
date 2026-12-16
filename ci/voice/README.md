@@ -22,7 +22,9 @@ injection of a ready model turn until the first frame above -48 dBFS, intervals
 between writes, and the longest internal silence. Audio is mono 48 kHz at output.
 The streamed sample is replayed in 4799-byte chunks with 25 ms between chunks.
 No runtime flags or providers are used. The four fallback cases must play
-the same bytes as the baseline. The artifact contains inputs, PCM output in
+the same bytes as Live with turn ends. Before framing, PCM must also match
+ordinary Live exactly. Ordinary Live plays complete 10 ms frames. With turn
+ends the bridge preserves and zero-pads the final partial frame. The artifact contains inputs, PCM output in
 WAV, timed WAVs including startup, frame timestamps and a Markdown report.
 These are bridge timings only. Voice identity and service latency are outside
 the scope of playback tests.
