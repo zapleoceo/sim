@@ -47,7 +47,8 @@ async def test_off_and_rollback(db, sessions, clock):
         service.replier = BrokerVoiceReply(http)
         service.speech.stream = Mock(wraps=service.speech.stream)
         service.replier.reply = AsyncMock(wraps=service.replier.reply)
-        ctx = await service.context.for_call(db, world.chat.id)
+        async with db.begin():
+            ctx = await service.context.for_call(db, world.chat.id)
         assert ctx.clone_voice == "" and ctx.voice == "Achird"
         gate = CloneGate()
         service.gate = gate
@@ -60,7 +61,8 @@ async def test_off_and_rollback(db, sessions, clock):
             before = service.replier.reply.await_count
             async with asyncio.timeout(12):
                 status = await service.handle(world.channel.id, call)
-            row = (await call_rows(db))[-1]
+            async with db.begin():
+                row = (await call_rows(db))[-1]
             assert status == CallStatus.ENDED and not row.error, row.error
             assert call.log == ["answer", "hangup"]
             heard = b"".join(call.played)
