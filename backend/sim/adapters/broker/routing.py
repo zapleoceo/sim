@@ -23,23 +23,22 @@ from typing import Any
 from sim.adapters.broker.blocks import has_attachments, pick_capability
 from sim.adapters.broker.http import (
     BrokerHttpError,
-    CancelUnconfirmed,
     JobFailed,
+    is_budget_error,
     is_subscription_model,
 )
+from sim.adapters.broker.waiter import JobTimeout
 from sim.config import Settings
 from sim.ports import ChatMessage, PortError
 
 VISION = "vision"
 STRUCTURED = "structured"
 CHAT_SMART = "chat:smart"
-# The request itself is wrong (body, size, schema, key): every other route would refuse it too.
-NO_FALLBACK_STATUS = frozenset({400, 401, 413, 422})
+# Rotation is only for a confirmed failure of an available provider. The HTTP answers that
+# mean one: the Broker throttled or the providers behind it are down (408/425/429/5xx), never
+# a request, access or configuration refusal (other 4xx) and never a lost answer (no status).
+ROTATING_STATUS = frozenset({408, 425, 429})
 FORBIDDEN = 403
-# The one 403 another route may get past: the project key lacks the scope of this route's
-# capability (e.g. llm:vision), a key setting, not a decision about these data. Every other
-# 403 refuses access to the data or the project, and those data must not go elsewhere.
-KEY_SCOPE_DETAIL = "project lacks scope:"
 # Explicit policy decisions of the Broker (agent/policy.py, executor._access_problem): the
 # project's policy does not allow this model / account / project, or the project has no policy
 # at all (agent_policy_missing: fail-closed by design, so a decision too). They stop the call
@@ -116,28 +115,35 @@ def dedupe(routes: list[Route]) -> list[Route]:
     return out
 
 
-def is_key_scope_denial(exc: BrokerHttpError) -> bool:
-    """A 403 about the project key's scope for this route's capability, read from the Broker's
-    own body field only (never from free text that may echo the request)."""
-    payload = exc.payload if isinstance(exc.payload, dict) else {}
-    detail = payload.get("detail")
-    return isinstance(detail, str) and detail.startswith(KEY_SCOPE_DETAIL)
-
-
 def is_access_denial(exc: PortError) -> bool:
-    """A refusal of access or a policy decision: any 403 but the key's scope, or a failed job
-    whose `error_code` is a policy denial. The call stops; nothing goes to another route."""
+    """A refusal of access or a policy decision: any HTTP 403 (a missing key scope included),
+    or a failed job whose `error_code` is a policy denial."""
     if isinstance(exc, JobFailed):
         return exc.code in POLICY_DENIALS
-    return (isinstance(exc, BrokerHttpError) and exc.status == FORBIDDEN
-            and not is_key_scope_denial(exc))
+    return isinstance(exc, BrokerHttpError) and exc.status == FORBIDDEN
+
+
+def is_budget_cap(exc: PortError) -> bool:
+    """The project's money cap (daily / monthly budget, request cap) is spent, whatever status
+    or job result carries it. The Broker sends it as fixed text only (no code), so the text is
+    read; a false match can only stop a call, never send data anywhere."""
+    return isinstance(exc, BrokerHttpError | JobFailed) and is_budget_error(str(exc))
+
+
+def stops_call(exc: PortError) -> bool:
+    """An access / policy denial or a spent budget: the call stops and is reported."""
+    return is_access_denial(exc) or is_budget_cap(exc)
 
 
 def falls_back(exc: PortError) -> bool:
-    """Whether the next route may answer where this one failed: any provider-side failure
-    (a failed job, quota or budget, 404/429/5xx, a 403 on the key's scope, a job past its
-    budget that is confirmed stopped), but not a request the Broker refuses for what it is,
-    an access or policy denial or a job that may still be running."""
-    if isinstance(exc, CancelUnconfirmed) or is_access_denial(exc):
+    """Whether the next route may answer where this one failed. Only a confirmed failure of an
+    available provider: a failed job (quota, capacity, provider error), a job past its budget
+    (the caller confirms its stop first, BrokerHttp.settle) and HTTP 408/425/429/5xx. Never an
+    access or policy denial, a spent budget, another 4xx, a lost answer or an unconfirmed stop."""
+    if stops_call(exc):
         return False
-    return not (isinstance(exc, BrokerHttpError) and exc.status in NO_FALLBACK_STATUS)
+    if isinstance(exc, JobFailed | JobTimeout):
+        return True
+    if isinstance(exc, BrokerHttpError) and exc.status is not None:
+        return exc.status >= 500 or exc.status in ROTATING_STATUS
+    return False

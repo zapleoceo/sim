@@ -27,7 +27,7 @@ from sim.adapters.broker.routing import (
     Route,
     chat_routes,
     falls_back,
-    is_access_denial,
+    stops_call,
 )
 from sim.adapters.broker.tier import with_tier
 from sim.adapters.broker.waiter import JobTimeout
@@ -107,9 +107,9 @@ class BrokerLlm:
 
     @staticmethod
     def _report_denial(exc: PortError, *, route: Route, label: str) -> None:
-        if is_access_denial(exc):
-            log.error("chat %s: %s %s refused by access or policy, not sent to another route: "
-                      "%s", label or "-", route.capability, route.model or "(chain)", exc)
+        if stops_call(exc):
+            log.error("chat %s: %s %s stopped (access, policy or budget), not sent to another "
+                      "route: %s", label or "-", route.capability, route.model or "(chain)", exc)
 
     async def _submit(self, route: Route, *, messages: Sequence[ChatMessage],
                       json_schema: dict[str, Any] | None, max_tokens: int, label: str,

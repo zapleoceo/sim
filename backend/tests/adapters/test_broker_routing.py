@@ -13,7 +13,9 @@ from sim.adapters.broker.routing import (
     chat_routes,
     falls_back,
     is_access_denial,
+    is_budget_cap,
 )
+from sim.adapters.broker.waiter import JobTimeout
 from sim.config import Settings
 from sim.ports import ChatMessage, ChatPart, PortError
 from tests.adapters.helpers import FakeTime, done, failed, pending, sent_json, submitted
@@ -53,12 +55,16 @@ def test_fallback_off_keeps_only_the_first_route() -> None:
     assert chat_routes(CODEX, TEXT, SCHEMA, ChatRouting()) == [Route("chat:smart", CODEX)]
 
 
-def test_request_errors_do_not_fall_back() -> None:
-    for status in (400, 401, 413, 422):
+def test_only_confirmed_provider_failures_rotate() -> None:
+    for status in (408, 425, 429, 500, 502, 503, 504):
+        assert falls_back(BrokerHttpError("x", retryable=True, status=status))
+    assert falls_back(JobFailed("chat job 7 error: quota_exhausted", retryable=False,
+                                code="quota_exhausted"))
+    assert falls_back(JobTimeout("chat job 7 still pending after 60s", job_id="7"))
+    for status in (400, 401, 403, 404, 409, 410, 413, 422):
         assert not falls_back(BrokerHttpError("x", retryable=False, status=status))
-    for status in (404, 429, 503):
-        assert falls_back(BrokerHttpError("x", retryable=status >= 429, status=status))
-    assert falls_back(PortError("chat job 7 error: quota_exhausted"))
+    assert not falls_back(BrokerHttpError("chat: ConnectError", retryable=True))  # no answer
+    assert not falls_back(PortError("chat: the answer is not JSON", retryable=True))
     assert not falls_back(CancelUnconfirmed("x", job_id="7"))
 
 
@@ -70,13 +76,11 @@ POLICY = ("model_not_allowed", "account_not_allowed", "agent_policy_missing",
           "agent_project_not_allowed", "project_not_allowed")
 
 
-def test_403_on_the_key_scope_falls_back_but_access_denial_stops() -> None:
-    scope = forbidden({"detail": "project lacks scope: llm:vision"})
-    assert falls_back(scope)
-    assert not is_access_denial(scope)
-    # Policy decisions, data or project access refused, or a 403 that does not say why:
-    # never another provider.
-    for payload in (*({"error": code} for code in POLICY),
+def test_every_403_stops() -> None:
+    # A missing key scope, policy decisions, data or project access refused, or a 403 that does
+    # not say why: never another provider.
+    for payload in ({"detail": "project lacks scope: llm:vision"},
+                    *({"error": code} for code in POLICY),
                     {"detail": "access to this project's data is denied"},
                     {"detail": "Not permitted"}, {"error": "permission_denied"},
                     {"detail": "x project lacks scope: llm:vision"}, None, "forbidden"):
@@ -286,14 +290,58 @@ async def test_failed_cancel_request_stops_the_call(http: BrokerHttp,
     assert post.call_count == 1
 
 
-async def test_key_scope_403_falls_back_to_the_chain(http: BrokerHttp,
-                                                     broker: respx.MockRouter) -> None:
+async def test_key_scope_403_is_not_retried_on_another_route(
+        http: BrokerHttp, broker: respx.MockRouter, caplog: pytest.LogCaptureFixture) -> None:
     post = broker.post("/v1/jobs").mock(side_effect=[
         httpx.Response(403, json={"detail": "project lacks scope: llm:chat"}), submitted(8)])
-    broker.get("/v1/jobs/8").mock(return_value=done(8, text="ok"))
-    result = await BrokerLlm(http, routing=ON).chat(model="gemini/flash", messages=TEXT)
-    assert result.text == "ok"
-    assert "model" not in sent_json(post, 1)
+    with pytest.raises(BrokerHttpError) as info:
+        await BrokerLlm(http, routing=ON).chat(model="gemini/flash", messages=TEXT)
+    assert info.value.status == 403
+    assert post.call_count == 1                 # a single submit
+    assert "stopped (access, policy or budget)" in caplog.text
+
+
+BUDGET_TEXTS = ("daily budget cap reached — retry after 00:00 UTC",
+                "monthly budget cap reached — retry after the 1st of next month, 00:00 UTC")
+
+
+def test_spent_budget_stops() -> None:
+    for text in BUDGET_TEXTS:
+        for status in (402, 429, 503):
+            http_cap = BrokerHttpError(f"chat chat:smart: HTTP {status}: {text}",
+                                       retryable=False, status=status, payload={"detail": text})
+            assert is_budget_cap(http_cap) and not falls_back(http_cap)
+        job_cap = JobFailed(f"chat job 7 error: {text}", retryable=False, code=text)
+        assert is_budget_cap(job_cap) and not falls_back(job_cap)
+    cap = BrokerHttpError('chat: HTTP 429: {"error":"request_cap_exhausted"}', retryable=False,
+                          status=429, payload={"error": "request_cap_exhausted"})
+    assert not falls_back(cap)
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_budget_cap_over_http_is_not_retried_on_another_route(
+        http: BrokerHttp, broker: respx.MockRouter, status: int,
+        caplog: pytest.LogCaptureFixture) -> None:
+    post = broker.post("/v1/jobs").mock(side_effect=[
+        httpx.Response(status, json={"detail": BUDGET_TEXTS[0]}), submitted(8)])
+    with pytest.raises(BrokerHttpError) as info:
+        await BrokerLlm(http, routing=ON).chat(model="gemini/flash", messages=TEXT)
+    assert info.value.status == status
+    assert post.call_count == 1                 # a single submit
+    assert "stopped (access, policy or budget)" in caplog.text
+
+
+@pytest.mark.parametrize("fields", [{"error": BUDGET_TEXTS[0]},
+                                    {"error": BUDGET_TEXTS[1], "error_code": BUDGET_TEXTS[1]}])
+async def test_budget_cap_in_the_job_result_is_not_retried_on_another_route(
+        http: BrokerHttp, broker: respx.MockRouter, fields: dict[str, str]) -> None:
+    post = broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8)])
+    broker.get("/v1/jobs/7").mock(return_value=httpx.Response(
+        200, json={"job_id": 7, "status": "error", **fields}))
+    with pytest.raises(JobFailed) as info:
+        await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
+    assert info.value.retryable is False
+    assert post.call_count == 1                 # a single submit
 
 
 async def test_data_access_403_is_not_sent_elsewhere(
@@ -306,7 +354,7 @@ async def test_data_access_403_is_not_sent_elsewhere(
                                                label="memory")
     assert info.value.status == 403
     assert post.call_count == 1                 # the same data went to no other route
-    assert "refused by access or policy, not sent to another route" in caplog.text
+    assert "stopped (access, policy or budget), not sent to another route" in caplog.text
 
 
 @pytest.mark.parametrize("code", POLICY)
@@ -331,7 +379,7 @@ async def test_policy_denial_in_the_job_result_is_not_retried_on_another_route(
         await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
     assert info.value.code == code
     assert post.call_count == 1                 # no second route
-    assert "refused by access or policy" in caplog.text
+    assert "stopped (access, policy or budget)" in caplog.text
 
 
 async def test_policy_denial_found_after_a_timeout_is_not_retried(
