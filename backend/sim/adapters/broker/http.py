@@ -119,7 +119,11 @@ def http_error(what: str, exc: httpx.HTTPError) -> BrokerHttpError:
 
 class JobFailed(PortError):
     """The Broker reports the job itself as ended without an answer (error / cancelled /
-    unknown): it runs no more."""
+    unknown): it runs no more. `code` is its `error_code` ("" when none)."""
+
+    def __init__(self, message: str, *, retryable: bool, code: str = "") -> None:
+        super().__init__(message, retryable=retryable)
+        self.code = code
 
 
 class CancelUnconfirmed(PortError):
@@ -138,7 +142,7 @@ def job_error(what: str, job_id: str, data: Mapping[str, Any]) -> PortError:
     text = str(data.get("error") or "")[:ERROR_TEXT_LIMIT]
     retryable = code in RETRYABLE_JOB_CODES and not is_budget_error(text)
     reason = f"{code}: {text}" if code and text else (code or text or "no reason given")
-    return JobFailed(f"{what} job {job_id} {status}: {reason}", retryable=retryable)
+    return JobFailed(f"{what} job {job_id} {status}: {reason}", retryable=retryable, code=code)
 
 
 def as_float(value: Any) -> float | None:
@@ -361,22 +365,27 @@ class BrokerHttp:
         """A job past its budget, before the caller moves on: its real state at the Broker
         decides, so the same work is never run (and billed) twice.
 
-        Done -> its answer. Ended without one -> None (nothing runs: another route may go).
-        Still pending / running -> cancel it and confirm the stop: `cancelled` -> None; a job
-        that finished while being cancelled -> its answer; `cancel_requested` -> poll it up to
-        `confirm_s` for its end. Any state that cannot be confirmed raises CancelUnconfirmed."""
+        Done -> its answer. Ended without one -> its JobFailed (nothing runs; the caller
+        decides from its code whether another route may go). Still pending / running -> cancel
+        it and confirm the stop: `cancelled` -> None; a job that finished while being cancelled
+        -> its answer (or its JobFailed); `cancel_requested` -> poll it up to `confirm_s` for its
+        end. Any state that cannot be confirmed raises CancelUnconfirmed."""
         path = f"/v1/jobs/{job_id}"
         try:
             data = await self.json("GET", path, what=what)
-            status = str(data.get("status") or "pending")
-            if status == "done":
-                return data
-            if status in FAILED_JOB_STATES:
-                return None
-            answer = await self.json("POST", f"{path}/cancel", what=f"{what} cancel")
         except PortError as exc:
             raise CancelUnconfirmed(f"{what} job {job_id}: state unknown after its budget, "
                                     f"not cancelled: {exc}", job_id=job_id) from exc
+        status = str(data.get("status") or "pending")
+        if status == "done":
+            return data
+        if status in FAILED_JOB_STATES:
+            raise job_error(what, job_id, data)
+        try:
+            answer = await self.json("POST", f"{path}/cancel", what=f"{what} cancel")
+        except PortError as exc:
+            raise CancelUnconfirmed(f"{what} job {job_id}: not cancelled: {exc}",
+                                    job_id=job_id) from exc
         if str(answer.get("state") or "") == "cancelled":
             return None
         # cancel_requested (a running job stops at its next boundary) or already_terminal
@@ -385,7 +394,7 @@ class BrokerHttp:
             return await self.poll({"job_id": job_id, "status": "running", "poll_url": path},
                                    what=what, budget_s=confirm_s)
         except JobFailed:
-            return None
+            raise
         except PortError as exc:
             raise CancelUnconfirmed(f"{what} job {job_id}: cancel not confirmed after "
                                     f"{confirm_s:g}s: {exc}", job_id=job_id) from exc

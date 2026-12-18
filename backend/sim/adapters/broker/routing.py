@@ -24,6 +24,7 @@ from sim.adapters.broker.blocks import has_attachments, pick_capability
 from sim.adapters.broker.http import (
     BrokerHttpError,
     CancelUnconfirmed,
+    JobFailed,
     is_subscription_model,
 )
 from sim.config import Settings
@@ -35,12 +36,16 @@ CHAT_SMART = "chat:smart"
 # The request itself is wrong (body, size, schema, key): every other route would refuse it too.
 NO_FALLBACK_STATUS = frozenset({400, 401, 413, 422})
 FORBIDDEN = 403
-# The 403s the Broker gives the project key itself for one route (a missing scope, a model or
-# account its policy does not allow): another route asks for something else and may pass. Any
-# other 403 refuses access to the data or the project: those data must not go elsewhere.
+# The one 403 another route may get past: the project key lacks the scope of this route's
+# capability (e.g. llm:vision), a key setting, not a decision about these data. Every other
+# 403 refuses access to the data or the project, and those data must not go elsewhere.
 KEY_SCOPE_DETAIL = "project lacks scope:"
-KEY_POLICY_ERRORS = frozenset({"model_not_allowed", "account_not_allowed",
-                               "agent_policy_missing", "agent_project_not_allowed"})
+# Explicit policy decisions of the Broker (agent/policy.py, executor._access_problem): the
+# project's policy does not allow this model / account / project, or the project has no policy
+# at all (agent_policy_missing: fail-closed by design, so a decision too). They stop the call
+# whether they come as HTTP 403 `error` or as the `error_code` of a failed job.
+POLICY_DENIALS = frozenset({"model_not_allowed", "account_not_allowed", "agent_policy_missing",
+                            "agent_project_not_allowed", "project_not_allowed"})
 
 
 @dataclass(frozen=True)
@@ -112,16 +117,18 @@ def dedupe(routes: list[Route]) -> list[Route]:
 
 
 def is_key_scope_denial(exc: BrokerHttpError) -> bool:
-    """A 403 about the project key's scope or policy for this route, read from the Broker's own
-    body fields only (never from free text that may echo the request)."""
+    """A 403 about the project key's scope for this route's capability, read from the Broker's
+    own body field only (never from free text that may echo the request)."""
     payload = exc.payload if isinstance(exc.payload, dict) else {}
-    detail, error = payload.get("detail"), payload.get("error")
-    return ((isinstance(detail, str) and detail.startswith(KEY_SCOPE_DETAIL))
-            or (isinstance(error, str) and error in KEY_POLICY_ERRORS))
+    detail = payload.get("detail")
+    return isinstance(detail, str) and detail.startswith(KEY_SCOPE_DETAIL)
 
 
 def is_access_denial(exc: PortError) -> bool:
-    """A 403 that refuses access to the data or the project (not the key's scope): stop."""
+    """A refusal of access or a policy decision: any 403 but the key's scope, or a failed job
+    whose `error_code` is a policy denial. The call stops; nothing goes to another route."""
+    if isinstance(exc, JobFailed):
+        return exc.code in POLICY_DENIALS
     return (isinstance(exc, BrokerHttpError) and exc.status == FORBIDDEN
             and not is_key_scope_denial(exc))
 
@@ -130,7 +137,7 @@ def falls_back(exc: PortError) -> bool:
     """Whether the next route may answer where this one failed: any provider-side failure
     (a failed job, quota or budget, 404/429/5xx, a 403 on the key's scope, a job past its
     budget that is confirmed stopped), but not a request the Broker refuses for what it is,
-    an access denial or a job that may still be running."""
+    an access or policy denial or a job that may still be running."""
     if isinstance(exc, CancelUnconfirmed) or is_access_denial(exc):
         return False
     return not (isinstance(exc, BrokerHttpError) and exc.status in NO_FALLBACK_STATUS)

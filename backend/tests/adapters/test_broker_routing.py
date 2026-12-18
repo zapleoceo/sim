@@ -6,7 +6,7 @@ import pytest
 import respx
 
 from sim.adapters.broker.chat import BrokerLlm
-from sim.adapters.broker.http import BrokerHttp, BrokerHttpError, CancelUnconfirmed
+from sim.adapters.broker.http import BrokerHttp, BrokerHttpError, CancelUnconfirmed, JobFailed
 from sim.adapters.broker.routing import (
     ChatRouting,
     Route,
@@ -66,17 +66,31 @@ def forbidden(payload: object) -> BrokerHttpError:
     return BrokerHttpError("x", retryable=False, status=403, payload=payload)
 
 
+POLICY = ("model_not_allowed", "account_not_allowed", "agent_policy_missing",
+          "agent_project_not_allowed", "project_not_allowed")
+
+
 def test_403_on_the_key_scope_falls_back_but_access_denial_stops() -> None:
-    for payload in ({"detail": "project lacks scope: llm:vision"},
-                    {"error": "model_not_allowed"}, {"error": "account_not_allowed"}):
-        assert falls_back(forbidden(payload))
-        assert not is_access_denial(forbidden(payload))
-    # Data or project access refused, or a 403 that does not say why: never another provider.
-    for payload in ({"detail": "access to this project's data is denied"},
+    scope = forbidden({"detail": "project lacks scope: llm:vision"})
+    assert falls_back(scope)
+    assert not is_access_denial(scope)
+    # Policy decisions, data or project access refused, or a 403 that does not say why:
+    # never another provider.
+    for payload in (*({"error": code} for code in POLICY),
+                    {"detail": "access to this project's data is denied"},
                     {"detail": "Not permitted"}, {"error": "permission_denied"},
                     {"detail": "x project lacks scope: llm:vision"}, None, "forbidden"):
         assert is_access_denial(forbidden(payload))
         assert not falls_back(forbidden(payload))
+
+
+def test_policy_denial_in_a_job_result_stops() -> None:
+    for code in POLICY:
+        denial = JobFailed(f"chat job 7 error: {code}", retryable=False, code=code)
+        assert is_access_denial(denial)
+        assert not falls_back(denial)
+    assert falls_back(JobFailed("chat job 7 error: quota_exhausted", retryable=False,
+                                code="quota_exhausted"))
 
 
 def test_settings_build_routing() -> None:
@@ -275,7 +289,7 @@ async def test_failed_cancel_request_stops_the_call(http: BrokerHttp,
 async def test_key_scope_403_falls_back_to_the_chain(http: BrokerHttp,
                                                      broker: respx.MockRouter) -> None:
     post = broker.post("/v1/jobs").mock(side_effect=[
-        httpx.Response(403, json={"error": "model_not_allowed"}), submitted(8)])
+        httpx.Response(403, json={"detail": "project lacks scope: llm:chat"}), submitted(8)])
     broker.get("/v1/jobs/8").mock(return_value=done(8, text="ok"))
     result = await BrokerLlm(http, routing=ON).chat(model="gemini/flash", messages=TEXT)
     assert result.text == "ok"
@@ -292,4 +306,54 @@ async def test_data_access_403_is_not_sent_elsewhere(
                                                label="memory")
     assert info.value.status == 403
     assert post.call_count == 1                 # the same data went to no other route
-    assert "refused access (HTTP 403), not sent to another route" in caplog.text
+    assert "refused by access or policy, not sent to another route" in caplog.text
+
+
+@pytest.mark.parametrize("code", POLICY)
+async def test_policy_403_is_not_retried_on_another_route(
+        http: BrokerHttp, broker: respx.MockRouter, code: str) -> None:
+    post = broker.post("/v1/jobs").mock(side_effect=[
+        httpx.Response(403, json={"error": code}), submitted(8)])
+    with pytest.raises(BrokerHttpError) as info:
+        await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
+    assert info.value.status == 403
+    assert post.call_count == 1                 # no second route
+
+
+@pytest.mark.parametrize("code", POLICY)
+async def test_policy_denial_in_the_job_result_is_not_retried_on_another_route(
+        http: BrokerHttp, broker: respx.MockRouter, code: str,
+        caplog: pytest.LogCaptureFixture) -> None:
+    post = broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8)])
+    broker.get("/v1/jobs/7").mock(return_value=failed(
+        7, error="outside the project's agent policy", error_code=code))
+    with pytest.raises(JobFailed) as info:
+        await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
+    assert info.value.code == code
+    assert post.call_count == 1                 # no second route
+    assert "refused by access or policy" in caplog.text
+
+
+async def test_policy_denial_found_after_a_timeout_is_not_retried(
+        http: BrokerHttp, broker: respx.MockRouter, fake_time: FakeTime) -> None:
+    """The job ended with a policy denial just past its budget: settle reports it, the call
+    stops, no cancel and no second route."""
+    post = broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8)])
+    late: list[float] = []
+
+    def poll(request: httpx.Request) -> httpx.Response:
+        if fake_time.now >= 1000.0 + 120.0:    # past subscription_budget_s
+            late.append(fake_time.now)
+        if len(late) > 1:                       # settle's check, after the JobTimeout
+            return failed(7, error="outside the project's agent policy",
+                          error_code="model_not_allowed")
+        return pending(7, poll_after_s=10)
+
+    broker.get("/v1/jobs/7").mock(side_effect=poll)
+    cancel = broker.post("/v1/jobs/7/cancel").mock(return_value=httpx.Response(200, json={}))
+    with pytest.raises(JobFailed) as info:
+        await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
+    assert info.value.code == "model_not_allowed"
+    assert len(late) == 2                       # it was settle that saw the denial
+    assert cancel.call_count == 0
+    assert post.call_count == 1

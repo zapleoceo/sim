@@ -16,6 +16,7 @@ from sim.adapters.broker.blocks import (
 )
 from sim.adapters.broker.http import (
     BrokerHttp,
+    JobFailed,
     JobOutcome,
     is_subscription_model,
     usage_of,
@@ -79,17 +80,19 @@ class BrokerLlm:
                                              max_tokens=max_tokens, label=label,
                                              key_tier=key_tier)
             except PortError as exc:
-                if is_access_denial(exc):
-                    log.error("chat %s: %s %s refused access (HTTP 403), not sent to another "
-                              "route: %s", label or "-", route.capability,
-                              route.model or "(chain)", exc)
-                    raise
                 if index == len(routes) - 1 or not falls_back(exc):
+                    self._report_denial(exc, route=route, label=label)
                     raise
                 if isinstance(exc, JobTimeout):
                     # Its real state first: a finished job is the answer, a running one is
                     # stopped (and the stop confirmed) before another route may run.
-                    data = await self.http.settle(exc.job_id, what=what)
+                    try:
+                        data = await self.http.settle(exc.job_id, what=what)
+                    except JobFailed as ended:
+                        if not falls_back(ended):
+                            self._report_denial(ended, route=route, label=label)
+                            raise
+                        data = None
                     if data is not None:
                         outcome = JobOutcome(job_id=exc.job_id, data=data,
                                              latency_ms=self.http.elapsed_ms(start))
@@ -101,6 +104,12 @@ class BrokerLlm:
                 continue
             return self._result(outcome, route=route, model=model, attempt=index)
         raise PortError("chat: no route")       # unreachable: chat_routes is never empty
+
+    @staticmethod
+    def _report_denial(exc: PortError, *, route: Route, label: str) -> None:
+        if is_access_denial(exc):
+            log.error("chat %s: %s %s refused by access or policy, not sent to another route: "
+                      "%s", label or "-", route.capability, route.model or "(chain)", exc)
 
     async def _submit(self, route: Route, *, messages: Sequence[ChatMessage],
                       json_schema: dict[str, Any] | None, max_tokens: int, label: str,
