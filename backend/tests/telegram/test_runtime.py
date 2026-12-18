@@ -44,6 +44,23 @@ class Factory:
         return client
 
 
+class Connections:
+    """A runtime hook that records each connection. Hooks run only after the supervisor has
+    saved the channel's status, so once it fired the supervisor is idle on the shared test
+    session until its client drops. Waiting on `client.connected` instead is a race: the fake
+    is connected before the status is saved, and the test's own `db.commit()` then meets the
+    supervisor's commit on the same session (IllegalStateChangeError in CI)."""
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[int, Any]] = []
+
+    async def __call__(self, channel_id: int, client: Any) -> None:
+        self.seen.append((channel_id, client))
+
+    async def reach(self, count: int) -> None:
+        await eventually(lambda: len(self.seen) >= count)
+
+
 class BlockingSleep:
     """Records the pause, then blocks (the test decides when the loop may go on)."""
 
@@ -153,11 +170,12 @@ async def test_missing_credentials_and_disabled_channels(db, sessions):
 
 async def test_disabling_or_archiving_stops_and_a_new_login_restarts(db, sessions):
     world = await seed_world(db)
-    factory = Factory()
-    runtime = ChannelRuntime(sessions, secret_key="key", client_factory=factory,
-                             decrypt=decrypt, sleep=BlockingSleep())
+    factory, connections = Factory(), Connections()
+    runtime = ChannelRuntime(sessions, secret_key="key", hooks=[connections],
+                             client_factory=factory, decrypt=decrypt, sleep=BlockingSleep())
     assert await runtime.start() == [world.channel.id]
-    await eventually(lambda: bool(factory.clients) and factory.clients[0].connected)
+    await connections.reach(1)
+    assert factory.clients[0].connected
 
     world.channel.status = ChannelStatus.DISABLED              # «Отключить»
     await db.commit()
@@ -167,7 +185,8 @@ async def test_disabling_or_archiving_stops_and_a_new_login_restarts(db, session
     world.channel.status = ChannelStatus.CONNECTED             # a QR login again
     await db.commit()
     assert await runtime.start() == [world.channel.id]
-    await eventually(lambda: len(factory.clients) == 2 and factory.clients[1].connected)
+    await connections.reach(2)
+    assert len(factory.clients) == 2 and factory.clients[1].connected
 
     world.persona.is_active = False                            # the persona is archived
     await db.commit()
@@ -177,12 +196,14 @@ async def test_disabling_or_archiving_stops_and_a_new_login_restarts(db, session
     world.persona.is_active = True
     await db.commit()
     assert await runtime.start() == [world.channel.id]
-    await eventually(lambda: len(factory.clients) == 3 and factory.clients[2].connected)
+    await connections.reach(3)
+    assert len(factory.clients) == 3 and factory.clients[2].connected
     world.channel.credentials_enc = "token-2"                  # logged in to a new session
     await db.commit()
     runtime.decrypt = lambda token, keys: dict(CREDS, session=f"S-{token}")
     assert await runtime.start() == [world.channel.id]
-    await eventually(lambda: len(factory.clients) == 4 and factory.clients[3].connected)
+    await connections.reach(4)
+    assert len(factory.clients) == 4 and factory.clients[3].connected
     assert not factory.clients[2].connected
     assert factory.credentials[3].session == "S-token-2"
     await runtime.stop()
@@ -197,12 +218,12 @@ async def test_channels_of_many_personas_run_side_by_side(db, sessions):
                      title="Оля TG", status=ChannelStatus.NEW, credentials_enc="token")
     db.add(second)
     await db.commit()
-    factory = Factory()
-    runtime = ChannelRuntime(sessions, secret_key="key", client_factory=factory,
-                             decrypt=decrypt, sleep=BlockingSleep())
+    factory, connections = Factory(), Connections()
+    runtime = ChannelRuntime(sessions, secret_key="key", hooks=[connections],
+                             client_factory=factory, decrypt=decrypt, sleep=BlockingSleep())
     assert await runtime.start() == [first.channel.id, second.id]
-    await eventually(lambda: len(factory.clients) == 2
-                     and all(c.connected for c in factory.clients))
+    await connections.reach(2)              # both statuses saved before stop() cancels
+    assert len(factory.clients) == 2 and all(c.connected for c in factory.clients)
     assert runtime.client(first.channel.id) is not runtime.client(second.id)
     await runtime.stop()
 
