@@ -21,7 +21,13 @@ from sim.adapters.broker.http import (
     usage_of,
 )
 from sim.adapters.broker.models import BrokerModelCatalog
-from sim.adapters.broker.routing import ChatRouting, Route, chat_routes, falls_back
+from sim.adapters.broker.routing import (
+    ChatRouting,
+    Route,
+    chat_routes,
+    falls_back,
+    is_access_denial,
+)
 from sim.adapters.broker.tier import with_tier
 from sim.adapters.broker.waiter import JobTimeout
 from sim.ports import AUTO_TIER, ChatMessage, ChatResult, ModelInfo, PortError
@@ -66,15 +72,28 @@ class BrokerLlm:
             raise PortError("chat: no messages")
         routes = chat_routes(model, messages, json_schema, self.routing)
         for index, route in enumerate(routes):
+            what = f"chat {route.capability}"
+            start = self.http.clock()
             try:
                 outcome = await self._submit(route, messages=messages, json_schema=json_schema,
                                              max_tokens=max_tokens, label=label,
                                              key_tier=key_tier)
             except PortError as exc:
+                if is_access_denial(exc):
+                    log.error("chat %s: %s %s refused access (HTTP 403), not sent to another "
+                              "route: %s", label or "-", route.capability,
+                              route.model or "(chain)", exc)
+                    raise
                 if index == len(routes) - 1 or not falls_back(exc):
                     raise
-                if isinstance(exc, JobTimeout):     # nobody will read it: do not let it run
-                    await self.http.cancel(exc.job_id, what=f"chat {route.capability}")
+                if isinstance(exc, JobTimeout):
+                    # Its real state first: a finished job is the answer, a running one is
+                    # stopped (and the stop confirmed) before another route may run.
+                    data = await self.http.settle(exc.job_id, what=what)
+                    if data is not None:
+                        outcome = JobOutcome(job_id=exc.job_id, data=data,
+                                             latency_ms=self.http.elapsed_ms(start))
+                        return self._result(outcome, route=route, model=model, attempt=index)
                 nxt = routes[index + 1]
                 log.warning("chat %s: %s %s failed, falling back to %s %s: %s", label or "-",
                             route.capability, route.model or "(chain)", nxt.capability,

@@ -21,7 +21,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from sim.adapters.broker.blocks import has_attachments, pick_capability
-from sim.adapters.broker.http import BrokerHttpError, is_subscription_model
+from sim.adapters.broker.http import (
+    BrokerHttpError,
+    CancelUnconfirmed,
+    is_subscription_model,
+)
 from sim.config import Settings
 from sim.ports import ChatMessage, PortError
 
@@ -30,6 +34,13 @@ STRUCTURED = "structured"
 CHAT_SMART = "chat:smart"
 # The request itself is wrong (body, size, schema, key): every other route would refuse it too.
 NO_FALLBACK_STATUS = frozenset({400, 401, 413, 422})
+FORBIDDEN = 403
+# The 403s the Broker gives the project key itself for one route (a missing scope, a model or
+# account its policy does not allow): another route asks for something else and may pass. Any
+# other 403 refuses access to the data or the project: those data must not go elsewhere.
+KEY_SCOPE_DETAIL = "project lacks scope:"
+KEY_POLICY_ERRORS = frozenset({"model_not_allowed", "account_not_allowed",
+                               "agent_policy_missing", "agent_project_not_allowed"})
 
 
 @dataclass(frozen=True)
@@ -100,8 +111,26 @@ def dedupe(routes: list[Route]) -> list[Route]:
     return out
 
 
+def is_key_scope_denial(exc: BrokerHttpError) -> bool:
+    """A 403 about the project key's scope or policy for this route, read from the Broker's own
+    body fields only (never from free text that may echo the request)."""
+    payload = exc.payload if isinstance(exc.payload, dict) else {}
+    detail, error = payload.get("detail"), payload.get("error")
+    return ((isinstance(detail, str) and detail.startswith(KEY_SCOPE_DETAIL))
+            or (isinstance(error, str) and error in KEY_POLICY_ERRORS))
+
+
+def is_access_denial(exc: PortError) -> bool:
+    """A 403 that refuses access to the data or the project (not the key's scope): stop."""
+    return (isinstance(exc, BrokerHttpError) and exc.status == FORBIDDEN
+            and not is_key_scope_denial(exc))
+
+
 def falls_back(exc: PortError) -> bool:
     """Whether the next route may answer where this one failed: any provider-side failure
-    (a failed job, quota or budget, 403/404/429/5xx, a job still waiting after its budget),
-    but not a request the Broker refuses for what it is."""
+    (a failed job, quota or budget, 404/429/5xx, a 403 on the key's scope, a job past its
+    budget that is confirmed stopped), but not a request the Broker refuses for what it is,
+    an access denial or a job that may still be running."""
+    if isinstance(exc, CancelUnconfirmed) or is_access_denial(exc):
+        return False
     return not (isinstance(exc, BrokerHttpError) and exc.status in NO_FALLBACK_STATUS)

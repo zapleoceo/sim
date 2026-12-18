@@ -52,6 +52,8 @@ RETRYABLE_JOB_CODES = frozenset({"worker_restarted", "capacity_busy", "auth_refr
 # A spent daily / monthly / lifetime allowance: retrying before the reset only burns attempts.
 BUDGET_MARKERS = ("budget cap reached", "request_cap_exhausted")
 FAILED_JOB_STATES = frozenset({"error", "cancelled", "unknown"})
+# How long a cancelled running job may take to reach its end before the stop counts as unconfirmed.
+CANCEL_CONFIRM_S = 30.0
 # Replayed failed jobs one submit walks past (next_key) before it gives the last error up.
 MAX_KEY_HOPS = 8
 REPLAY_HEADER = "Idempotent-Replay"
@@ -115,13 +117,28 @@ def http_error(what: str, exc: httpx.HTTPError) -> BrokerHttpError:
                            retryable=True)
 
 
+class JobFailed(PortError):
+    """The Broker reports the job itself as ended without an answer (error / cancelled /
+    unknown): it runs no more."""
+
+
+class CancelUnconfirmed(PortError):
+    """A job past its budget that may still run: neither its answer nor its stop could be
+    confirmed. Another route now could do (and bill) the same work twice, so the call stops
+    here; a retry of the call re-attaches to this job by its Idempotency-Key."""
+
+    def __init__(self, message: str, *, job_id: str) -> None:
+        super().__init__(message, retryable=True)
+        self.job_id = job_id
+
+
 def job_error(what: str, job_id: str, data: Mapping[str, Any]) -> PortError:
     status = str(data.get("status") or "error")
     code = str(data.get("error_code") or "")
     text = str(data.get("error") or "")[:ERROR_TEXT_LIMIT]
     retryable = code in RETRYABLE_JOB_CODES and not is_budget_error(text)
     reason = f"{code}: {text}" if code and text else (code or text or "no reason given")
-    return PortError(f"{what} job {job_id} {status}: {reason}", retryable=retryable)
+    return JobFailed(f"{what} job {job_id} {status}: {reason}", retryable=retryable)
 
 
 def as_float(value: Any) -> float | None:
@@ -339,12 +356,39 @@ class BrokerHttp:
                     or response.headers.get(REPLAY_HEADER, "").lower() == "true")
         return self.decode(response, what=what), replayed
 
-    async def cancel(self, job_id: str, *, what: str) -> None:
-        """Best effort: ask the Broker to drop a job nobody waits for any more."""
+    async def settle(self, job_id: str, *, what: str,
+                     confirm_s: float = CANCEL_CONFIRM_S) -> dict[str, Any] | None:
+        """A job past its budget, before the caller moves on: its real state at the Broker
+        decides, so the same work is never run (and billed) twice.
+
+        Done -> its answer. Ended without one -> None (nothing runs: another route may go).
+        Still pending / running -> cancel it and confirm the stop: `cancelled` -> None; a job
+        that finished while being cancelled -> its answer; `cancel_requested` -> poll it up to
+        `confirm_s` for its end. Any state that cannot be confirmed raises CancelUnconfirmed."""
+        path = f"/v1/jobs/{job_id}"
         try:
-            await self.json("POST", f"/v1/jobs/{job_id}/cancel", what=f"{what} cancel")
+            data = await self.json("GET", path, what=what)
+            status = str(data.get("status") or "pending")
+            if status == "done":
+                return data
+            if status in FAILED_JOB_STATES:
+                return None
+            answer = await self.json("POST", f"{path}/cancel", what=f"{what} cancel")
         except PortError as exc:
-            log.warning("%s: could not cancel job %s: %s", what, job_id, exc)
+            raise CancelUnconfirmed(f"{what} job {job_id}: state unknown after its budget, "
+                                    f"not cancelled: {exc}", job_id=job_id) from exc
+        if str(answer.get("state") or "") == "cancelled":
+            return None
+        # cancel_requested (a running job stops at its next boundary) or already_terminal
+        # (it ended first, maybe done): wait for the end it reports.
+        try:
+            return await self.poll({"job_id": job_id, "status": "running", "poll_url": path},
+                                   what=what, budget_s=confirm_s)
+        except JobFailed:
+            return None
+        except PortError as exc:
+            raise CancelUnconfirmed(f"{what} job {job_id}: cancel not confirmed after "
+                                    f"{confirm_s:g}s: {exc}", job_id=job_id) from exc
 
     async def poll(self, job: Mapping[str, Any], *, what: str, budget_s: float,
                    default_path: str | None = None) -> dict[str, Any]:
@@ -379,9 +423,9 @@ class BrokerHttp:
                 errors += 1
                 log.warning("%s poll error %d/%d job=%s: %s", what, errors, POLL_MAX_ERRORS,
                             job_id, exc)
-                if errors > POLL_MAX_ERRORS:
-                    raise PortError(f"{what} job {job_id}: {errors} poll errors in a row: {exc}",
-                                    retryable=True) from exc
+                if errors > POLL_MAX_ERRORS:      # the job's state is unknown, as on a timeout
+                    raise JobTimeout(f"{what} job {job_id}: {errors} poll errors in a row: {exc}",
+                                     job_id=job_id) from exc
             else:
                 errors = 0
                 status = str(data.get("status") or "pending")

@@ -6,11 +6,17 @@ import pytest
 import respx
 
 from sim.adapters.broker.chat import BrokerLlm
-from sim.adapters.broker.http import BrokerHttp, BrokerHttpError
-from sim.adapters.broker.routing import ChatRouting, Route, chat_routes, falls_back
+from sim.adapters.broker.http import BrokerHttp, BrokerHttpError, CancelUnconfirmed
+from sim.adapters.broker.routing import (
+    ChatRouting,
+    Route,
+    chat_routes,
+    falls_back,
+    is_access_denial,
+)
 from sim.config import Settings
 from sim.ports import ChatMessage, ChatPart, PortError
-from tests.adapters.helpers import done, failed, pending, sent_json, submitted
+from tests.adapters.helpers import FakeTime, done, failed, pending, sent_json, submitted
 
 SCHEMA = {"type": "object", "properties": {"facts": {"type": "array"}}}
 TEXT = [ChatMessage(role="user", parts=[ChatPart(text="hi")])]
@@ -50,9 +56,27 @@ def test_fallback_off_keeps_only_the_first_route() -> None:
 def test_request_errors_do_not_fall_back() -> None:
     for status in (400, 401, 413, 422):
         assert not falls_back(BrokerHttpError("x", retryable=False, status=status))
-    for status in (403, 404, 429, 503):
+    for status in (404, 429, 503):
         assert falls_back(BrokerHttpError("x", retryable=status >= 429, status=status))
     assert falls_back(PortError("chat job 7 error: quota_exhausted"))
+    assert not falls_back(CancelUnconfirmed("x", job_id="7"))
+
+
+def forbidden(payload: object) -> BrokerHttpError:
+    return BrokerHttpError("x", retryable=False, status=403, payload=payload)
+
+
+def test_403_on_the_key_scope_falls_back_but_access_denial_stops() -> None:
+    for payload in ({"detail": "project lacks scope: llm:vision"},
+                    {"error": "model_not_allowed"}, {"error": "account_not_allowed"}):
+        assert falls_back(forbidden(payload))
+        assert not is_access_denial(forbidden(payload))
+    # Data or project access refused, or a 403 that does not say why: never another provider.
+    for payload in ({"detail": "access to this project's data is denied"},
+                    {"detail": "Not permitted"}, {"error": "permission_denied"},
+                    {"detail": "x project lacks scope: llm:vision"}, None, "forbidden"):
+        assert is_access_denial(forbidden(payload))
+        assert not falls_back(forbidden(payload))
 
 
 def test_settings_build_routing() -> None:
@@ -142,3 +166,130 @@ async def test_last_route_error_is_raised(http: BrokerHttp, broker: respx.MockRo
     with pytest.raises(PortError, match="job 8") as info:
         await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
     assert info.value.retryable is True
+
+
+class SlowJob:
+    """Job 7 at a fake Broker: running past its budget until cancelled; `on_cancel` is the
+    cancel answer and `after_cancel` what a poll reports from then on."""
+
+    def __init__(self, broker: respx.MockRouter, *, on_cancel: dict[str, object] | None,
+                 after_cancel: httpx.Response, before_cancel: httpx.Response | None = None,
+                 ) -> None:
+        self.cancelled = False
+        self.before_cancel = before_cancel or pending(7, poll_after_s=10)
+        self.after_cancel = after_cancel
+        self.on_cancel = on_cancel
+        self.get = broker.get("/v1/jobs/7").mock(side_effect=self.poll)
+        self.cancel = broker.post("/v1/jobs/7/cancel").mock(side_effect=self.cancelling)
+
+    def poll(self, request: httpx.Request) -> httpx.Response:
+        return self.after_cancel if self.cancelled else self.before_cancel
+
+    def cancelling(self, request: httpx.Request) -> httpx.Response:
+        if self.on_cancel is None:      # the cancel request itself fails
+            return httpx.Response(500, json={"detail": "db down"})
+        self.cancelled = True
+        return httpx.Response(200, json=self.on_cancel)
+
+
+async def test_job_done_after_its_budget_is_the_answer(
+        http: BrokerHttp, broker: respx.MockRouter, fake_time: FakeTime) -> None:
+    """The budget ran out just as the job finished: its answer is taken, nothing else runs."""
+    post = broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8)])
+    late: list[float] = []
+
+    def poll(request: httpx.Request) -> httpx.Response:
+        # The last poll inside the budget (subscription_budget_s=120) still sees it running;
+        # the check right after the timeout sees it done.
+        if fake_time.now >= 1000.0 + 120.0:
+            late.append(fake_time.now)
+        return done(7, text="late", cost_usd=0.01) if len(late) > 1 else pending(7, 10)
+
+    broker.get("/v1/jobs/7").mock(side_effect=poll)
+    cancel = broker.post("/v1/jobs/7/cancel").mock(return_value=httpx.Response(200, json={}))
+    result = await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
+    assert (result.text, result.usage.job_id, result.usage.cost_usd) == ("late", "7", 0.01)
+    assert "sim_fallback" not in result.raw
+    assert cancel.call_count == 0
+    assert post.call_count == 1                 # no second job, no second charge
+
+
+async def test_cancel_race_job_finishes_at_the_cancel(
+        http: BrokerHttp, broker: respx.MockRouter) -> None:
+    """Cancel lands as the job finishes (already_terminal, done): its answer is taken and the
+    fallback route is never called."""
+    post = broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8)])
+    job = SlowJob(broker, on_cancel={"job_id": 7, "state": "already_terminal",
+                                     "status": "done"},
+                  after_cancel=done(7, text="raced", cost_usd=0.02))
+    result = await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
+    assert (result.text, result.usage.job_id) == ("raced", "7")
+    assert job.cancel.call_count == 1
+    assert post.call_count == 1                 # no second job, no second charge
+
+
+async def test_cancel_requested_job_that_still_finishes_is_the_answer(
+        http: BrokerHttp, broker: respx.MockRouter) -> None:
+    post = broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8)])
+    SlowJob(broker, on_cancel={"job_id": 7, "state": "cancel_requested", "status": "running"},
+            after_cancel=done(7, text="finished anyway"))
+    result = await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
+    assert result.text == "finished anyway"
+    assert post.call_count == 1
+
+
+async def test_confirmed_cancel_then_fallback(http: BrokerHttp,
+                                              broker: respx.MockRouter) -> None:
+    post = broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8)])
+    SlowJob(broker, on_cancel={"job_id": 7, "state": "cancel_requested", "status": "running"},
+            after_cancel=httpx.Response(200, json={"job_id": 7, "status": "cancelled"}))
+    broker.get("/v1/jobs/8").mock(return_value=done(8, text="ok"))
+    result = await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
+    assert result.text == "ok"
+    assert result.raw["sim_fallback"]["attempt"] == 1
+    assert post.call_count == 2
+
+
+async def test_unconfirmed_cancel_stops_the_call(http: BrokerHttp,
+                                                 broker: respx.MockRouter) -> None:
+    """Still running after the cancel's confirm budget: no second route (it would pay twice)."""
+    post = broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8)])
+    SlowJob(broker, on_cancel={"job_id": 7, "state": "cancel_requested", "status": "running"},
+            after_cancel=httpx.Response(200, json={"job_id": 7, "status": "running",
+                                                   "poll_after_s": 5}))
+    with pytest.raises(CancelUnconfirmed) as info:
+        await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
+    assert info.value.job_id == "7"
+    assert post.call_count == 1
+
+
+async def test_failed_cancel_request_stops_the_call(http: BrokerHttp,
+                                                    broker: respx.MockRouter) -> None:
+    post = broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8)])
+    SlowJob(broker, on_cancel=None, after_cancel=pending(7, poll_after_s=10))
+    with pytest.raises(CancelUnconfirmed):
+        await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
+    assert post.call_count == 1
+
+
+async def test_key_scope_403_falls_back_to_the_chain(http: BrokerHttp,
+                                                     broker: respx.MockRouter) -> None:
+    post = broker.post("/v1/jobs").mock(side_effect=[
+        httpx.Response(403, json={"error": "model_not_allowed"}), submitted(8)])
+    broker.get("/v1/jobs/8").mock(return_value=done(8, text="ok"))
+    result = await BrokerLlm(http, routing=ON).chat(model="gemini/flash", messages=TEXT)
+    assert result.text == "ok"
+    assert "model" not in sent_json(post, 1)
+
+
+async def test_data_access_403_is_not_sent_elsewhere(
+        http: BrokerHttp, broker: respx.MockRouter, caplog: pytest.LogCaptureFixture) -> None:
+    post = broker.post("/v1/jobs").mock(side_effect=[
+        httpx.Response(403, json={"detail": "access to this project's data is denied"}),
+        submitted(8)])
+    with pytest.raises(BrokerHttpError) as info:
+        await BrokerLlm(http, routing=ON).chat(model="gemini/flash", messages=TEXT,
+                                               label="memory")
+    assert info.value.status == 403
+    assert post.call_count == 1                 # the same data went to no other route
+    assert "refused access (HTTP 403), not sent to another route" in caplog.text
