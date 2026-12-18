@@ -14,10 +14,16 @@ from sim.adapters.broker.blocks import (
     response_format,
     workflow_tag,
 )
-from sim.adapters.broker.http import BrokerHttp, JobOutcome, is_subscription_model, usage_of
+from sim.adapters.broker.http import (
+    BrokerHttp,
+    JobOutcome,
+    is_subscription_model,
+    usage_of,
+)
 from sim.adapters.broker.models import BrokerModelCatalog
 from sim.adapters.broker.routing import ChatRouting, Route, chat_routes, falls_back
 from sim.adapters.broker.tier import with_tier
+from sim.adapters.broker.waiter import JobTimeout
 from sim.ports import AUTO_TIER, ChatMessage, ChatResult, ModelInfo, PortError
 
 log = logging.getLogger(__name__)
@@ -67,6 +73,8 @@ class BrokerLlm:
             except PortError as exc:
                 if index == len(routes) - 1 or not falls_back(exc):
                     raise
+                if isinstance(exc, JobTimeout):     # nobody will read it: do not let it run
+                    await self.http.cancel(exc.job_id, what=f"chat {route.capability}")
                 nxt = routes[index + 1]
                 log.warning("chat %s: %s %s failed, falling back to %s %s: %s", label or "-",
                             route.capability, route.model or "(chain)", nxt.capability,

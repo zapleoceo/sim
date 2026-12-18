@@ -31,6 +31,15 @@ RETRY_AFTER_ERRORS_S = 60.0     # after repeated failures, poll jobs for this lo
 UNAVAILABLE_STATUS = frozenset({404, 405})
 
 
+class JobTimeout(PortError):
+    """A job still not done after the poll budget (retryable); `job_id` lets the caller cancel
+    it when it moves on to another route."""
+
+    def __init__(self, message: str, *, job_id: str) -> None:
+        super().__init__(message, retryable=True)
+        self.job_id = job_id
+
+
 class WaiterUnavailable(Exception):
     """The Broker has no batch wait endpoint: poll this job instead."""
 
@@ -76,8 +85,8 @@ class JobWaiter:
         try:
             return await asyncio.wait_for(asyncio.shield(future), budget_s)
         except TimeoutError as exc:
-            raise PortError(f"{what} job {job_id} still pending after {budget_s:g}s",
-                            retryable=True) from exc
+            raise JobTimeout(f"{what} job {job_id} still pending after {budget_s:g}s",
+                             job_id=job_id) from exc
         finally:
             self._forget(job_id, future)
 

@@ -22,7 +22,13 @@ from typing import Any
 import httpx
 
 from sim.adapters.broker import idempotency
-from sim.adapters.broker.waiter import WAIT_PATH, JobWaiter, WaiterUnavailable, wait_timeout
+from sim.adapters.broker.waiter import (
+    WAIT_PATH,
+    JobTimeout,
+    JobWaiter,
+    WaiterUnavailable,
+    wait_timeout,
+)
 from sim.call_scope import current_scope
 from sim.config import Settings
 from sim.ports import PortError, Usage
@@ -333,6 +339,13 @@ class BrokerHttp:
                     or response.headers.get(REPLAY_HEADER, "").lower() == "true")
         return self.decode(response, what=what), replayed
 
+    async def cancel(self, job_id: str, *, what: str) -> None:
+        """Best effort: ask the Broker to drop a job nobody waits for any more."""
+        try:
+            await self.json("POST", f"/v1/jobs/{job_id}/cancel", what=f"{what} cancel")
+        except PortError as exc:
+            log.warning("%s: could not cancel job %s: %s", what, job_id, exc)
+
     async def poll(self, job: Mapping[str, Any], *, what: str, budget_s: float,
                    default_path: str | None = None) -> dict[str, Any]:
         """Poll a submitted job (its `poll_url`, else `default_path`, else `/v1/jobs/{id}`) until
@@ -378,5 +391,5 @@ class BrokerHttp:
                     raise job_error(what, job_id, data)
                 wait = as_float(data.get("poll_after_s")) or wait
             if self.clock() >= deadline:
-                raise PortError(f"{what} job {job_id} still {status} after {budget_s:g}s",
-                                retryable=True)
+                raise JobTimeout(f"{what} job {job_id} still {status} after {budget_s:g}s",
+                                 job_id=job_id)

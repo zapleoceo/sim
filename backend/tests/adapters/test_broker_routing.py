@@ -89,8 +89,11 @@ async def test_stuck_subscription_gives_way_after_its_budget(
     broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8)])
     broker.get("/v1/jobs/7").mock(return_value=pending(7, poll_after_s=10))
     broker.get("/v1/jobs/8").mock(return_value=done(8, text="ok"))
+    cancel = broker.post("/v1/jobs/7/cancel").mock(return_value=httpx.Response(
+        200, json={"job_id": 7, "state": "cancelled"}))
     result = await BrokerLlm(http, routing=ON).chat(model=CODEX, messages=TEXT)
     assert result.text == "ok"
+    assert cancel.call_count == 1               # the abandoned subscription job is dropped
 
 
 async def test_pinned_api_model_down_answers_from_the_chain(
