@@ -1,6 +1,6 @@
 """LlmPort over the Broker job API: `POST /v1/jobs?capability=...`, then the poll. One call tries
-its routes in order (routing.py): the persona's pinned model first, then the Broker's own chain
-without the pin, so one spent provider or subscription does not fail the call. The catalog half
+its routes in order (routing.py): the persona's pinned model, and after it only the fallback
+directions the configuration names (none by default). The catalog half
 of the port (`list_models`) is delegated to `BrokerModelCatalog`."""
 from __future__ import annotations
 

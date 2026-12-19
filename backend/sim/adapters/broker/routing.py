@@ -1,21 +1,23 @@
 """Which Broker routes one chat call tries, in order (docs/broker.md, «Маршруты и фолбэк»).
 
-A route is a capability, an optional model pin and an optional queue. The first route keeps what
-the persona chose; the next ones drop the pin, so the Broker walks its own chain with key
-rotation (another key, another model, another provider). A call never falls over because one
-provider or one subscription ran out:
+A route is a capability, an optional model pin and an optional queue. The first route is what
+the persona chose (its pinned model). By default it is the only one: SIM data go only where the
+persona sends them. Further routes exist only where the owner allowed them by name:
 
-- text with a subscription pin (codex-sub/, claude-sub/): with `text_lane` set (`chat:batch`,
-  AIbroker#267) the call goes straight to that lane without a pin — the Broker rotates the
-  subscriptions, then free Gemini, then paid Gemini. Without it: the pin first (on the shorter
-  `subscription_budget_s`), then the unpinned API lane;
-- text with an API pin: the pin, then the same capability without the pin;
-- files attached: `vision` with the pin, then `vision` without it.
+- `text_fallback` (SIM_BROKER_TEXT_FALLBACK) for text, `files_fallback`
+  (SIM_BROKER_FILES_FALLBACK) for calls with files: a comma list of directions, tried in order
+  after the pin fails. `provider/model` sends to that model only (so to that provider only);
+  `chain:<capability>` sends to the Broker's own chain of that capability without a pin (every
+  provider in it). The Broker cannot narrow its chain to some providers, so a bare provider name
+  is not a direction and is ignored;
+- `text_lane` (SIM_BROKER_TEXT_LANE, e.g. `chat:batch` of AIbroker#267): subscription-pinned
+  text goes to that lane without the pin instead (the Broker rotates the subscriptions there).
 
 A JSON schema goes with every route. Switching to the Broker's queues (`queue=`) is
 `text_queue` — configuration, not code."""
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -31,9 +33,8 @@ from sim.adapters.broker.waiter import JobTimeout
 from sim.config import Settings
 from sim.ports import ChatMessage, PortError
 
-VISION = "vision"
-STRUCTURED = "structured"
-CHAT_SMART = "chat:smart"
+log = logging.getLogger(__name__)
+
 # Rotation is only for a confirmed failure of an available provider. The HTTP answers that
 # mean one: the Broker throttled or the providers behind it are down (408/425/429/5xx), never
 # a request, access or configuration refusal (other 4xx) and never a lost answer (no status).
@@ -59,48 +60,88 @@ class Route:
         return bool(self.model)
 
 
+CHAIN_PREFIX = "chain:"
+
+
+@dataclass(frozen=True)
+class Direction:
+    """One allowed fallback direction: a pinned model, or the Broker's chain of a capability."""
+
+    model: str = ""                     # "provider/model": that model (provider) only
+    chain: str = ""                     # capability: the Broker's whole chain, no pin
+
+
+def parse_directions(raw: str, *, setting: str) -> tuple[Direction, ...]:
+    """`provider/model, chain:<capability>, ...` -> directions, in order. Anything else (a bare
+    provider name, an empty chain) cannot be held to by the Broker and is left out."""
+    out: list[Direction] = []
+    for item in (part.strip() for part in raw.split(",")):
+        if not item:
+            continue
+        if item.startswith(CHAIN_PREFIX) and item[len(CHAIN_PREFIX):].strip():
+            out.append(Direction(chain=item[len(CHAIN_PREFIX):].strip()))
+        elif "/" in item and not item.startswith(CHAIN_PREFIX):
+            out.append(Direction(model=item))
+        else:
+            log.warning("%s: %r is not a direction (provider/model or chain:<capability>), "
+                        "left out", setting, item)
+    return tuple(out)
+
+
 @dataclass(frozen=True)
 class ChatRouting:
-    """The routing configuration of `BrokerLlm` (Settings: SIM_BROKER_CHAT_*)."""
+    """The routing configuration of `BrokerLlm` (Settings: SIM_BROKER_*). The default is the
+    pinned model only: no fallback anywhere."""
 
-    fallback: bool = False              # off = only the first route (the old behaviour)
+    text_fallback: tuple[Direction, ...] = ()    # after a failed text pin, in order
+    files_fallback: tuple[Direction, ...] = ()   # after a failed pin of a call with files
     text_lane: str = ""                 # e.g. "chat:batch": subscription-pinned text goes there
     text_queue: str = ""                # Broker queue for text calls (B1), "" = none
     subscription_budget_s: float | None = None   # wait for a pinned subscription before moving on
 
     @classmethod
     def from_settings(cls, settings: Settings) -> ChatRouting:
-        return cls(fallback=settings.broker_chat_fallback,
-                   text_lane=settings.broker_text_lane.strip(),
-                   text_queue=settings.broker_text_queue.strip(),
-                   subscription_budget_s=settings.broker_subscription_budget_s or None)
+        return cls(
+            text_fallback=parse_directions(settings.broker_text_fallback,
+                                           setting="SIM_BROKER_TEXT_FALLBACK"),
+            files_fallback=parse_directions(settings.broker_files_fallback,
+                                            setting="SIM_BROKER_FILES_FALLBACK"),
+            text_lane=settings.broker_text_lane.strip(),
+            text_queue=settings.broker_text_queue.strip(),
+            subscription_budget_s=settings.broker_subscription_budget_s or None)
 
 
-def api_capability(json_schema: dict[str, Any] | None) -> str:
-    return STRUCTURED if json_schema is not None else CHAT_SMART
+def fallback_route(direction: Direction, *, messages: Sequence[ChatMessage],
+                   json_schema: dict[str, Any] | None, queue: str) -> Route:
+    if direction.chain:
+        return Route(direction.chain, queue=queue)
+    # A pinned model takes no queue (the Broker refuses both together).
+    return Route(pick_capability(direction.model, messages, json_schema), direction.model)
 
 
 def chat_routes(model: str, messages: Sequence[ChatMessage],
                 json_schema: dict[str, Any] | None, routing: ChatRouting) -> list[Route]:
-    """The routes of one call, first one first. Without `routing.fallback` only the first."""
+    """The routes of one call, first one first: the persona's pin, then only the directions
+    the configuration names (none by default)."""
     first = pick_capability(model, messages, json_schema)     # the persona's own choice
     if has_attachments(messages):
-        routes = [Route(first, model), Route(VISION)]
-    elif is_subscription_model(model):
-        queue = routing.text_queue
-        if routing.text_lane:
-            routes = [Route(routing.text_lane, queue=queue)]
-        else:
-            routes = [Route(first, model, budget_s=routing.subscription_budget_s),
-                      Route(api_capability(json_schema), queue=queue)]
+        directions = routing.files_fallback
+        primary = Route(first, model)
+        queue = ""
     else:
-        routes = [Route(first, model, queue=routing.text_queue),
-                  Route(first, queue=routing.text_queue)]
-    if not routing.fallback:
-        first = routes[0]
-        # Without fallback a subscription pin waits its usual (media) budget, as before.
-        return [Route(first.capability, first.model, first.queue)]
-    return dedupe(routes)
+        directions = routing.text_fallback
+        queue = routing.text_queue
+        if is_subscription_model(model):
+            if routing.text_lane:
+                return [Route(routing.text_lane, queue=queue)]
+            # A pin with somewhere to go waits the shorter budget; alone, its usual one.
+            primary = Route(first, model,
+                            budget_s=routing.subscription_budget_s if directions else None)
+        else:
+            primary = Route(first, model, queue=queue)
+    return dedupe([primary, *(fallback_route(direction, messages=messages,
+                                             json_schema=json_schema, queue=queue)
+                              for direction in directions)])
 
 
 def dedupe(routes: list[Route]) -> list[Route]:

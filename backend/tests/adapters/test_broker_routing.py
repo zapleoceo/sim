@@ -1,4 +1,5 @@
-"""Chat routes and fallback (routing.py): a spent provider or subscription does not fail a call."""
+"""Chat routes and fallback (routing.py): the pinned model only by default; a spent provider
+or subscription falls back only to the directions the configuration names."""
 from __future__ import annotations
 
 import httpx
@@ -9,6 +10,7 @@ from sim.adapters.broker.chat import BrokerLlm
 from sim.adapters.broker.http import BrokerHttp, BrokerHttpError, CancelUnconfirmed, JobFailed
 from sim.adapters.broker.routing import (
     ChatRouting,
+    Direction,
     Route,
     chat_routes,
     falls_back,
@@ -26,33 +28,87 @@ PHOTO = [ChatMessage(role="user", parts=[ChatPart(text="what"),
                                          ChatPart(data=b"jpg", mime="image/jpeg")])]
 CODEX = "codex-sub/gpt-6.1-sol"
 QUOTA = "quota_exhausted: You've hit your usage limit."
-ON = ChatRouting(fallback=True, subscription_budget_s=120.0)
+# An explicit allowlist: text may go on to the Broker's `structured` chain, files to `vision`.
+ON = ChatRouting(text_fallback=(Direction(chain="structured"),),
+                 files_fallback=(Direction(chain="vision"),), subscription_budget_s=120.0)
 
 
-def test_subscription_text_pin_then_api_lane() -> None:
+@pytest.mark.parametrize("model", ["", CODEX, "gemini/gemini-3.5-flash"])
+def test_default_is_the_pinned_model_only(model: str) -> None:
+    """No routing env: text and files go where the persona pins them and nowhere else."""
+    routing = ChatRouting.from_settings(Settings())
+    assert (routing.text_fallback, routing.files_fallback, routing.text_lane) == ((), (), "")
+    for messages, schema in ((TEXT, SCHEMA), (TEXT, None), (PHOTO, None)):
+        routes = chat_routes(model, messages, schema, routing)
+        assert len(routes) == 1
+        assert routes[0].model == model         # no unpinned route unless it was unpinned
+        assert routes[0].budget_s is None       # a subscription waits its usual budget
+
+
+@pytest.mark.parametrize("messages", [TEXT, PHOTO], ids=["text", "files"])
+async def test_default_env_sends_no_second_route_for_text_or_files(
+        http: BrokerHttp, broker: respx.MockRouter, messages: list[ChatMessage]) -> None:
+    routing = ChatRouting.from_settings(Settings())
+    post = broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8)])
+    broker.get("/v1/jobs/7").mock(return_value=failed(7, error=QUOTA))
+    with pytest.raises(JobFailed):
+        await BrokerLlm(http, routing=routing).chat(model=CODEX, messages=messages)
+    assert post.call_count == 1                 # the pin only
+    assert sent_json(post, 0)["model"] == CODEX
+
+
+def test_settings_name_the_directions() -> None:
+    routing = ChatRouting.from_settings(Settings(
+        broker_text_fallback=" gemini/gemini-3.5-flash , chain:structured, gemini, chain: ",
+        broker_files_fallback="gemini/gemini-3.5-flash",
+        broker_text_lane=" chat:batch ", broker_text_queue="", broker_subscription_budget_s=0))
+    assert routing == ChatRouting(
+        text_fallback=(Direction(model="gemini/gemini-3.5-flash"), Direction(chain="structured")),
+        files_fallback=(Direction(model="gemini/gemini-3.5-flash"),),
+        text_lane="chat:batch", subscription_budget_s=None)   # bare "gemini" is no direction
+
+
+def test_allowlist_routes_only_to_the_listed_directions() -> None:
+    routing = ChatRouting(text_fallback=(Direction(model="gemini/gemini-3.5-flash"),),
+                          files_fallback=(Direction(model="gemini/gemini-3.5-flash-lite"),),
+                          subscription_budget_s=120.0)
+    assert chat_routes(CODEX, TEXT, SCHEMA, routing) == [
+        Route("chat:smart", CODEX, budget_s=120.0),
+        Route("structured", "gemini/gemini-3.5-flash")]
+    assert chat_routes("deepseek/chat", TEXT, None, routing) == [
+        Route("chat:smart", "deepseek/chat"), Route("chat:smart", "gemini/gemini-3.5-flash")]
+    assert chat_routes(CODEX, PHOTO, None, routing) == [
+        Route("vision", CODEX), Route("vision", "gemini/gemini-3.5-flash-lite")]
+    # Text directions never apply to files, nor files directions to text.
+    text_only = ChatRouting(text_fallback=(Direction(model="gemini/gemini-3.5-flash"),))
+    assert chat_routes(CODEX, PHOTO, None, text_only) == [Route("vision", CODEX)]
+
+
+async def test_allowlisted_fallback_goes_to_the_listed_provider_only(
+        http: BrokerHttp, broker: respx.MockRouter) -> None:
+    routing = ChatRouting(files_fallback=(Direction(model="gemini/gemini-3.5-flash-lite"),))
+    post = broker.post("/v1/jobs").mock(side_effect=[submitted(7), submitted(8), submitted(9)])
+    broker.get("/v1/jobs/7").mock(return_value=failed(7, error=QUOTA))
+    broker.get("/v1/jobs/8").mock(return_value=failed(8, error="no provider",
+                                                      error_code="capacity_busy"))
+    with pytest.raises(JobFailed, match="job 8"):
+        await BrokerLlm(http, routing=routing).chat(model=CODEX, messages=PHOTO)
+    assert post.call_count == 2                 # the pin, the one listed model; no chain
+    assert [sent_json(post, i).get("model") for i in range(2)] == [
+        CODEX, "gemini/gemini-3.5-flash-lite"]
+    assert post.calls[1].request.url.params["capability"] == "vision"
+
+
+def test_chain_direction_is_explicit() -> None:
     assert chat_routes(CODEX, TEXT, SCHEMA, ON) == [
         Route("chat:smart", CODEX, budget_s=120.0), Route("structured")]
-    assert chat_routes(CODEX, TEXT, None, ON)[1] == Route("chat:smart")
-
-
-def test_text_lane_takes_subscription_calls_unpinned() -> None:
-    routing = ChatRouting(fallback=True, text_lane="chat:batch", text_queue="sim-batch")
-    assert chat_routes(CODEX, TEXT, SCHEMA, routing) == [
-        Route("chat:batch", queue="sim-batch")]
-
-
-def test_api_pin_then_chain_and_vision_then_chain() -> None:
-    assert chat_routes("gemini/flash", TEXT, SCHEMA, ON) == [
-        Route("structured", "gemini/flash"), Route("structured")]
     assert chat_routes(CODEX, PHOTO, None, ON) == [Route("vision", CODEX), Route("vision")]
 
 
-def test_unpinned_call_is_one_route() -> None:
-    assert chat_routes("", TEXT, None, ON) == [Route("chat:smart")]
-
-
-def test_fallback_off_keeps_only_the_first_route() -> None:
-    assert chat_routes(CODEX, TEXT, SCHEMA, ChatRouting()) == [Route("chat:smart", CODEX)]
+def test_text_lane_takes_subscription_calls_unpinned() -> None:
+    routing = ChatRouting(text_lane="chat:batch", text_queue="sim-batch")
+    assert chat_routes(CODEX, TEXT, SCHEMA, routing) == [
+        Route("chat:batch", queue="sim-batch")]
 
 
 def test_only_confirmed_provider_failures_rotate() -> None:
@@ -95,13 +151,6 @@ def test_policy_denial_in_a_job_result_stops() -> None:
         assert not falls_back(denial)
     assert falls_back(JobFailed("chat job 7 error: quota_exhausted", retryable=False,
                                 code="quota_exhausted"))
-
-
-def test_settings_build_routing() -> None:
-    routing = ChatRouting.from_settings(Settings(
-        broker_text_lane=" chat:batch ", broker_text_queue="", broker_subscription_budget_s=0))
-    assert routing == ChatRouting(fallback=True, text_lane="chat:batch",
-                                  subscription_budget_s=None)
 
 
 async def test_spent_subscription_answers_from_the_api_lane(
@@ -153,7 +202,7 @@ async def test_pinned_api_model_down_answers_from_the_chain(
 
 async def test_text_lane_sends_batch_with_queue(http: BrokerHttp,
                                                 broker: respx.MockRouter) -> None:
-    routing = ChatRouting(fallback=True, text_lane="chat:batch", text_queue="sim-batch")
+    routing = ChatRouting(text_lane="chat:batch", text_queue="sim-batch")
     post = broker.post("/v1/jobs").mock(return_value=submitted())
     broker.get("/v1/jobs/7").mock(return_value=done(text="{}"))
     await BrokerLlm(http, routing=routing).chat(model=CODEX, messages=TEXT,

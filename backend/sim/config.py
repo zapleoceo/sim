@@ -35,16 +35,19 @@ class Settings(BaseSettings):
     # the defaults in sim/adapters/broker/http.py (DEFAULT_INFLIGHT).
     broker_max_inflight: dict[str, int] = Field(default_factory=dict)
     broker_video_budget_s: float = 900.0
-    # Chat routes (sim/adapters/broker/routing.py, docs/broker.md «Маршруты и фолбэк»): when the
-    # pinned model or subscription fails, the call goes on to the Broker's chain without the pin.
-    broker_chat_fallback: bool = True
+    # Chat routes (sim/adapters/broker/routing.py, docs/broker.md «Маршруты и фолбэк»): where a
+    # call may go when its pinned model fails, comma lists of `provider/model` or
+    # `chain:<capability>`, in order. Empty (default) = the pinned model only, no fallback.
+    broker_text_fallback: str = ""
+    broker_files_fallback: str = ""
     # Lane of subscription-pinned text calls, sent without the pin: "chat:batch" once
     # AIbroker#267 is deployed (the Broker rotates subscriptions → free → paid Gemini);
     # "" = the pin first, then the API lane.
     broker_text_lane: str = ""
     # Broker queue of text calls (`queue=`, B1); "" = not sent.
     broker_text_queue: str = ""
-    # How long a pinned subscription may keep a call waiting before the API lane takes it.
+    # How long a pinned subscription may keep a call waiting before a fallback direction takes
+    # it (only when SIM_BROKER_TEXT_FALLBACK names one).
     broker_subscription_budget_s: float = Field(default=600.0, ge=0)
 
     # Dashboard login: Telegram Login Widget of this bot; admins upserted from the id list.
