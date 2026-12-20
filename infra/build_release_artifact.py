@@ -1,14 +1,16 @@
-"""Build a source-pinned SIM release tar from tracked backend files and CI-built UI.
+"""Build a source-pinned SIM release tar and verify the browser files handed to deploy.
 
 Backend content = the Docker build inputs (Dockerfile, lockfile, alembic.ini, sim/, migrations/,
 scripts/); UI = frontend/dist/sim/browser, the path nginx serves (infra/nginx-sim.conf).
 
-This command runs inside the CI frontend job after its checks succeed.
+The frontend job packages the release after its checks succeed.
+The deploy job verifies the transferred browser files before contacting production.
 The separate backend/PostgreSQL job is also required for the workflow to pass.
 It never deploys or reads staging credentials.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import io
 import json
@@ -19,6 +21,7 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "release-output"
+BROWSER_PATH = Path("frontend/dist/sim/browser")
 BACKEND_FILES = {
     "backend/.dockerignore",
     "backend/Dockerfile",
@@ -61,30 +64,59 @@ def safe_file(path: Path, name: str) -> bytes:
     return data
 
 
-def main() -> None:
+def checked_source() -> tuple[str, str]:
     commit = git("rev-parse", "HEAD")
     expected = os.environ.get("EXPECTED_SOURCE_SHA", "")
     if not expected or commit != expected:
         raise RuntimeError("checkout SHA differs from requested CI source SHA")
+    return commit, git("rev-parse", "HEAD^{tree}")
+
+
+def browser_file_names(root: Path) -> list[str]:
+    browser = root / BROWSER_PATH
+    if not (browser / "index.html").is_file():
+        raise RuntimeError("CI frontend build missing")
+    return [
+        path.relative_to(root).as_posix()
+        for path in sorted(browser.rglob("*"))
+        if path.is_file() or path.is_symlink()
+    ]
+
+
+def file_entry(name: str, data: bytes) -> dict[str, str | int]:
+    return {"path": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def verify_browser_artifact(artifact: Path) -> None:
+    commit, tree = checked_source()
+    manifest = json.loads((artifact / "release-output/manifest.json").read_text(encoding="utf-8"))
+    if (manifest["source_commit"], manifest["source_tree"]) != (commit, tree):
+        raise RuntimeError("browser manifest refers to a different source revision")
+    browser_prefix = f"{BROWSER_PATH.as_posix()}/"
+    entries = [
+        entry for entry in manifest["entries"] if entry["path"].startswith(browser_prefix)
+    ]
+    names = sorted(browser_file_names(artifact))
+    if [entry["path"] for entry in entries] != names:
+        raise RuntimeError("downloaded browser file list differs from its release manifest")
+    for name, entry in zip(names, entries, strict=True):
+        if file_entry(name, safe_file(artifact / name, name)) != entry:
+            raise RuntimeError(f"downloaded browser content differs from manifest: {name}")
+    print(f"SIM browser artifact verified: commit={commit} tree={tree} files={len(names)}")
+
+
+def main() -> None:
+    commit, tree = checked_source()
     if git("status", "--porcelain", "--", "backend"):
         raise RuntimeError("tracked backend source changed after checkout")
-    tree = git("rev-parse", "HEAD^{tree}")
     tracked = subprocess.check_output(
         ["git", "ls-files", "-z", "--", "backend"], cwd=ROOT
     ).decode().split("\0")
-    names = sorted(name for name in tracked if name and allowed_backend(name))
+    names = {name for name in tracked if name and allowed_backend(name)}
     required = BACKEND_FILES - {"backend/.dockerignore"}
-    if not required <= set(names):
+    if not required <= names:
         raise RuntimeError("required backend build inputs missing")
-    browser = ROOT / "frontend/dist/sim/browser"
-    if not (browser / "index.html").is_file():
-        raise RuntimeError("CI frontend build missing")
-    names.extend(
-        path.relative_to(ROOT).as_posix()
-        for path in sorted(browser.rglob("*"))
-        if path.is_file() or path.is_symlink()
-    )
-    names = sorted(set(names))
+    names = sorted(names.union(browser_file_names(ROOT)))
     if len(names) > MAX_FILES:
         raise RuntimeError("release file count limit exceeded")
 
@@ -109,9 +141,7 @@ def main() -> None:
             info.uname = info.gname = ""
             info.mtime = 0
             tar.addfile(info, io.BytesIO(data))
-            entries.append(
-                {"path": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-            )
+            entries.append(file_entry(name, data))
 
     archive_bytes = archive.read_bytes()
     archive_sha = hashlib.sha256(archive_bytes).hexdigest()
@@ -149,4 +179,10 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--verify-browser", type=Path, metavar="ARTIFACT_DIR")
+    args = parser.parse_args()
+    if args.verify_browser is None:
+        main()
+    else:
+        verify_browser_artifact(args.verify_browser)
