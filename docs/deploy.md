@@ -187,6 +187,11 @@ Compose сам задаёт `SIM_ENV=prod`, `SIM_DATABASE_URL`, `SIM_MEDIA_DIR`,
 
 Job `deploy` запускается только после зелёных `backend` и `frontend`:
 
+Перед подключением к серверу `deploy` скачивает готовую админку из `frontend` того же
+запуска GitHub Actions. Сверяются SHA коммита, дерево Git, список файлов, размер и SHA-256
+каждого файла. Артефакт хранится в GitHub Actions один день. Если он истёк, перезапустить
+весь workflow, чтобы `frontend` подготовил артефакт заново.
+
 1. `/usr/local/bin/sim-backup.sh` — свежий бэкап базы (ротируется на сервере).
 2. Синхронизация закоммиченного дерева и собранной админки в `/var/www/sim`
    (`infra/.env` и `broker-project.json` сохраняются).
