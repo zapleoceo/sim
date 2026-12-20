@@ -140,6 +140,11 @@ Compose сам задаёт `SIM_ENV=prod`, `SIM_DATABASE_URL`, `SIM_MEDIA_DIR`,
 | `SIM_BROKER_VIDEO_BUDGET_S` | `900` | Сколько ждать генерацию видео, секунд |
 | `SIM_BROKER_BATCH_WAIT` | `true` | Одно длинное ожидание на все задания процесса (`docs/broker.md` §2a) |
 | `SIM_BROKER_MAX_INFLIGHT` | `{}` | JSON с лимитами одновременных заданий по полосам, поверх значений по умолчанию |
+| `SIM_BROKER_TEXT_FALLBACK` | — | Куда может уйти текстовый вызов после отказа закреплённой модели: `provider/model` или `chain:<capability>` через запятую; пусто — только пин, фолбэка нет. Задавать только по перечню владельца (`docs/broker.md`, «Маршруты и фолбэк») |
+| `SIM_BROKER_FILES_FALLBACK` | — | То же для вызовов с файлами; пусто — только пин |
+| `SIM_BROKER_TEXT_LANE` | — | Полоса текстовых вызовов с подпиской (`codex-sub/`, `claude-sub/`), без закрепления: `chat:batch` после деплоя AIbroker#267; пусто — сначала подписка, потом API |
+| `SIM_BROKER_TEXT_QUEUE` | — | Очередь Broker (`queue=`) для текстовых вызовов; пусто — не передаётся |
+| `SIM_BROKER_SUBSCRIPTION_BUDGET_S` | `600` | Сколько ждать закреплённую подписку, прежде чем отдать вызов направлению из `SIM_BROKER_TEXT_FALLBACK`, секунд (без направлений подписка ждёт обычный бюджет) |
 | `SIM_TG_LOGIN_BOT_TOKEN` | — | Бот Telegram Login Widget |
 | `SIM_TG_LOGIN_BOT_USERNAME` | — | Его username без `@` |
 | `SIM_SUPERADMIN_TELEGRAM_IDS` | — | Telegram ID админов через запятую; `sim.seed` их добавляет и включает |
