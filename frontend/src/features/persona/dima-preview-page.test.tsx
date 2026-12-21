@@ -34,3 +34,18 @@ it('shows no form for a denied session', async () => {
   expect(await screen.findByText('Предпросмотр недоступен для этой сессии.')).toBeInTheDocument();
   expect(screen.queryByRole('textbox')).toBeNull();
 });
+
+it('keeps a dated Vera fragment local until separate approval', async () => {
+  const log = fakeApi({
+    'GET /api/preview/dima': { available: true },
+    'POST /api/preview/dima/sources': [{ event: 42, day: '2026-01-01', text: 'Куб бирюзовый.' }],
+  });
+  render(<DimaPreviewPage />);
+  await userEvent.type(await screen.findByLabelText(/Вопрос/), 'Цвет?');
+  await userEvent.click(screen.getByRole('button', { name: 'Найти в Вере' }));
+  expect(await screen.findByText(/2026-01-01 · №42/)).toBeInTheDocument();
+  await userEvent.click(screen.getByText('Использовать фрагмент'));
+  expect(screen.getByLabelText(/Один факт/)).toHaveValue('Куб бирюзовый.');
+  expect(screen.getByText('Сравнить ответы')).toBeDisabled();
+  expect(log).toHaveLength(2);
+});

@@ -3,6 +3,7 @@ import { api, errorMessage } from '@/lib/api';
 
 const PATH = '/preview/dima';
 type Answers = { baseline: string; with_fact: string };
+type Source = { day: string; event: number; text: string };
 
 export function DimaPreviewPage() {
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -12,6 +13,23 @@ export function DimaPreviewPage() {
   const [busy, setBusy] = useState(false);
   const [answers, setAnswers] = useState<Answers | null>(null);
   const [error, setError] = useState('');
+  const [sources, setSources] = useState<Source[] | null>(null);
+
+  async function lookup() {
+    setBusy(true);
+    setApproved(false);
+    setError('');
+    setAnswers(null);
+    setSources(null);
+    setFact('');
+    try {
+      setSources(await api.post<Source[]>(PATH + '/sources', { question }));
+    } catch {
+      setError('Не удалось получить источники. Проверьте доступ к Вере.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -41,7 +59,7 @@ export function DimaPreviewPage() {
     <div className="mx-auto w-full max-w-4xl space-y-5 overflow-auto px-5 py-8">
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold">Дима: закрытое сравнение</h1>
-        <p>Предпросмотр вымышленного персонажа. Без отправки сообщений и доступа к истории.</p>
+        <p>Подберите источник из собственных сообщений. В чаты ничего не отправляется.</p>
       </header>
       {available === null && <p role="status">Проверяю доступ…</p>}
       {available === false && <p role="status">Предпросмотр недоступен для этой сессии.</p>}
@@ -50,12 +68,35 @@ export function DimaPreviewPage() {
           <label className="grid gap-1">
             Вопрос (до 500 символов)
             <textarea className="rounded border bg-transparent p-2" required disabled={busy} maxLength={500}
-              value={question} onChange={(event) => { setQuestion(event.target.value); setApproved(false); }} />
+              value={question} onChange={(event) => {
+                setQuestion(event.target.value);
+                setApproved(false);
+                if (sources) setFact('');
+                setSources(null);
+                setAnswers(null);
+              }} />
           </label>
+          <button type="button" className="justify-self-start rounded border px-4 py-2"
+            disabled={busy || !question.trim()} onClick={() => { void lookup(); }}>
+            Найти в Вере
+          </button>
+          {sources?.length === 0 && <p role="status">Нет сообщений с проверяемым источником.</p>}
+          {sources?.map((source) => (
+            <article className="space-y-2 rounded border p-3" key={source.event}>
+              <strong>{source.day || 'Дата неизвестна'} · №{source.event}</strong>
+              <p className="break-words">{source.text}</p>
+              <button type="button" className="underline" disabled={busy}
+                onClick={() => { setFact(source.text); setApproved(false); setAnswers(null); }}>
+                Использовать фрагмент
+              </button>
+            </article>
+          ))}
           <label className="grid gap-1">
             Один факт, который можно передать модели (до 300 символов)
             <textarea className="rounded border bg-transparent p-2" required disabled={busy} maxLength={300}
-              value={fact} onChange={(event) => { setFact(event.target.value); setApproved(false); }} />
+              value={fact} onChange={(event) => {
+                setFact(event.target.value); setApproved(false); setAnswers(null);
+              }} />
           </label>
           <label className="flex items-start gap-2">
             <input type="checkbox" disabled={busy} checked={approved}
