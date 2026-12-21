@@ -1,4 +1,4 @@
-"""Closed Dima preview. This module never reads messenger chats or Vera history."""
+"""Closed Dima preview. Source lookup never contacts the model or a messenger."""
 from __future__ import annotations
 
 from asyncio import timeout
@@ -13,6 +13,7 @@ from sim.api.context import AdminContext, ApiContext
 from sim.db.models import AdminUser
 from sim.ports import PortError
 from sim.services.context.dima_preview import compare_answers
+from sim.services.memory.life import redact, use_factual_life
 
 PATH = "/preview/dima"
 PRIVATE_HEADERS = {"Cache-Control": "no-store"}
@@ -62,4 +63,34 @@ async def dima_preview_compare(
     return Response(answers, headers=PRIVATE_HEADERS)
 
 
-ROUTES = [dima_preview_status, dima_preview_compare]
+class LookupIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    question: str = Field(min_length=1, max_length=500)
+
+
+@post(PATH + "/sources", status_code=200)
+async def dima_preview_sources(
+    ctx: ApiContext, db: AsyncSession, admin: AdminContext, data: LookupIn,
+) -> Response[list[dict[str, str | int]]]:
+    await _owner(ctx, db, admin)
+    settings = ctx.settings
+    persona = 2
+    if (not use_factual_life(settings, persona)
+            or settings.vera_owners.get(persona) != str(settings.dima_preview_owner_telegram_id)
+            or ctx.deps.life_memory is None):
+        raise NotFoundException()
+    try:
+        async with timeout(settings.vera_timeout_s):
+            found = await ctx.deps.life_memory.own_messages(
+                redact(data.question), author_id=settings.vera_memory[persona], limit=8,
+            )
+    except (PortError, TimeoutError):
+        raise HTTPException(status_code=502, detail="Вера недоступна") from None
+    return Response([
+        {"event": row.event_id, "day": row.day, "text": redact(row.text)[:300]}
+        for row in found[:8] if row.event_id and row.event_id > 0 and row.text.strip()
+    ], headers=PRIVATE_HEADERS)
+
+
+ROUTES = [dima_preview_status, dima_preview_compare, dima_preview_sources]

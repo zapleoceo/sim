@@ -72,7 +72,14 @@ from sim.services.initiative import plan_her_call
 from sim.services.life.canon import add_canon
 from sim.services.life.films import films_section, search_films
 from sim.services.life.store import load_days
-from sim.services.memory.life import NOT_REMEMBER_MARK, LifeRecall, guard_evidence, recall_life
+from sim.services.memory.life import (
+    NOT_REMEMBER_MARK,
+    LifeRecall,
+    guard_evidence,
+    recall_life,
+    redact,
+    use_factual_life,
+)
 from sim.services.memory.recall import Recollection, recollect
 from sim.services.owner import is_owner_chat, reply_pause_s
 from sim.services.plan_check import MEDIA_RULES, PlanError, validated_plan
@@ -364,6 +371,8 @@ class ReplyService:
 
     async def _decide(self, turn: _Turn) -> _Decision:
         messages = list(turn.ctx.messages)
+        if evidence := await self._owner_context(turn):
+            messages.append(_message("user", evidence))
         decision: _Decision | None = None
         for attempt in range(1, PLAN_ROUNDS + 1):
             plan, raw = await self._plan(turn, messages)
@@ -429,6 +438,31 @@ class ReplyService:
             raise PlanError([gendered(RECALLED_NOTE, turn.persona.gender)])
         return plan
 
+    async def _owner_context(self, turn: _Turn) -> str:
+        """Ground the first draft. Keep the model's targeted recall available."""
+        settings = self.deps.settings
+        if (turn.ctx.self_known is None or not turn.ctx.client_lines
+                or turn.last_in_message_id in (None, DRY_MESSAGE_ID)
+                or self.deps.life_memory is None or not settings.vera_think
+                or not use_factual_life(settings, turn.persona.id)):
+            return ""
+        # Re-check the actual delivery peer before crossing the memory boundary.
+        async with transaction(self.deps.sessions) as session:
+            chat = await session.get(Chat, turn.chat_id)
+            if chat is None:
+                return ""
+            _, own = await self.builder.vera_scope(session, turn.persona.id, chat)
+        if not own:
+            return ""
+        topic = redact(" ".join(turn.ctx.client_lines[-2:]))[-200:].strip()
+        life = await recall_life(self.deps.life_memory, settings, turn.persona.id,
+                                 topic, turn.persona.gender)
+        if not life.request:
+            return ""
+        # The topic contains actual chat lines. Keep them out of run metadata.
+        turn.life = replace(life, request={**life.request, "query": "текущий диалог"})
+        return life.text
+
     async def _recall(self, turn: _Turn, plan: ReplyPlan) -> str:
         """«А помнишь…?»: the days she looks up, as the «Из памяти» block. A Vera persona also
         gets its own messages about the topic (docs/memory.md, «Память Веры»)."""
@@ -462,6 +496,8 @@ class ReplyService:
         note: dict[str, Any] = {"json_schema": "ReplyPlan"}
         if turn.recall is not None:
             note["recall"] = turn.recall.request        # the second call, after «Из памяти»
+        elif turn.life is not None:
+            note["recall"] = {"life": turn.life.request}
         return await self.runner.ask(
             agent_config(turn.persona, AgentKey.REPLY), messages, purpose=LlmPurpose.REPLY,
             label="reply", schema=PLAN_SCHEMA, chat_id=turn.chat_id, reply_run_id=turn.run_id,

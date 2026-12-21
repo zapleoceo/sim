@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.clock import FixedClock
 from sim.config import Settings
-from sim.ports import ChatResult, PortError, Usage
+from sim.ports import ChatResult, OwnMessage, PortError, Usage
 from tests.api.fakes import FakeDeps
 from tests.api.helpers import ADMIN_TG_ID, ApiClient, login, make_admin
 
@@ -94,3 +94,24 @@ async def test_provider_error_does_not_reveal_input(
     response = await api.post(PATH, json=PAYLOAD)
     assert response.status_code == 502
     assert FACT not in response.text
+
+
+async def test_sources_require_matching_owner_and_do_not_call_model(
+    api: ApiClient, deps: FakeDeps, enabled: None, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeMemory:
+        async def own_messages(self, query: str, *, author_id: int, limit: int):
+            assert (query, author_id, limit) == (QUESTION, 73, 8)
+            return [OwnMessage("2026-01-01", FACT, 42), OwnMessage("", "no source")]
+
+    monkeypatch.setattr(deps, "life_memory", FakeMemory(), raising=False)
+    deps.settings.vera_memory = {2: 73}
+    deps.settings.vera_owners = {2: "wrong"}
+    path = PATH + "/sources"
+    assert (await api.post(path, json={"question": QUESTION})).status_code == 404
+    deps.settings.vera_owners = {2: str(ADMIN_TG_ID)}
+    assert (await api.post(path, json={"question": QUESTION, "author": 1})).status_code == 400
+    result = await api.post(path, json={"question": QUESTION})
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json() == [{"day": "2026-01-01", "event": 42, "text": FACT}]
+    assert not deps.llm.chats and not deps.tasks.calls

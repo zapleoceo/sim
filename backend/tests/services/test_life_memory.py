@@ -162,6 +162,23 @@ async def test_the_reply_recalls_his_life_and_answers(db: AsyncSession, deps: De
     assert "Ничего не вспомнилось" not in second
 
 
+async def test_owner_prompt_grounded_before_first_draft(
+    db: AsyncSession, deps: Deps, fakes: Fakes, clock: FixedClock, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dima = await make_persona(db, name="Дима", gender="male", prompt="Ты Дима.")
+    monkeypatch.setattr("sim.services.memory.life.FACTUAL_PERSONA_IDS", {dima.id})
+    chat = await make_chat(db, dima, name="Дима", external_id=OWNER_TG)
+    await add_message(db, chat, "какой фильм?", at=clock.now() - timedelta(minutes=1))
+    memory = FakeLifeMemory()
+    configured = vera_settings(deps.settings, dima.id, vera_think=True)
+    service = ReplyService(replace(deps, settings=configured, life_memory=memory))
+    fakes.llm.script("reply-model", plan_json({"type": "text", "text": "Дюну"}), ok_verdict())
+    await service.run(chat.id)
+    assert len(memory.thought) == 1 and "какой фильм?" in memory.thought[0]
+    first = fakes.llm.calls_for("reply-model")[0]["messages"]
+    assert LIFE_HEADING in first[-1].parts[0].text
+
+
 async def test_another_persona_recalls_without_vera(db: AsyncSession, deps: Deps,
                                                     fakes: Fakes, clock: FixedClock) -> None:
     marina = await make_persona(db)
