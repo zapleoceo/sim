@@ -50,37 +50,84 @@ def _clean(value: Any, limit: int = FIELD_MAX) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
+# Specific factual markers outrank ordinary numbered lists. The writer still
+# decides the importance and order of the content, not this fallback.
+_FACT_MARKER = re.compile(
+    r"(?i)(?:имя|зовут|кто он|обещан|договор|обязател|услови|следующ|сумм|дат[аы])"
+    r"|\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b"
+    r"|\b\d+(?:[.,]\d+)?\s*(?:usd|usdt|eur|vnd|грн|руб|доллар|донг|€|\$)"
+)
+
+
+def _clip_words(text: str, limit: int) -> str:
+    """Bound a passage without cutting ordinary words when a boundary exists."""
+    if len(text) <= limit:
+        return text
+    if limit <= 1:
+        return "…"[:limit]
+    prefix = text[:limit - 1]
+    boundary = prefix.rfind(" ")
+    if boundary > 0:
+        prefix = prefix[:boundary]
+    return prefix.rstrip() + "…"
+
+
+def _fact_excerpt(line: str, limit: int) -> str:
+    """Extract context around each concrete factual marker, including markers at the tail."""
+    if len(line) <= limit:
+        return line
+    intervals: list[tuple[int, int]] = []
+    for match in _FACT_MARKER.finditer(line):
+        # Expand to word boundaries where practical; take nearby words rather
+        # than spending the entire budget on the beginning of an oversized line.
+        start = max(0, match.start() - 32)
+        if start:
+            boundary = line.find(" ", start, match.start())
+            start = boundary + 1 if boundary >= 0 else match.start()
+        end = min(len(line), match.end() + 220)
+        if end < len(line) and line[end - 1] != " ":
+            boundary = line.rfind(" ", match.end(), end)
+            end = boundary if boundary >= 0 else match.end()
+        if intervals and start <= intervals[-1][1]:
+            intervals[-1] = (intervals[-1][0], max(end, intervals[-1][1]))
+        else:
+            intervals.append((start, end))
+    if not intervals:
+        return _clip_words(line, limit)
+    excerpts = [
+        ("…" if start else "") + line[start:end].strip() + ("…" if end < len(line) else "")
+        for start, end in intervals
+    ]
+    if len(" ".join(excerpts)) <= limit:
+        return " ".join(excerpts)
+    # Share a bounded line budget across disjoint factual passages.
+    available = limit - (len(excerpts) - 1)
+    if available < len(excerpts):
+        return _clip_words(" ".join(excerpts), limit)
+    return " ".join(_clip_words(chunk, available // len(excerpts)) for chunk in excerpts)
+
+
 def compact_text(text: str) -> str:
     """Keep the writer's priority order; remove repeated lines before clipping overflow."""
     if len(text) <= TEXT_MAX:
         return text
-    lines = dict.fromkeys(" ".join(line.split()) for line in text.splitlines() if line.strip())
+    lines = list(dict.fromkeys(" ".join(line.split()) for line in text.splitlines()
+                              if line.strip()))
     compact = "\n".join(lines)
     if len(compact) <= TEXT_MAX:
         return compact
-    # The writer orders facts by importance. Also retain dated/quantified commitments
-    # if an oversized reply forgot that order; preserve original relative order.
-    priority = re.compile(
-        r"(?i)\d|(?:имя|зовут|кто он|обещан|договор|обязател|услови|следующ)"
-    )
-    order = sorted(enumerate(lines), key=lambda item: not bool(priority.search(item[1])))
     kept: dict[int, str] = {}
     remaining = TEXT_MAX - 2
-    # Retain the meaningful prefix of an oversized priority line rather than
-    # skipping it and retaining only unrelated filler. Share the remaining space
-    # between long priority lines so one malformed line cannot crowd out all facts.
-    priority_lines = [(i, line) for i, line in order if priority.search(line)]
-    for index, line in priority_lines:
-        if len(line) + 1 <= remaining:
-            kept[index] = line
-            remaining -= len(line) + 1
-    oversized = [(i, line) for i, line in priority_lines if i not in kept]
-    for offset, (index, line) in enumerate(oversized):
-        budget = (remaining - 1) // (len(oversized) - offset)
+    important = [(i, line) for i, line in enumerate(lines) if _FACT_MARKER.search(line)]
+    # Preserve concrete names, dates, amounts and commitments before generic
+    # numeric/detail rows; allocate space across important lines first.
+    for offset, (index, line) in enumerate(important):
+        budget = (remaining - 1) // (len(important) - offset)
         if budget > 1:
-            segment = line[:budget - 1].rstrip() + "…"
+            segment = _fact_excerpt(line, budget)
             kept[index] = segment
             remaining -= len(segment) + 1
+    order = sorted(enumerate(lines), key=lambda item: not bool(re.search(r"\d", item[1])))
     for index, line in order:
         if index not in kept and len(line) + 1 <= remaining:
             kept[index] = line
@@ -236,7 +283,8 @@ def merge_passports(keep: Passport, other: Passport, now: datetime) -> Passport:
     rewrites the joined text at the next update."""
     data = keep.model_dump()
     texts = [t for t in (keep.text, other.text) if t]
-    data["text"] = compact_text(MERGE_SEPARATOR.join(dict.fromkeys(texts)))
+    joined = MERGE_SEPARATOR.join(dict.fromkeys(texts))
+    data["text"] = keep.text if joined == keep.text else compact_text(joined)
     for field in STRUCTURED_FIELDS:
         mine, theirs = getattr(keep, field), getattr(other, field)
         if field == "temperature":

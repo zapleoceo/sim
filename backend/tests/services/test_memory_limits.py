@@ -1,7 +1,14 @@
 from datetime import UTC, datetime
 
 from sim.domain.memory import Digest
-from sim.domain.passport import PassportUpdate, apply_edit, merge_update, passport_of, stored
+from sim.domain.passport import (
+    PassportUpdate,
+    apply_edit,
+    merge_passports,
+    merge_update,
+    passport_of,
+    stored,
+)
 from sim.services.frame_critic import critic_messages
 from sim.services.passport import dialog_excerpt
 
@@ -60,3 +67,27 @@ def test_oversized_priority_line_is_not_discarded_for_filler():
     assert "Обещание: встреча 15.01, сумма 500." in update.text
     assert "Имя: Алиса" in update.text
     assert "…" in update.text
+
+
+def test_priority_at_tail_of_oversized_line_survives():
+    update = PassportUpdate(text="Подробно рассказал: " + "обычная деталь " * 750
+                            + "Обещание: встреча 15.01, сумма 500.\nок")
+    assert len(update.text) <= 10000
+    assert "Обещание: встреча 15.01, сумма 500." in update.text
+
+
+def test_specific_commitment_outranks_numbered_filler():
+    text = "Обещание: встреча 15.01, сумма 500. " + "а" * 10100
+    text += "\n" + "\n".join(f"{i}. обычная деталь " + "б" * 90 for i in range(100))
+    update = PassportUpdate(text=text)
+    assert len(update.text) <= 10000
+    assert "Обещание: встреча 15.01, сумма 500." in update.text
+
+
+def test_merging_empty_or_identical_passport_preserves_legacy_text():
+    old = passport_of({"text": "Имя: Алиса\n" + "старые сведения " * 670
+                       + "\nОбещание: встреча 15.01"})
+    assert len(old.text) > 10000
+    now = datetime.now(UTC)
+    assert merge_passports(old, passport_of({}), now).text == old.text
+    assert merge_passports(old, old, now).text == old.text
