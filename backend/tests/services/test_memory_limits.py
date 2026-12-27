@@ -5,7 +5,8 @@ from sim.services.passport import dialog_excerpt
 
 
 def test_passport_overflow_keeps_leading_facts_and_other_fields():
-    update = PassportUpdate(text="Обещание: пятница\n" + "повтор\n" * 2100 + "Условие: без звонка", name="Тест")
+    update = PassportUpdate(
+        text="Обещание: пятница\n" + "повтор\n" * 2100 + "Условие: без звонка", name="Тест")
     assert update.text == "Обещание: пятница\nповтор\nУсловие: без звонка"
     assert update.name == "Тест"
     assert len(PassportUpdate(text="а" * 11000).text) == 10000

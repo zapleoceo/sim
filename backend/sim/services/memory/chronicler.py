@@ -73,7 +73,7 @@ def writer_of(persona: Persona, chat_id: int) -> Writer | None:
 
 def chronicler_messages(writer: Writer, payload: dict[str, Any]) -> list[ChatMessage]:
     system = render_prompt(writer.agent.prompt, name=writer.persona_name, gender=writer.gender)
-    system += ("\nВ facts не более 30 пунктов: сначала важнейшие проверенные факты и договорённости. "
+    system += ("\nВ facts до 30 пунктов: сначала важнейшие факты и договорённости. "
                "Ключевые события, обещания и обязательства сохрани также в summary.")
     return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
             ChatMessage(role="user", parts=[ChatPart(

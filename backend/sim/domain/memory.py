@@ -46,7 +46,9 @@ class Digest(BaseModel):
     @field_validator("facts", mode="before")
     @classmethod
     def _bound_facts(cls, value: Any) -> Any:
-        return clean_facts(fact for fact in value if isinstance(fact, str)) if isinstance(value, list) else value
+        if not isinstance(value, list):
+            return value
+        return clean_facts(fact for fact in value if isinstance(fact, str))
 
 
 def clean_facts(facts: Iterable[Any], limit: int = MAX_FACTS) -> list[str]:
