@@ -1,5 +1,7 @@
+from datetime import UTC, datetime
+
 from sim.domain.memory import Digest
-from sim.domain.passport import PassportUpdate
+from sim.domain.passport import PassportUpdate, apply_edit, merge_update, passport_of, stored
 from sim.services.frame_critic import critic_messages
 from sim.services.passport import dialog_excerpt
 
@@ -33,3 +35,20 @@ def test_critic_is_explicitly_not_given_a_face_reference():
                                frame=(b"frame", "image/png"), rooms=[(b"room", "image/png")])
     assert "не оценивай сходство" in messages[0].parts[0].text
     assert [p.data for p in messages[1].parts if p.data] == [b"frame", b"room"]
+
+
+
+def test_legacy_passport_remains_intact_until_a_new_valid_update():
+    old_text = "Имя: Алиса\n" + "старые сведения " * 670 + "\nОбещание: встреча 15.01"
+    assert 10000 < len(old_text) < 12000
+    old = passport_of({"text": old_text, "name": "Алиса"})
+    assert stored(old)["text"] == old_text
+    edited = apply_edit(old, {"city": "Тест"}, datetime.now(UTC))
+    assert stored(edited)["text"] == old_text
+    fresh = PassportUpdate(text="Имя: Алиса\n" + "\n".join(
+        f"повторная деталь {'а' * 100}{chr(0x400 + i)}" for i in range(110)
+    ) + "\nОбещание: встреча 15.01, сумма 500")
+    merged = merge_update(old, fresh, datetime.now(UTC))
+    assert len(merged.text) <= 10000
+    assert "Имя: Алиса" in merged.text
+    assert "Обещание: встреча 15.01, сумма 500" in merged.text

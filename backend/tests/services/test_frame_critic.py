@@ -49,7 +49,8 @@ def test_the_critic_sees_the_request_the_task_the_frame_and_the_room() -> None:
     [system, user] = critic_messages("PROMPT", asked="кадр с телека", task="экран телевизора",
                                      frame=(b"FRAME", "image/png"),
                                      rooms=[(b"ROOM", "image/jpeg")])
-    assert system.parts[0].text == "PROMPT"
+    assert system.parts[0].text.startswith("PROMPT\n")
+    assert "не оценивай сходство" in system.parts[0].text
     text, frame, room = user.parts
     assert "кадр с телека" in (text.text or "") and "экран телевизора" in (text.text or "")
     assert (frame.data, room.data) == (b"FRAME", b"ROOM")

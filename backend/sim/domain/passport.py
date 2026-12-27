@@ -7,6 +7,7 @@ merges it with `merge_update` and never overwrites a field the operator edited (
 Pure functions and pydantic models only: no database, no network."""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -57,8 +58,21 @@ def compact_text(text: str) -> str:
     compact = "\n".join(lines)
     if len(compact) <= TEXT_MAX:
         return compact
-    head = compact[:TEXT_MAX - 1]
-    return head.rstrip() + "…"
+    # The writer orders facts by importance. Also retain dated/quantified commitments
+    # if an oversized reply forgot that order; preserve original relative order.
+    priority = re.compile(
+        r"(?i)\d|(?:имя|зовут|кто он|обещан|договор|обязател|услови|следующ)"
+    )
+    order = sorted(enumerate(lines), key=lambda item: not bool(priority.search(item[1])))
+    kept: dict[int, str] = {}
+    remaining = TEXT_MAX - 2
+    for index, line in order:
+        if len(line) + 1 <= remaining:
+            kept[index] = line
+            remaining -= len(line) + 1
+    if not kept:
+        return compact[:TEXT_MAX - 1].rstrip() + "…"
+    return "\n".join(kept[index] for index in sorted(kept)) + "\n…"
 
 
 class Passport(BaseModel):
@@ -84,7 +98,7 @@ class Passport(BaseModel):
     @field_validator("text", mode="before")
     @classmethod
     def _text(cls, value: Any) -> str:
-        return compact_text(str(value or "").strip())
+        return str(value or "").strip()
 
     @field_validator(*STRING_FIELDS, mode="before")
     @classmethod
@@ -182,7 +196,7 @@ def apply_edit(old: Passport, changes: dict[str, Any], now: datetime) -> Passpor
     data = old.model_dump()
     locked = list(changes.get("locked_fields", old.locked_fields))
     if "text" in changes:
-        data["text"] = changes["text"]
+        data["text"] = compact_text(str(changes["text"] or "").strip())
     for field in STRUCTURED_FIELDS:
         if field in changes:
             data[field] = changes[field]
