@@ -84,8 +84,11 @@ def test_faces_on_a_screen_are_invented_and_the_critic_does_not_identify_them() 
     view = media_prompt(stage="image", action="экран", scene=scene(), shot=ShotType.VIEW,
                         gender="male", film="«Остров проклятых» (2010)")
     assert "clearly unlike the film's real actors or any real person" in view
-    assert "7. Лица:" in CRITIC_PROMPT and "Не опознавай людей" in " ".join(
-        CRITIC_PROMPT.split())
+    critic = " ".join(CRITIC_PROMPT.split())
+    assert ("Лица на экране и у посторонних людей не должны быть похожи "
+            "на известных актёров.") in critic
+    assert "Лицо самого персонажа не оценивай: его фото тебе не дано." in critic
+    assert "Не опознавай людей" in critic
 
 
 def test_where_are_you_is_a_question_not_a_photo_request() -> None:

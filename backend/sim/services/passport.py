@@ -141,9 +141,9 @@ def passport_messages(snap: _Snapshot) -> list[ChatMessage]:
     payload = {"persona": snap.persona_name, "passport": current, "date": day_title(snap.day),
                "days": snap.days, "dialog": snap.dialog, "remember": snap.remember}
     system = render_prompt(snap.agent.prompt, name=snap.persona_name, gender=snap.gender)
-    system += ("\nПаспорт: не более 10 000 знаков. Сжимай повторения, начинай с подтверждённых "
-               "важных фактов, обещаний и следующих шагов. Ранние строки могут быть пропущены; "
-               "не делай выводов об их содержании.")
+    system += ("\nТекст до 10 000 символов. Если не помещается, сначала сократи общие слова "
+               "и повторы, потом старые мелочи; имена, даты, суммы, обещания и договорённости "
+               "не удаляй. Ранние строки могут быть пропущены; не делай выводов об их содержании.")
     return [
         ChatMessage(role="system", parts=[ChatPart(text=system)]),
         ChatMessage(role="user", parts=[ChatPart(text=prompt_json(payload))]),

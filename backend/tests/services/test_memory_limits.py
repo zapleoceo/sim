@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+from sim.domain.agent_prompts import MEMORY_PROMPT, PASSPORT_PROMPT
 from sim.domain.memory import Digest
 from sim.domain.passport import (
     PassportUpdate,
@@ -40,7 +41,10 @@ def test_chronicle_overflow_does_not_discard_summary():
 def test_critic_is_explicitly_not_given_a_face_reference():
     messages = critic_messages("Проверь кадр", asked="", task="комната",
                                frame=(b"frame", "image/png"), rooms=[(b"room", "image/png")])
-    assert "не оценивай сходство" in messages[0].parts[0].text
+    system = messages[0].parts[0].text
+    assert "не оценивай сходство или личность персонажа" in system
+    assert "похожи на известных актёров" in system
+    assert "Не опознавай людей и не называй имён" in system
     assert [p.data for p in messages[1].parts if p.data] == [b"frame", b"room"]
 
 
@@ -92,3 +96,13 @@ def test_merging_empty_or_identical_passport_preserves_legacy_text():
     assert merge_passports(old, passport_of({}), now).text == old.text
     assert merge_passports(passport_of({}), old, now).text == old.text
     assert merge_passports(old, old, now).text == old.text
+
+
+def test_memory_prompt_limits_match_runtime_contract():
+    passport = " ".join(PASSPORT_PROMPT.split())
+    assert "12000" not in passport
+    assert ("Текст до 10 000 символов. Если не помещается, сначала сократи общие слова "
+            "и повторы, потом старые мелочи; имена, даты, суммы, обещания и договорённости "
+            "не удаляй.") in passport
+    assert ("facts — не больше 30 строк, самое полезное первым. Важное обязательно назови "
+            "и в summary: персонаж читает только его.") in " ".join(MEMORY_PROMPT.split())
