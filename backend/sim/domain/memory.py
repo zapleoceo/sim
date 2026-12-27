@@ -16,13 +16,13 @@ from datetime import date, timedelta
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sim.domain.fact_text import normalize_fact
 
 KEEP_DAYS = 3                   # today and the two days before it
 MAX_NOTES = 60                  # notes of one day
-MAX_FACTS = 40                  # facts of one day / week summary
+MAX_FACTS = 30                  # facts of one day / week summary
 FACT_CHARS = 300
 
 
@@ -41,6 +41,12 @@ class Digest(BaseModel):
 
     summary: str = Field(default="", max_length=30_000)
     facts: list[str] = Field(default_factory=list, max_length=MAX_FACTS)
+
+
+    @field_validator("facts", mode="before")
+    @classmethod
+    def _bound_facts(cls, value: Any) -> Any:
+        return clean_facts(fact for fact in value if isinstance(fact, str)) if isinstance(value, list) else value
 
 
 def clean_facts(facts: Iterable[Any], limit: int = MAX_FACTS) -> list[str]:

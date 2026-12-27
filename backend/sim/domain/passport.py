@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from sim.domain.enums import LeadStage
 
-TEXT_MAX = 12_000           # characters kept; the persona reads it on every reply
+TEXT_MAX = 10_000           # characters kept; the persona reads it on every reply
 FIELD_MAX = 300
 # Structured fields: the operator may edit (and so lock) each of them.
 STRUCTURED_FIELDS: tuple[str, ...] = (
@@ -49,6 +49,18 @@ def _clean(value: Any, limit: int = FIELD_MAX) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
+def compact_text(text: str) -> str:
+    """Keep the writer's priority order; remove repeated lines before clipping overflow."""
+    if len(text) <= TEXT_MAX:
+        return text
+    lines = dict.fromkeys(" ".join(line.split()) for line in text.splitlines() if line.strip())
+    compact = "\n".join(lines)
+    if len(compact) <= TEXT_MAX:
+        return compact
+    head = compact[:TEXT_MAX - 1]
+    return head.rstrip() + "…"
+
+
 class Passport(BaseModel):
     """What is stored in `client.passport`. Reading is lenient: a broken value becomes the
     default, so an old or hand-edited row never breaks the context."""
@@ -72,7 +84,7 @@ class Passport(BaseModel):
     @field_validator("text", mode="before")
     @classmethod
     def _text(cls, value: Any) -> str:
-        return str(value or "").strip()[:TEXT_MAX]
+        return compact_text(str(value or "").strip())
 
     @field_validator(*STRING_FIELDS, mode="before")
     @classmethod
@@ -129,6 +141,11 @@ class PassportUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(max_length=TEXT_MAX)
+    @field_validator("text", mode="before")
+    @classmethod
+    def _compact(cls, value: Any) -> Any:
+        return compact_text(value) if isinstance(value, str) else value
+
     name: str | None = None
     age: int | None = Field(default=None, ge=0, le=120)
     gender: str | None = None
@@ -187,7 +204,7 @@ def merge_passports(keep: Passport, other: Passport, now: datetime) -> Passport:
     rewrites the joined text at the next update."""
     data = keep.model_dump()
     texts = [t for t in (keep.text, other.text) if t]
-    data["text"] = MERGE_SEPARATOR.join(dict.fromkeys(texts))[:TEXT_MAX]
+    data["text"] = compact_text(MERGE_SEPARATOR.join(dict.fromkeys(texts)))
     for field in STRUCTURED_FIELDS:
         mine, theirs = getattr(keep, field), getattr(other, field)
         if field == "temperature":

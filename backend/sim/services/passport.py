@@ -93,7 +93,7 @@ class PassportService:
                 client_id=know.client.id, persona_name=persona.name, agent=agent,
                 gender=persona.gender,
                 passport=passport_of(know.client.passport), day=target, days=days,
-                dialog=[line.text for line in lines[-DIALOG_LINES:]],
+                dialog=dialog_excerpt([line.text for line in lines]),
                 remember=notes_of(know.chat.day_notes, target).notes,
             )
 
@@ -129,11 +129,21 @@ async def ask_passport(deps: Deps, snap: _Snapshot, chat_id: int) -> PassportUpd
     return update
 
 
+def dialog_excerpt(lines: list[str]) -> list[str]:
+    if len(lines) <= DIALOG_LINES:
+        return lines
+    kept = DIALOG_LINES - 1
+    return [f"[Пропущено ранних строк: {len(lines) - kept}]", *lines[-kept:]]
+
+
 def passport_messages(snap: _Snapshot) -> list[ChatMessage]:
     current = snap.passport.model_dump(mode="json", exclude={"updated_at", "locked_fields"})
     payload = {"persona": snap.persona_name, "passport": current, "date": day_title(snap.day),
                "days": snap.days, "dialog": snap.dialog, "remember": snap.remember}
     system = render_prompt(snap.agent.prompt, name=snap.persona_name, gender=snap.gender)
+    system += ("\nПаспорт: не более 10 000 знаков. Сжимай повторения, начинай с подтверждённых "
+               "важных фактов, обещаний и следующих шагов. Маркер пропуска означает, что ранних строк нет; "
+               "не делай выводов об их содержании.")
     return [
         ChatMessage(role="system", parts=[ChatPart(text=system)]),
         ChatMessage(role="user", parts=[ChatPart(text=prompt_json(payload))]),

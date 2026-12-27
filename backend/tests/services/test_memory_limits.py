@@ -1,0 +1,34 @@
+from sim.domain.memory import Digest
+from sim.domain.passport import PassportUpdate
+from sim.services.frame_critic import critic_messages
+from sim.services.passport import dialog_excerpt
+
+
+def test_passport_overflow_keeps_leading_facts_and_other_fields():
+    update = PassportUpdate(text="Обещание: пятница\n" + "повтор\n" * 2100 + "Условие: без звонка", name="Тест")
+    assert update.text == "Обещание: пятница\nповтор\nУсловие: без звонка"
+    assert update.name == "Тест"
+    assert len(PassportUpdate(text="а" * 11000).text) == 10000
+
+
+def test_dialog_excerpt_has_marker_and_latest_lines():
+    lines = [str(i) for i in range(205)]
+    assert dialog_excerpt(lines[:200]) == lines[:200]
+    excerpt = dialog_excerpt(lines)
+    assert len(excerpt) == 200
+    assert excerpt[0] == "[Пропущено ранних строк: 6]"
+    assert excerpt[1:] == lines[6:]
+
+
+def test_chronicle_overflow_does_not_discard_summary():
+    facts = [f"подтверждённый факт {i}" for i in range(33)]
+    digest = Digest(summary="Согласовали пятницу", facts=[facts[0], *facts])
+    assert digest.summary == "Согласовали пятницу"
+    assert digest.facts == facts[:30]
+
+
+def test_critic_is_explicitly_not_given_a_face_reference():
+    messages = critic_messages("Проверь кадр", asked="", task="комната",
+                               frame=(b"frame", "image/png"), rooms=[(b"room", "image/png")])
+    assert "не оценивай сходство" in messages[0].parts[0].text
+    assert [p.data for p in messages[1].parts if p.data] == [b"frame", b"room"]
