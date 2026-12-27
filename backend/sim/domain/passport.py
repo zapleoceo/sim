@@ -66,8 +66,23 @@ def compact_text(text: str) -> str:
     order = sorted(enumerate(lines), key=lambda item: not bool(priority.search(item[1])))
     kept: dict[int, str] = {}
     remaining = TEXT_MAX - 2
-    for index, line in order:
+    # Retain the meaningful prefix of an oversized priority line rather than
+    # skipping it and retaining only unrelated filler. Share the remaining space
+    # between long priority lines so one malformed line cannot crowd out all facts.
+    priority_lines = [(i, line) for i, line in order if priority.search(line)]
+    for index, line in priority_lines:
         if len(line) + 1 <= remaining:
+            kept[index] = line
+            remaining -= len(line) + 1
+    oversized = [(i, line) for i, line in priority_lines if i not in kept]
+    for offset, (index, line) in enumerate(oversized):
+        budget = (remaining - 1) // (len(oversized) - offset)
+        if budget > 1:
+            segment = line[:budget - 1].rstrip() + "…"
+            kept[index] = segment
+            remaining -= len(segment) + 1
+    for index, line in order:
+        if index not in kept and len(line) + 1 <= remaining:
             kept[index] = line
             remaining -= len(line) + 1
     if not kept:
@@ -155,6 +170,7 @@ class PassportUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(max_length=TEXT_MAX)
+
     @field_validator("text", mode="before")
     @classmethod
     def _compact(cls, value: Any) -> Any:
@@ -196,7 +212,9 @@ def apply_edit(old: Passport, changes: dict[str, Any], now: datetime) -> Passpor
     data = old.model_dump()
     locked = list(changes.get("locked_fields", old.locked_fields))
     if "text" in changes:
-        data["text"] = compact_text(str(changes["text"] or "").strip())
+        text = str(changes["text"] or "").strip()
+        if text != old.text:
+            data["text"] = compact_text(text)
     for field in STRUCTURED_FIELDS:
         if field in changes:
             data[field] = changes[field]

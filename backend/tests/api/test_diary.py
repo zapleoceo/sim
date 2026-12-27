@@ -76,3 +76,16 @@ async def test_rebuild_and_refresh_queue_tasks(api: ApiClient, world: World, dep
     assert off.status_code == 400 and "Летописец" in off.json()["error"]
     no_writer = await api.post(f"/api/chats/{world.chat_id}/passport/refresh")
     assert no_writer.status_code == 400 and "Паспортистка" in no_writer.json()["error"]
+
+async def test_summary_edit_preserves_legacy_facts(api: ApiClient, world: World,
+                                                  db: AsyncSession) -> None:
+    facts = [f"подтверждённый факт {i}" for i in range(40)]
+    db.add(ChatDay(chat_id=world.chat_id, day=date(2026, 11, 20),
+                   summary="Старый итог.", facts=facts, source=DaySource.MODEL, model="m"))
+    await db.commit()
+    saved = await api.put(days_path(world, "/2026-11-20"),
+                          json={"summary": "Новый итог.", "facts": facts})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["facts"] == facts
+    readback = (await api.get(days_path(world))).json()
+    assert readback["items"][0]["facts"] == facts
