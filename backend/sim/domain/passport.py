@@ -282,9 +282,9 @@ def merge_passports(keep: Passport, other: Passport, now: datetime) -> Passport:
     temperature is the higher one; a field locked in either stays locked. The passport writer
     rewrites the joined text at the next update."""
     data = keep.model_dump()
-    texts = [t for t in (keep.text, other.text) if t]
-    joined = MERGE_SEPARATOR.join(dict.fromkeys(texts))
-    data["text"] = keep.text if joined == keep.text else compact_text(joined)
+    texts = list(dict.fromkeys(t for t in (keep.text, other.text) if t))
+    joined = MERGE_SEPARATOR.join(texts)
+    data["text"] = joined if len(texts) <= 1 else compact_text(joined)
     for field in STRUCTURED_FIELDS:
         mine, theirs = getattr(keep, field), getattr(other, field)
         if field == "temperature":

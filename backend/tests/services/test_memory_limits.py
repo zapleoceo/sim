@@ -90,4 +90,5 @@ def test_merging_empty_or_identical_passport_preserves_legacy_text():
     assert len(old.text) > 10000
     now = datetime.now(UTC)
     assert merge_passports(old, passport_of({}), now).text == old.text
+    assert merge_passports(passport_of({}), old, now).text == old.text
     assert merge_passports(old, old, now).text == old.text
