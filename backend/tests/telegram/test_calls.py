@@ -18,6 +18,7 @@ from sim.domain.enums import CallDirection, CallStatus, EventKind
 from sim.ports import LiveEvent, PortError
 from sim.services.context.builder import CallContext
 from sim.telegram.calls.service import CallService, refuse_reason
+from sim.telegram.calls.video import CameraFrame
 from tests.fakes.telegram import (
     FakeCallContext,
     FakeChatResolver,
@@ -104,6 +105,36 @@ async def test_an_answered_call_is_bridged_transcribed_and_recorded(db, sessions
     # She spoke: what she promised on the call she does in a turn right after it.
     assert event.data["after_call"] is True
     assert tasks.replies == [(world.chat.id, 30.0)]
+
+
+async def test_video_call_uses_gpt_live_pcm_and_records_receipt(db, sessions, clock):
+    class VideoCall(FakeIncomingCall):
+        video_requested = True
+
+        def take_camera_frame(self) -> CameraFrame | None:
+            return None
+
+    world = await seed_world(db)
+    session = FakeLiveSession([LiveEvent("transcript_in", text="Что видишь?")], summary={
+        "model": "openai/gpt-live-1.2", "cost_usd": 0.01, "request_id": 42,
+        "usage_finalized": True,
+    })
+    voice = FakeLive()
+    video = FakeLive(session)
+    service, _, _, _ = make_service(sessions, clock, voice)
+    service.video_live = SimpleNamespace(open_video=video.open)
+    call = VideoCall(frames=[SILENCE_20MS] * 3, hang_up=session.emitted)
+    assert await service.handle(world.channel.id, call) == CallStatus.ENDED
+    assert not voice.opened
+    assert video.opened == [{"system": "Ты Марина.", "language": "ru", "max_seconds": 30}]
+    assert len(session.audio_in[0]) == 1920
+    assert session.texts == []
+    assert call.log == ["answer", "hangup"]
+    [row] = await call_rows(db)
+    assert row.model == "openai/gpt-live-1.2"
+    [event] = await call_events(db, world)
+    assert event.data["video"] and event.data["usage_finalized"]
+    assert event.data["request_id"] == 42
 
 
 async def test_a_call_where_she_said_nothing_asks_for_no_turn(db, sessions, clock):

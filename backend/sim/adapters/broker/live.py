@@ -14,6 +14,7 @@ One reader task owns the receive side, so `events()` and `finish()` never read c
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import logging
@@ -32,6 +33,9 @@ LIVE_PATH = "/v1/live"
 CONNECT_TIMEOUT_S = 15.0
 READY_TIMEOUT_S = 45.0          # the Broker walks its keys while connecting to Google
 DONE_TIMEOUT_S = 15.0
+VIDEO_DONE_TIMEOUT_S = 18.0
+VIDEO_MODEL = "gpt-live-1.2"
+VIDEO_EVENT_BACKLOG = 32
 DEFAULT_WORKFLOW = "sim-call"
 RETRYABLE_LIVE_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 ERROR_TEXT_LIMIT = 300
@@ -127,7 +131,8 @@ async def close_quietly(ws: Any) -> None:
 
 class BrokerLiveSession:
     def __init__(self, ws: Any, ready: Mapping[str, Any], *,
-                 done_timeout_s: float = DONE_TIMEOUT_S, turn_ends: bool = False) -> None:
+                 done_timeout_s: float = DONE_TIMEOUT_S, turn_ends: bool = False,
+                 video: bool = False) -> None:
         self.ws = ws
         # The Broker's turn_complete is passed on only when asked for (her cloned voice,
         # docs/calls.md «Клон в звонке»); an ordinary call never sees it, exactly as before
@@ -137,6 +142,8 @@ class BrokerLiveSession:
         self.done_timeout_s = done_timeout_s
         self.summary: dict[str, Any] = {}
         self._finished = False
+        self._video = video
+        self._overflow = False
         self._queue: asyncio.Queue[LiveEvent | None] = asyncio.Queue()
         self._reader = asyncio.ensure_future(self._read())
 
@@ -144,7 +151,9 @@ class BrokerLiveSession:
         try:
             async for raw in self.ws:
                 if isinstance(raw, bytes | bytearray):
-                    self._queue.put_nowait(LiveEvent("audio", audio=bytes(raw)))
+                    if self._video and (self._finished or self._overflow):
+                        continue
+                    self._enqueue(LiveEvent("audio", audio=bytes(raw)))
                     continue
                 message = parse_message(raw)
                 if message is None:
@@ -154,13 +163,21 @@ class BrokerLiveSession:
                     self._queue.put_nowait(LiveEvent("done", data=message))
                     break
                 event = event_of(message)
-                if event is not None and (event.kind != "turn_complete" or self.turn_ends):
-                    self._queue.put_nowait(event)
+                if (event is not None and not (self._video and (self._finished or self._overflow))
+                        and (event.kind != "turn_complete" or self.turn_ends)):
+                    self._enqueue(event)
         except Exception as exc:    # a dropped socket ends the call; it is not a crash
             log.warning("live session read ended: %s", type(exc).__name__)
             self._queue.put_nowait(LiveEvent("error", text=f"socket: {type(exc).__name__}"))
         finally:
             self._queue.put_nowait(None)
+
+    def _enqueue(self, event: LiveEvent) -> None:
+        if self._video and self._queue.qsize() >= VIDEO_EVENT_BACKLOG:
+            self._overflow = True
+            self._queue.put_nowait(LiveEvent("error", text="media backlog"))
+        else:
+            self._queue.put_nowait(event)
 
     async def send_audio(self, pcm16k: bytes) -> None:
         if self._finished or not pcm16k:
@@ -169,6 +186,16 @@ class BrokerLiveSession:
             await self.ws.send(pcm16k)
         except Exception as exc:
             raise PortError(f"live: send failed: {type(exc).__name__}") from exc
+
+    async def send_video(self, jpeg: bytes) -> None:
+        if not self._finished:
+            await self.ws.send(json.dumps({
+                "type": "video_frame", "jpeg": base64.b64encode(jpeg).decode("ascii"),
+            }))
+
+    async def stop_video(self) -> None:
+        if not self._finished:
+            await self.ws.send('{"type":"video_stop"}')
 
     async def send_text(self, text: str) -> None:
         """A typed turn for the live model (`{"type": "text"}`): the «алло» nudge of the
@@ -209,7 +236,8 @@ class BrokerLiveSession:
                 await asyncio.wait_for(asyncio.shield(self._reader), self.done_timeout_s)
             except TimeoutError:
                 self._reader.cancel()
-            await close_quietly(self.ws)
+            finally:
+                await close_quietly(self.ws)
         return dict(self.summary)
 
 
@@ -235,6 +263,19 @@ class BrokerLive:
         start = start_message(model=model, system=system, voice=voice, language=language,
                               greeting=greeting, max_seconds=max_seconds,
                               workflow=self.workflow, key_tier=key_tier, tools=tools)
+        return await self._open(start, turn_ends=turn_ends)
+
+    async def open_video(self, *, system: str, language: str,
+                         max_seconds: int) -> BrokerLiveSession:
+        start = start_message(model=VIDEO_MODEL, system=system, voice="", language=language,
+                              greeting="", max_seconds=max_seconds,
+                              workflow="sim-telegram-video-call",
+                              key_tier="paid")
+        start["video"] = True
+        return await self._open(start, video=True)
+
+    async def _open(self, start: dict[str, Any], *, turn_ends: bool = False,
+                    video: bool = False) -> BrokerLiveSession:
         try:
             ws = await self.connect(self.url, {"X-Project-Key": self.project_key})
         except Exception as exc:
@@ -242,7 +283,11 @@ class BrokerLive:
                             retryable=True) from exc
         try:
             await ws.send(json.dumps(start, ensure_ascii=False))
-            first = parse_message(await asyncio.wait_for(ws.recv(), self.ready_timeout_s))
+            timeout = min(self.ready_timeout_s, 18.0) if video else self.ready_timeout_s
+            first = parse_message(await asyncio.wait_for(ws.recv(), timeout))
+        except asyncio.CancelledError:
+            await close_quietly(ws)
+            raise
         except Exception as exc:
             await close_quietly(ws)
             raise PortError(f"live: no answer to start: {type(exc).__name__}",
@@ -250,5 +295,12 @@ class BrokerLive:
         if first is None or first.get("type") != "ready":
             await close_quietly(ws)
             raise refusal_error(first or {})
-        return BrokerLiveSession(ws, first, done_timeout_s=self.done_timeout_s,
-                                 turn_ends=turn_ends)
+        session = BrokerLiveSession(ws, first, turn_ends=turn_ends, video=video,
+                                    done_timeout_s=(max(self.done_timeout_s, VIDEO_DONE_TIMEOUT_S)
+                                                    if video else self.done_timeout_s))
+        if video and (first.get("model") not in (VIDEO_MODEL, f"openai/{VIDEO_MODEL}")
+                      or (first.get("input_rate_hz"), first.get("output_rate_hz"),
+                          first.get("video_input")) != (24000, 24000, "jpeg")):
+            await session.finish()
+            raise PortError("live: incompatible video session")
+        return session

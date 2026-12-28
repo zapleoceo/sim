@@ -18,7 +18,7 @@ import signal
 from functools import partial
 from typing import Any
 
-from sim.telegram.calls import CallsAttacher
+from sim.telegram.calls import CallsAttacher, default_backend
 from sim.telegram.calls.service import CallService
 from sim.telegram.client import ChannelRuntime, Hook
 from sim.telegram.receiver import Receiver
@@ -40,16 +40,21 @@ def build_runtime(deps: Any) -> tuple[ChannelRuntime, CallService]:
 
     inbox = Inbox(deps)
     memory = getattr(deps, "life_memory", None)      # Vera, for the owner's own calls
+    video_live = getattr(deps, "video_live", None)
     service = CallService(
         sessions=deps.sessions, settings=deps.settings, clock=deps.clock, live=deps.live,
         inbox=inbox, context=ContextBuilder(deps.clock, deps.settings), tasks=deps.tasks,
         tools=deps.tools, storage=deps.storage, speech=getattr(deps, "speech", None),
-        replier=getattr(deps, "voice_reply", None),
+        replier=getattr(deps, "voice_reply", None), video_live=video_live,
         memory=partial(call_facts, memory, deps.settings) if memory is not None else None)
     hooks: list[Hook] = [Receiver(inbox).attach, StickerSync(deps.sessions).attach]
     set_dialer(None)
     if deps.settings.calls_enabled:
-        attacher = CallsAttacher(service)
+        attacher = (
+            CallsAttacher(service, partial(default_backend, video_enabled=True))
+            if video_live is not None and deps.settings.telegram_video_calls_enabled
+            else CallsAttacher(service)
+        )
         hooks.append(attacher.attach)
         set_dialer(attacher)
     runtime = ChannelRuntime(deps.sessions, secret_key=deps.settings.secret_key, hooks=hooks)

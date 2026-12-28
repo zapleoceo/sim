@@ -5,6 +5,15 @@
 
 Сервисы SIM знают только порты. Всё, что ходит в Broker или запускает ffmpeg, лежит здесь.
 
+## Видео в личном звонке Telegram
+
+`BrokerLive.open_video` отправляет `start` с `model: "gpt-live-1.2"`,
+`video: true`, `key_tier: "paid"` и `workflow: "sim-telegram-video-call"`.
+После `ready` сверяет модель, PCM 24 кГц в обе стороны и `video_input: "jpeg"`.
+Кадры до 256 КиБ отправляются как `video_frame`, пауза камеры как `video_stop`.
+Один запуск, итог `done` ждём до 18 секунд. Нужен доступ `llm:live` у проекта SIM и
+платного ключа OpenAI. [Текущий контракт Broker](https://github.com/zapleoceo/AIbroker/blob/master/docs/api.md#openai-gpt-live-pin-gpt-live-12-2026-12-27)
+
 ## 1. Устройство клиента Broker
 
 Один общий `BrokerHttp` и по одному маленькому классу на порт:
