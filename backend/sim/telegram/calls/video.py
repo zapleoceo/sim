@@ -8,6 +8,7 @@ from time import monotonic
 from typing import Protocol, runtime_checkable
 
 from sim.ports import VideoLiveSession
+from sim.telegram.calls.backend import CallAudio
 
 FRAME_INTERVAL_S = 0.5
 STALE_AFTER_TICKS = 3
@@ -35,7 +36,7 @@ class CameraFrame:
 
 
 @runtime_checkable
-class CameraCall(Protocol):
+class CameraCall(CallAudio, Protocol):
     video_requested: bool
 
     def take_camera_frame(self) -> CameraFrame | None: ...
@@ -46,9 +47,6 @@ class UpgradableCameraCall(CameraCall, Protocol):
     capture_camera: bool
 
     async def wait_for_camera(self) -> None: ...
-
-    @property
-    def ended(self) -> bool: ...
 
     def has_fresh_camera(self) -> bool: ...
 

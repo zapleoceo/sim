@@ -13,7 +13,12 @@ from sim.telegram.calls import CallsAttacher
 from sim.telegram.calls.backend import CallGone
 from sim.telegram.calls.bridge import HUNG_UP, MODEL_DONE, TIME_LIMIT, AudioBridge, Transcript
 from sim.telegram.calls.pcm import PcmBuffer, frame_bytes, resample
-from sim.telegram.calls.pytgcalls_backend import ANSWER_TIMEOUT_S, PyTgCallsBackend
+from sim.telegram.calls.pytgcalls_backend import (
+    ANSWER_TIMEOUT_S,
+    VIDEO_PRE_ROLL_FRAMES,
+    PyTgCallsBackend,
+    TelegramCall,
+)
 from tests.fakes.telegram import FakeIncomingCall, FakeLiveSession, FakeTelethonClient, FakeUser
 
 # --- pcm -------------------------------------------------------------------------------------
@@ -209,6 +214,17 @@ async def test_backend_answers_streams_and_ends_on_the_callers_hang_up():
     assert ("frame", 42, "mic", b"OUT") in calls.log
     assert ("leave", 42) not in calls.log                # the caller hung up first
     assert backend.active == {}
+
+
+async def test_direct_video_keeps_only_recent_audio_while_live_opens():
+    backend = PyTgCallsBackend("client", lib=LIB)
+    call = TelegramCall(backend, 42, video_requested=True)
+    for number in range(VIDEO_PRE_ROLL_FRAMES + 3):
+        call.feed(number.to_bytes(2, "little"))
+    call.remote_ended()
+
+    buffered = [int.from_bytes(frame, "little") async for frame in call.frames()]
+    assert buffered == list(range(3, VIDEO_PRE_ROLL_FRAMES + 3))
 
 
 @pytest.mark.parametrize("video_requested", [True, False])

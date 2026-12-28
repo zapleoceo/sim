@@ -40,6 +40,7 @@ ANSWER_TIMEOUT_S = 20           # the caller's confirmation of a picked-up call 
 _ENDED = object()
 VIDEO_REQUEST_TTL_S = 60
 VIDEO_REQUEST_LIMIT = 128
+VIDEO_PRE_ROLL_FRAMES = 100      # one second of Telegram's 10 ms input frames
 
 
 def load_pytgcalls() -> SimpleNamespace:  # pragma: no cover - needs the native ntgcalls wheel
@@ -90,6 +91,7 @@ class TelegramCall:
         self.capture_camera = capture_camera or video_requested
         self.camera_ready = asyncio.Event()
         self.camera_frame: CameraFrame | None = None
+        self.audio_streaming = False
 
     async def wait_for_camera(self) -> None:
         await self.camera_ready.wait()
@@ -183,6 +185,9 @@ class TelegramCall:
 
     def feed(self, pcm: bytes) -> None:
         if not self.ended:
+            if (self.video_requested and not self.audio_streaming
+                    and self.inbox.qsize() >= VIDEO_PRE_ROLL_FRAMES):
+                self.inbox.get_nowait()
             self.inbox.put_nowait(pcm)
 
     def remote_ended(self) -> None:
@@ -192,6 +197,7 @@ class TelegramCall:
             self.inbox.put_nowait(_ENDED)
 
     async def frames(self) -> AsyncIterator[bytes]:
+        self.audio_streaming = True
         while True:
             item = await self.inbox.get()
             if item is _ENDED:
