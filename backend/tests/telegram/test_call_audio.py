@@ -211,6 +211,41 @@ async def test_backend_answers_streams_and_ends_on_the_callers_hang_up():
     assert backend.active == {}
 
 
+async def test_video_request_captures_only_latest_incoming_camera_frame(monkeypatch):
+    class VideoRequest(SimpleNamespace):
+        pass
+
+    async def on_call(call):
+        await call.answer()
+        answered.set()
+        async for _ in call.frames():
+            pass
+
+    answered = asyncio.Event()
+    client = SimpleNamespace(add_event_handler=lambda *_: None)
+    video_lib = SimpleNamespace(**vars(LIB))
+    video_lib.Device = SimpleNamespace(MICROPHONE="mic", CAMERA="cam")
+    video_lib.RecordStream = lambda audio, params, **video: (audio, params, video)
+    backend = PyTgCallsBackend(client, lib=video_lib, video_enabled=True)
+    monkeypatch.setattr("sim.telegram.calls.pytgcalls_backend.PhoneCallRequested", VideoRequest)
+    await backend.start(on_call)
+    await backend.on_phone_call(SimpleNamespace(phone_call=VideoRequest(admin_id=42, video=True)))
+    await backend.on_update(None, FakeChatUpdate(42, Status.INCOMING_CALL))
+    await asyncio.wait_for(answered.wait(), 1)
+
+    assert ("record", 42, (True, (48000, 1), {"camera": True})) in backend.calls.log
+    update = FakeFrames(42, [b"stale", b"latest"])
+    update.device = "cam"
+    update.frames[-1].info = SimpleNamespace(width=32, height=24, rotation=90)
+    await backend.on_update(None, update)
+    call = backend.active[42]
+    frame = call.take_camera_frame()
+    assert frame is not None and (frame.data, frame.rotation) == (b"latest", 90)
+    assert call.take_camera_frame() is None
+    await backend.on_update(None, FakeChatUpdate(42, Status.DISCARDED_CALL))
+    await asyncio.wait_for(asyncio.gather(*backend.tasks), 1)
+
+
 def names(log: list[Any]) -> list[str]:
     return [entry if isinstance(entry, str) else entry[0] for entry in log]
 
