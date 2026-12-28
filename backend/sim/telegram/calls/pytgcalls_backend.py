@@ -203,7 +203,6 @@ class PyTgCallsBackend:
                  video_enabled: bool = False) -> None:
         self.client = client
         self.lib = lib or load_pytgcalls()
-        self.calls = self.lib.PyTgCalls(client)
         self.rate_hz = rate_hz
         self.answer_timeout_s = answer_timeout_s
         self.on_call: CallHandler | None = None
@@ -212,14 +211,22 @@ class PyTgCallsBackend:
         self.started = False
         self.video_enabled = video_enabled
         self.video_requests: dict[int, float] = {}
+        if self.video_enabled:
+            # PyTgCalls installs its own raw handler in the constructor. Telethon
+            # dispatches in registration order, so remember the video bit first.
+            self.client.add_event_handler(self.on_phone_call, events.Raw(types=UpdatePhoneCall))
+        try:
+            self.calls = self.lib.PyTgCalls(self.client)
+        except Exception:
+            if self.video_enabled:
+                self.client.remove_event_handler(self.on_phone_call)
+            raise
 
     async def start(self, on_call: CallHandler) -> None:
         self.on_call = on_call
         if self.started:
             return
         self.calls.on_update()(self.on_update)
-        if self.video_enabled:
-            self.client.add_event_handler(self.on_phone_call, events.Raw(types=UpdatePhoneCall))
         try:
             await self.calls.start()
         except Exception:
