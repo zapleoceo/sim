@@ -75,7 +75,7 @@ async def encode_jpeg(frame: CameraFrame) -> bytes:
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "1",
         "-filter_threads", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p",
         "-video_size", f"{width}x{height}", "-i", "pipe:0",
-        "-vf", filters + "scale=640:360:force_original_aspect_ratio=decrease",
+        "-vf", filters + "scale=640:360:force_original_aspect_ratio=decrease:force_divisible_by=2",
         "-frames:v", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "pipe:1",
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
