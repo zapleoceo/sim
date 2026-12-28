@@ -23,6 +23,7 @@ from sim.ports import (
     SpeechPort,
     TranscriberPort,
     VideoGenPort,
+    VideoLivePort,
     VoiceReplyPort,
 )
 from sim.services.queue import TaskQueue
@@ -55,6 +56,7 @@ class Deps:
     # The text of her reply in a call she speaks with her clone (docs/calls.md, «Клон в
     # звонке»); None = calls speak with the live model's own voice.
     voice_reply: VoiceReplyPort | None = None
+    video_live: VideoLivePort | None = None
 
 
 _registry: dict[str, Deps] = {}

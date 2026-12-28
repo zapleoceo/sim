@@ -156,6 +156,16 @@ class LivePort(Protocol):
                    turn_ends: bool = False) -> LiveSession: ...
 
 
+class VideoLiveSession(LiveSession, Protocol):
+    async def send_video(self, jpeg: bytes) -> None: ...
+    async def stop_video(self) -> None: ...
+
+
+class VideoLivePort(Protocol):
+    async def open_video(self, *, system: str, language: str,
+                         max_seconds: int) -> VideoLiveSession: ...
+
+
 # --- messenger -------------------------------------------------------------------------------
 
 

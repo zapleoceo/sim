@@ -19,10 +19,10 @@ log = logging.getLogger(__name__)
 BackendFactory = Callable[[Any], CallBackend]
 
 
-def default_backend(client: Any) -> CallBackend:
+def default_backend(client: Any, *, video_enabled: bool = False) -> CallBackend:
     from sim.telegram.calls.pytgcalls_backend import PyTgCallsBackend
 
-    return PyTgCallsBackend(client)
+    return PyTgCallsBackend(client, video_enabled=video_enabled)
 
 
 class CallsAttacher:

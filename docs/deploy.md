@@ -150,6 +150,7 @@ Compose сам задаёт `SIM_ENV=prod`, `SIM_DATABASE_URL`, `SIM_MEDIA_DIR`,
 | `SIM_SUPERADMIN_TELEGRAM_IDS` | — | Telegram ID админов через запятую; `sim.seed` их добавляет и включает |
 | `SIM_TG_MIN_SEND_INTERVAL_S` | `1.5` | Минимальная пауза между отправками в Telegram |
 | `SIM_CALLS_ENABLED` | `true` | Звонки (выключатель на весь процесс telegram) |
+| `SIM_TELEGRAM_VIDEO_CALLS_ENABLED` | `true` | Входящие видеозвонки для всех подключённых персонажей с разрешёнными звонками |
 | `SIM_CALL_MAX_SECONDS` | `540` | Максимальная длина звонка |
 | `SIM_CALL_RING_MIN_S` / `SIM_CALL_RING_MAX_S` | `3` / `7` | Сколько «звонит» перед ответом |
 | `SIM_OWNER_GUARD` | `false` | Охранник в чате самого владельца (`SIM_VERA_OWNERS`): выключен по решению владельца 2026-12-12; `true` — полная проверка, включая проверку по его памяти ([reply.md](reply.md)) |

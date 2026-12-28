@@ -12,6 +12,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any, Protocol
 
 from sqlalchemy import select
@@ -38,6 +39,7 @@ from sim.ports import (
     MediaToolsPort,
     Peer,
     SpeechStreamPort,
+    VideoLivePort,
     VoiceReplyPort,
 )
 from sim.services.context.render import spoken
@@ -45,7 +47,7 @@ from sim.services.initiative import PERSONA_ACTOR, finish_contact, write_first
 from sim.services.recordings import RECORDING_MIME, RECORDING_PREFIX
 from sim.services.turn_state import AFTER_CALL_KEY
 from sim.telegram.calls.backend import CallAudio, CallGone
-from sim.telegram.calls.bridge import AudioBridge, Outcome
+from sim.telegram.calls.bridge import LIVE_IN_HZ, VIDEO_LIVE_IN_HZ, AudioBridge, Outcome
 from sim.telegram.calls.clone_voice import CloneGate, CloneVoiceSession
 from sim.telegram.calls.recall import (
     MEMORY,
@@ -57,6 +59,7 @@ from sim.telegram.calls.recall import (
 )
 from sim.telegram.calls.recording import CallRecorder
 from sim.telegram.calls.tempo import TempoFactory, ffmpeg_tempo
+from sim.telegram.calls.video import CameraCall, relay_camera
 
 log = logging.getLogger(__name__)
 # Facts from Vera for the owner's own call (docs/memory.md, «Звонок»): one look-up while the
@@ -148,6 +151,7 @@ class CallLifecycle:
         tools: MediaToolsPort | None = None, storage: MediaStoragePort | None = None,
         memory: CallFacts | None = None, speech: SpeechStreamPort | None = None,
         replier: VoiceReplyPort | None = None, gate: CloneGate | None = None,
+        video_live: VideoLivePort | None = None,
     ) -> None:
         self.sessions = sessions
         self.settings = settings
@@ -166,6 +170,7 @@ class CallLifecycle:
         self.speech = speech              # her cloned voice in calls (CloneVoiceSession)
         self.replier = replier            # the words her clone speaks
         self.gate = gate                  # None: the process-wide CloneGate
+        self.video_live = video_live
 
     async def connect(
         self, ring: Ring, call: CallAudio, facts: asyncio.Task[str] | None, *,
@@ -175,9 +180,19 @@ class CallLifecycle:
         """Open Live before answering an incoming call, after pickup for outgoing calls."""
         ctx, notes = await self.with_facts(ring.context, facts)
         max_seconds = int(getattr(ctx, "max_seconds", 0) or self.settings.call_max_seconds)
-        recall = self.recall_for(ctx)
+        camera = None
+        source = call if isinstance(call, CameraCall) and call.video_requested else None
+        video_port = self.video_live if source is not None else None
+        recall = None if video_port is not None else self.recall_for(ctx)
         try:
-            session = await self.open_live(ctx, max_seconds, recall)
+            if video_port is None or source is None:
+                session = await self.open_live(ctx, max_seconds, recall)
+            else:
+                max_seconds = min(max_seconds, 120)
+                video = await video_port.open_video(
+                    system=ctx.system, language=ctx.language, max_seconds=max_seconds)
+                session = video
+                camera = partial(relay_camera, source.take_camera_frame, video)
         except Exception as exc:
             await on_live_failure()
             return await self.close(ring, CallStatus.FAILED, error=f"live: {short(exc)}")
@@ -191,7 +206,7 @@ class CallLifecycle:
                 await self.finish_live(session)
                 return await self.close(ring, CallStatus.FAILED, error=f"answer: {short(exc)}")
         return await self.talk(ring, call, session, max_seconds, recall, notes,
-                               system=str(getattr(ctx, "system", "") or ""))
+                               system=str(getattr(ctx, "system", "") or ""), camera=camera)
 
     def recall_for(self, ctx: Any) -> CallRecall | None:
         """The `recall` tool, only for a call that may see his memory (`ctx.facts`)."""
@@ -245,7 +260,8 @@ class CallLifecycle:
 
     async def talk(self, ring: Ring, call: CallAudio, session: LiveSession,
                    max_seconds: int, recall: CallRecall | None = None,
-                   notes: Sequence[dict[str, Any]] = (), system: str | None = None) -> CallStatus:
+                   notes: Sequence[dict[str, Any]] = (), system: str | None = None, *,
+                   camera: Callable[[], Awaitable[None]] | None = None) -> CallStatus:
         """`system`: the live model's context as it was opened, with the facts looked up while
         the phone rang — her clone's text model gets the same (Astra #9312)."""
         started_at, started = self.clock.now(), self.mono()
@@ -253,7 +269,7 @@ class CallLifecycle:
         recorder = (CallRecorder() if getattr(ring.context, "record", False)
                     and self.tools is not None and self.storage is not None else None)
         clone = str(getattr(ring.context, "clone_voice", "") or "")
-        if self.clones(ring.context):
+        if camera is None and self.clones(ring.context):
             session = CloneVoiceSession(session, self.speech, self.replier, voice=clone,
                                         system=system if system is not None else str(
                                             getattr(ring.context, "system", "") or ""),
@@ -263,9 +279,10 @@ class CallLifecycle:
                 call, session, max_seconds=max_seconds, monotonic=self.mono,
                 speed=float(getattr(ring.context, "speed", 1.0) or 1.0),
                 phone=bool(getattr(ring.context, "phone_sound", False)),
-                nudge=str(getattr(ring.context, "nudge", "") or ""),
-                she_starts=bool(getattr(ring.context, "greeting", "")),
-                tempo=self.tempo, recorder=recorder, recall=recall).run()
+                nudge=str(getattr(ring.context, "nudge", "") or "") if camera is None else "",
+                she_starts=camera is None and bool(getattr(ring.context, "greeting", "")),
+                tempo=self.tempo if camera is None else None, recorder=recorder, recall=recall,
+                camera=camera, input_rate=LIVE_IN_HZ if camera is None else VIDEO_LIVE_IN_HZ).run()
         except Exception as exc:          # never leave the row open
             outcome = Outcome("bridge_error", short(exc), [])
         finally:
@@ -281,8 +298,13 @@ class CallLifecycle:
             ring, CallStatus.ENDED, error=outcome.error, started_at=started_at,
             duration_s=round(duration, 1), transcript=transcript,
             cost_usd=float(cost) if isinstance(cost, int | float) else None,
-            model=str(summary.get("model") or getattr(ring.context, "model", "") or ""),
-            end_reason=outcome.reason, extra={AFTER_CALL_KEY: True} if she_spoke else None)
+            model=str(summary.get("model") or (
+                getattr(ring.context, "model", "") if camera is None else "openai/gpt-live-1.2")),
+            end_reason=outcome.reason, extra={
+                **({AFTER_CALL_KEY: True} if she_spoke else {}),
+                **({"video": True, "request_id": summary.get("request_id"),
+                    "usage_finalized": summary.get("usage_finalized", False)} if camera else {}),
+            })
         try:
             # A call that made today too long for the context compresses its morning.
             await self.tasks.refresh_memory(ring.chat_id)

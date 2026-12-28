@@ -39,6 +39,7 @@ from sim.telegram.calls.tempo import Tempo, TempoFactory
 log = logging.getLogger(__name__)
 
 LIVE_IN_HZ = 16_000              # to the live model
+VIDEO_LIVE_IN_HZ = 24_000        # GPT-Live with camera
 LIVE_OUT_HZ = 24_000             # from the live model
 UPLINK_MS = 40
 DRAIN_LIMIT_S = 10.0
@@ -99,6 +100,7 @@ class AudioBridge:
         speed: float = 1.0, phone: bool = False, tempo: TempoFactory | None = None,
         recorder: CallRecorder | None = None, nudge: str = "", she_starts: bool = False,
         silence_s: float = OPENING_SILENCE_S, recall: CallRecall | None = None,
+        input_rate: int = LIVE_IN_HZ, camera: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.call = call
         self.session = session
@@ -116,6 +118,8 @@ class AudioBridge:
         self._pending: deque[tuple[int, CloneReply, dict[str, Any]]] = deque()
         self.recorder = recorder
         self.recall = recall
+        self.input_rate = input_rate
+        self.camera = camera
         if recall is not None:
             recall.bind(session.send_tool_result,
                         lambda text: self.transcript.note(MEMORY, text, self.elapsed()))
@@ -135,6 +139,9 @@ class AudioBridge:
         }
         # Not in `tasks`: the watch ends when the opening is over, and that must not end the call.
         watch = asyncio.ensure_future(self.watch_opening())
+        video = asyncio.ensure_future(self.camera()) if self.camera is not None else None
+        if video is not None:
+            tasks["camera"] = video
         reason, error = TIME_LIMIT, None
         try:
             done, _ = await asyncio.wait(tasks.values(), timeout=self.max_seconds,
@@ -166,12 +173,12 @@ class AudioBridge:
         return self.mono() - self.started
 
     async def uplink(self) -> None:
-        chunk = frame_bytes(LIVE_IN_HZ, UPLINK_MS)
+        chunk = frame_bytes(self.input_rate, UPLINK_MS)
         pending = bytearray()
         async for frame in self.call.frames():
             if self.recorder is not None:
                 self.recorder.client(frame, self.call.rate_hz, self.elapsed())
-            pending.extend(resample(frame, self.call.rate_hz, LIVE_IN_HZ))
+            pending.extend(resample(frame, self.call.rate_hz, self.input_rate))
             if len(pending) >= chunk:
                 await self.session.send_audio(bytes(pending))
                 pending.clear()

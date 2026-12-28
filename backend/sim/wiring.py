@@ -54,6 +54,7 @@ def wire(settings: Settings, *, pool_size: int = 5, tasks_pool_size: int = POOL_
         image_gen=broker.image,
         video_gen=broker.video,
         live=broker.live,
+        video_live=broker.live,
         storage=LocalMediaStorage(settings.media_dir),
         tools=FfmpegMediaTools(),
         # Sends, receipts and statuses go to the queue of the chat's messenger.

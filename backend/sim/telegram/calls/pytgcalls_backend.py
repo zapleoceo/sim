@@ -21,11 +21,16 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator
+from time import monotonic
 from types import SimpleNamespace
 from typing import Any
 
+from telethon import events
+from telethon.tl.types import PhoneCallRequested, UpdatePhoneCall
+
 from sim.ports import Peer
 from sim.telegram.calls.backend import CallGone, CallHandler, NoAnswer
+from sim.telegram.calls.video import CameraFrame
 from sim.telegram.peers import input_peer, peer_from_user
 
 log = logging.getLogger(__name__)
@@ -33,6 +38,8 @@ log = logging.getLogger(__name__)
 CALL_RATE_HZ = 48_000           # Telegram calls run at 48 kHz; ntgcalls frames are 10 ms
 ANSWER_TIMEOUT_S = 20           # the caller's confirmation of a picked-up call (CallConfig.timeout)
 _ENDED = object()
+VIDEO_REQUEST_TTL_S = 60
+VIDEO_REQUEST_LIMIT = 128
 
 
 def load_pytgcalls() -> SimpleNamespace:  # pragma: no cover - needs the native ntgcalls wheel
@@ -70,7 +77,8 @@ def has_status(status: Any, flag: Any) -> bool:
 class TelegramCall:
     """`IncomingCall` (and `OutgoingCall`, `ring`) over one py-tgcalls private call."""
 
-    def __init__(self, backend: PyTgCallsBackend, chat_id: int) -> None:
+    def __init__(self, backend: PyTgCallsBackend, chat_id: int, *,
+                 video_requested: bool = False) -> None:
         self.backend = backend
         self.chat_id = chat_id
         self.external_id = str(chat_id)
@@ -78,6 +86,12 @@ class TelegramCall:
         self.inbox: asyncio.Queue[Any] = asyncio.Queue()
         self.over = asyncio.Event()     # the call ended, whoever ended it
         self.answered = False           # we started picking up: the call is ours to hang up
+        self.video_requested = video_requested
+        self.camera_frame: CameraFrame | None = None
+
+    def take_camera_frame(self) -> CameraFrame | None:
+        frame, self.camera_frame = self.camera_frame, None
+        return frame
 
     @property
     def ended(self) -> bool:
@@ -125,7 +139,8 @@ class TelegramCall:
         params = lib.AudioParameters(self.rate_hz, 1)
         await calls.play(self.chat_id, lib.MediaStream(lib.ExternalMedia.AUDIO, params),
                          lib.CallConfig(timeout=timeout_s or self.backend.answer_timeout_s))
-        await calls.record(self.chat_id, lib.RecordStream(True, params))
+        camera = {"camera": True} if self.video_requested else {}
+        await calls.record(self.chat_id, lib.RecordStream(True, params, **camera))
 
     async def ring(self, timeout_s: int) -> None:
         """Her call: py-tgcalls requests it and waits for the callee (`OutgoingCall`)."""
@@ -154,6 +169,7 @@ class TelegramCall:
     def remote_ended(self) -> None:
         if not self.ended:
             self.over.set()
+            self.camera_frame = None
             self.inbox.put_nowait(_ENDED)
 
     async def frames(self) -> AsyncIterator[bytes]:
@@ -183,7 +199,8 @@ class PyTgCallsBackend:
     into calls."""
 
     def __init__(self, client: Any, *, lib: SimpleNamespace | None = None,
-                 rate_hz: int = CALL_RATE_HZ, answer_timeout_s: int = ANSWER_TIMEOUT_S) -> None:
+                 rate_hz: int = CALL_RATE_HZ, answer_timeout_s: int = ANSWER_TIMEOUT_S,
+                 video_enabled: bool = False) -> None:
         self.client = client
         self.lib = lib or load_pytgcalls()
         self.calls = self.lib.PyTgCalls(client)
@@ -193,14 +210,33 @@ class PyTgCallsBackend:
         self.active: dict[int, TelegramCall] = {}
         self.tasks: set[asyncio.Task[None]] = set()
         self.started = False
+        self.video_enabled = video_enabled
+        self.video_requests: dict[int, float] = {}
 
     async def start(self, on_call: CallHandler) -> None:
         self.on_call = on_call
         if self.started:
             return
         self.calls.on_update()(self.on_update)
-        await self.calls.start()
+        if self.video_enabled:
+            self.client.add_event_handler(self.on_phone_call, events.Raw(types=UpdatePhoneCall))
+        try:
+            await self.calls.start()
+        except Exception:
+            if self.video_enabled:
+                self.client.remove_event_handler(self.on_phone_call)
+            raise
         self.started = True
+
+    async def on_phone_call(self, update: UpdatePhoneCall) -> None:
+        """py-tgcalls drops the video bit when it synthesizes INCOMING_CALL."""
+        request = update.phone_call
+        if isinstance(request, PhoneCallRequested):
+            self.video_requests.pop(request.admin_id, None)
+            if request.video:
+                if len(self.video_requests) >= VIDEO_REQUEST_LIMIT:
+                    self.video_requests.pop(next(iter(self.video_requests)))
+                self.video_requests[request.admin_id] = monotonic() + VIDEO_REQUEST_TTL_S
 
     async def dial(self, peer: Peer) -> TelegramCall:
         """Her call to the client; it rings on `TelegramCall.ring`. py-tgcalls finds the user
@@ -225,11 +261,16 @@ class PyTgCallsBackend:
         lib = self.lib
         if isinstance(update, lib.StreamFrames):
             call = self.active.get(int(update.chat_id))
-            incoming = (update.direction == lib.Direction.INCOMING
-                        and update.device == lib.Device.MICROPHONE)
-            if call is not None and incoming:
+            if call is None or call.ended or update.direction != lib.Direction.INCOMING:
+                return
+            if update.device == lib.Device.MICROPHONE:
                 for frame in update.frames:
                     call.feed(bytes(frame.frame))
+            elif (call.video_requested and update.device == lib.Device.CAMERA and update.frames):
+                frame = update.frames[-1]
+                info = frame.info
+                call.camera_frame = CameraFrame(
+                    frame.frame, info.width, info.height, int(info.rotation))
             return
         if not isinstance(update, lib.ChatUpdate):
             return
@@ -237,13 +278,15 @@ class PyTgCallsBackend:
         if has_status(status, statuses.INCOMING_CALL):
             if chat_id in self.active or chat_id <= 0:
                 return
-            call = TelegramCall(self, chat_id)
+            video = self.video_requests.pop(chat_id, 0.0) > monotonic()
+            call = TelegramCall(self, chat_id, video_requested=video)
             self.active[chat_id] = call
             task = asyncio.ensure_future(self.run(call))
             self.tasks.add(task)
             task.add_done_callback(self.tasks.discard)
         elif any(has_status(status, getattr(statuses, name, 0))
                  for name in ("DISCARDED_CALL", "LEFT_CALL", "BUSY_CALL")):
+            self.video_requests.pop(chat_id, None)
             call = self.active.pop(chat_id, None)
             if call is not None:
                 call.remote_ended()
