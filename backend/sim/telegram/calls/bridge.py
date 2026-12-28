@@ -55,6 +55,7 @@ MODEL_DONE = "model_done"
 MODEL_ERROR = "model_error"
 TIME_LIMIT = "time_limit"
 BRIDGE_ERROR = "bridge_error"
+CAMERA_READY = "camera_ready"
 
 
 @dataclass
@@ -90,6 +91,8 @@ class Outcome:
     error: str | None
     transcript: list[dict[str, Any]]
     frames_out: int = 0
+    pcm_in_chunks: int = 0
+    pcm_out_chunks: int = 0
 
 
 class AudioBridge:
@@ -101,6 +104,7 @@ class AudioBridge:
         recorder: CallRecorder | None = None, nudge: str = "", she_starts: bool = False,
         silence_s: float = OPENING_SILENCE_S, recall: CallRecall | None = None,
         input_rate: int = LIVE_IN_HZ, camera: Callable[[], Awaitable[None]] | None = None,
+        call_started: float | None = None,
     ) -> None:
         self.call = call
         self.session = session
@@ -109,9 +113,11 @@ class AudioBridge:
         self.mono = monotonic
         self.out = PcmBuffer(frame_bytes(call.rate_hz))
         self.transcript = Transcript()
-        self.started = monotonic()
+        self.started = monotonic() if call_started is None else call_started
         self.model_error: str | None = None
         self.frames_out = 0
+        self.pcm_in_chunks = 0
+        self.pcm_out_chunks = 0
         # Includes a frame currently inside call.play(). frames_out counts completed plays.
         self._started_frames = 0
         self._draft: tuple[int, CloneReply, dict[str, Any]] | None = None
@@ -131,7 +137,8 @@ class AudioBridge:
         self.opening = Opening(nudge=nudge, started=self.started, her_turn=she_starts,
                                silence_s=silence_s)
 
-    async def run(self) -> Outcome:
+    async def run(self, camera_ready: asyncio.Event | None = None, *,
+                  can_switch: Callable[[], bool] | None = None) -> Outcome:
         tasks = {
             "uplink": asyncio.ensure_future(self.uplink()),
             "downlink": asyncio.ensure_future(self.downlink()),
@@ -142,14 +149,27 @@ class AudioBridge:
         video = asyncio.ensure_future(self.camera()) if self.camera is not None else None
         if video is not None:
             tasks["camera"] = video
+        if camera_ready is not None:
+            tasks[CAMERA_READY] = asyncio.create_task(camera_ready.wait())
         reason, error = TIME_LIMIT, None
         try:
-            done, _ = await asyncio.wait(tasks.values(), timeout=self.max_seconds,
-                                         return_when=asyncio.FIRST_COMPLETED)
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + self.max_seconds
+            while True:
+                done, _ = await asyncio.wait(tasks.values(), timeout=max(0, deadline - loop.time()),
+                                             return_when=asyncio.FIRST_COMPLETED)
+                handoff = tasks.get(CAMERA_READY)
+                if handoff not in done or can_switch is None or can_switch():
+                    break
+                done.discard(tasks.pop(CAMERA_READY))
+                if done:
+                    break
             failed = [t for t in done if not t.cancelled() and t.exception() is not None]
             if failed:
                 exc = failed[0].exception()
                 reason, error = BRIDGE_ERROR, f"{type(exc).__name__}: {str(exc)[:300]}"
+            elif tasks.get(CAMERA_READY) in done and tasks["uplink"] not in done:
+                reason = CAMERA_READY
             elif tasks["downlink"] in done:
                 reason = MODEL_ERROR if self.model_error else MODEL_DONE
                 error = self.model_error
@@ -167,7 +187,8 @@ class AudioBridge:
                 await self.recall.close()
             if self.tempo is not None:
                 await self.tempo.reset()
-        return Outcome(reason, error, self.transcript.result(), self.frames_out)
+        return Outcome(reason, error, self.transcript.result(), self.frames_out,
+                       self.pcm_in_chunks, self.pcm_out_chunks)
 
     def elapsed(self) -> float:
         return self.mono() - self.started
@@ -181,6 +202,7 @@ class AudioBridge:
             pending.extend(resample(frame, self.call.rate_hz, self.input_rate))
             if len(pending) >= chunk:
                 await self.session.send_audio(bytes(pending))
+                self.pcm_in_chunks += 1
                 pending.clear()
 
     async def watch_opening(self) -> None:
@@ -221,6 +243,7 @@ class AudioBridge:
         async for event in self.session.events():
             self.opening.event(event.kind, self.mono())
             if event.kind == "audio":
+                self.pcm_out_chunks += 1
                 if self.tempo is not None:
                     await self.tempo.feed(event.audio)
                 else:

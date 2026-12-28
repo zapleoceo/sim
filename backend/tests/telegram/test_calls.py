@@ -137,6 +137,102 @@ async def test_video_call_uses_gpt_live_pcm_and_records_receipt(db, sessions, cl
     assert event.data["request_id"] == 42
 
 
+@pytest.mark.parametrize("video_result", ["ready", "refused", "silent_failure", "stale"])
+async def test_camera_upgrades_current_voice_call_or_recovers(db, sessions, clock, video_result):
+    class VoiceCaller(FakeIncomingCall):
+        video_requested = False
+        capture_camera = True
+
+        async def wait_for_camera(self) -> None:
+            await camera_on.wait()
+
+        def has_fresh_camera(self) -> bool:
+            return camera_on.is_set()
+
+        def take_camera_frame(self) -> CameraFrame | None:
+            return None
+
+    world = await seed_world(db)
+    camera_on, opening, ready, hang_up = (asyncio.Event() for _ in range(4))
+    voice = FakeLiveSession([LiveEvent("transcript_in", text="Теперь камера.")], summary={
+        "model": "gemini-live", "cost_usd": 0.02, "request_id": 42,
+    })
+    video_failed = video_result == "silent_failure"
+    video_events = ([LiveEvent("error", text="No media")] if video_failed
+                    else [LiveEvent("audio", audio=b"\x01\x00" * 480)])
+    video = FakeLiveSession(video_events, end=True, summary={
+        "model": "openai/gpt-live-1.2", "cost_usd": 0.01, "request_id": 43,
+        "end_reason": "upstream_error" if video_failed else "time_limit", "usage_finalized": True,
+    })
+    recovery = FakeLiveSession([LiveEvent("audio", audio=b"\x01\x00" * 480)], end=True, summary={
+        "model": "gemini-live", "cost_usd": 0.04, "request_id": 44,
+    })
+    voice_port = FakeLive(voice)
+    opened = []
+
+    async def open_video(**kwargs):
+        opened.append(kwargs)
+        opening.set()
+        await ready.wait()
+        if video_result == "refused":
+            raise PortError("camera lane unavailable")
+        if video_failed:
+            voice_port.session = recovery
+        return video
+
+    service, _, _, _ = make_service(sessions, clock, voice_port)
+    service.video_live = SimpleNamespace(open_video=open_video)
+    call = VoiceCaller(frames=[SILENCE_20MS] * 3, hang_up=hang_up)
+    running = asyncio.create_task(service.handle(world.channel.id, call))
+    try:
+        await asyncio.wait_for(voice.emitted.wait(), 2)
+        assert not opened
+        camera_on.set()
+        await asyncio.wait_for(opening.wait(), 2)
+        assert not voice.finished.is_set() and call.log == ["answer"]
+        assert "Теперь камера." in opened[0]["system"]
+        if video_result == "stale":
+            camera_on.clear()
+        ready.set()
+        if video_result == "refused":
+            await asyncio.sleep(0)
+            assert not running.done()
+            hang_up.set()
+        elif video_result == "stale":
+            await asyncio.wait_for(video.finished.wait(), 2)
+            assert not running.done() and not voice.finished.is_set()
+            hang_up.set()
+        assert await asyncio.wait_for(running, 2) == CallStatus.ENDED
+    finally:
+        if not running.done():
+            running.cancel()
+            await asyncio.gather(running, return_exceptions=True)
+
+    assert call.log == ["answer", "hangup"] and voice.finished.is_set()
+    assert len(opened) == 1
+    [row] = await call_rows(db)
+    [event] = await call_events(db, world)
+    if video_result == "refused":
+        assert row.model == "gemini-live" and row.cost_usd == 0.02
+        assert "video" not in event.data
+        assert len(voice_port.opened) == 1
+    elif video_result == "stale":
+        assert row.model == "gemini-live" and row.cost_usd == pytest.approx(0.03)
+        assert "video" not in event.data and event.data["unused_video_request_id"] == 43
+        assert len(voice_port.opened) == 1 and not video.emitted.is_set()
+    elif video_failed:
+        assert row.model == "gemini-live" and row.cost_usd == pytest.approx(0.07)
+        assert video.finished.is_set() and recovery.finished.is_set() and call.played
+        assert event.data["request_id"] == 43
+        assert event.data["initial_voice_request_id"] == 42
+        assert event.data["voice_request_id"] == 44 and event.data["voice_fallback"]
+        assert len(voice_port.opened) == 2 and voice_port.opened[-1]["greeting"] == ""
+    else:
+        assert row.model == "openai/gpt-live-1.2" and row.cost_usd == pytest.approx(0.03)
+        assert video.finished.is_set() and call.played
+        assert event.data["request_id"] == 43 and event.data["voice_request_id"] == 42
+
+
 async def test_a_call_where_she_said_nothing_asks_for_no_turn(db, sessions, clock):
     world = await seed_world(db)
     session = FakeLiveSession([LiveEvent("transcript_in", text="алло?")])

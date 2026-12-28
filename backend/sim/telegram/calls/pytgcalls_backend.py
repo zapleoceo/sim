@@ -78,7 +78,7 @@ class TelegramCall:
     """`IncomingCall` (and `OutgoingCall`, `ring`) over one py-tgcalls private call."""
 
     def __init__(self, backend: PyTgCallsBackend, chat_id: int, *,
-                 video_requested: bool = False) -> None:
+                 video_requested: bool = False, capture_camera: bool = False) -> None:
         self.backend = backend
         self.chat_id = chat_id
         self.external_id = str(chat_id)
@@ -87,11 +87,24 @@ class TelegramCall:
         self.over = asyncio.Event()     # the call ended, whoever ended it
         self.answered = False           # we started picking up: the call is ours to hang up
         self.video_requested = video_requested
+        self.capture_camera = capture_camera or video_requested
+        self.camera_ready = asyncio.Event()
         self.camera_frame: CameraFrame | None = None
+
+    async def wait_for_camera(self) -> None:
+        await self.camera_ready.wait()
+
+    def has_fresh_camera(self) -> bool:
+        return self.camera_frame is not None and self.camera_frame.fresh()
+
+    def feed_camera(self, frame: CameraFrame) -> None:
+        if frame.valid():
+            self.camera_frame = frame
+            self.camera_ready.set()
 
     def take_camera_frame(self) -> CameraFrame | None:
         frame, self.camera_frame = self.camera_frame, None
-        return frame
+        return frame if frame is not None and frame.fresh() else None
 
     @property
     def ended(self) -> bool:
@@ -139,8 +152,14 @@ class TelegramCall:
         params = lib.AudioParameters(self.rate_hz, 1)
         await calls.play(self.chat_id, lib.MediaStream(lib.ExternalMedia.AUDIO, params),
                          lib.CallConfig(timeout=timeout_s or self.backend.answer_timeout_s))
-        camera = {"camera": True} if self.video_requested else {}
-        await calls.record(self.chat_id, lib.RecordStream(True, params, **camera))
+        if self.capture_camera:
+            try:
+                await calls.record(self.chat_id, lib.RecordStream(True, params, camera=True))
+                return
+            except Exception as exc:
+                self.capture_camera = False
+                log.warning("call camera receiver unavailable (%s)", type(exc).__name__)
+        await calls.record(self.chat_id, lib.RecordStream(True, params))
 
     async def ring(self, timeout_s: int) -> None:
         """Her call: py-tgcalls requests it and waits for the callee (`OutgoingCall`)."""
@@ -273,11 +292,11 @@ class PyTgCallsBackend:
             if update.device == lib.Device.MICROPHONE:
                 for frame in update.frames:
                     call.feed(bytes(frame.frame))
-            elif (call.video_requested and update.device == lib.Device.CAMERA and update.frames):
+            elif (call.capture_camera and update.device == lib.Device.CAMERA and update.frames):
                 frame = update.frames[-1]
                 info = frame.info
-                call.camera_frame = CameraFrame(
-                    frame.frame, info.width, info.height, int(info.rotation))
+                call.feed_camera(CameraFrame(
+                    frame.frame, info.width, info.height, int(info.rotation)))
             return
         if not isinstance(update, lib.ChatUpdate):
             return
@@ -286,7 +305,8 @@ class PyTgCallsBackend:
             if chat_id in self.active or chat_id <= 0:
                 return
             video = self.video_requests.pop(chat_id, 0.0) > monotonic()
-            call = TelegramCall(self, chat_id, video_requested=video)
+            call = TelegramCall(self, chat_id, video_requested=video,
+                                capture_camera=self.video_enabled)
             self.active[chat_id] = call
             task = asyncio.ensure_future(self.run(call))
             self.tasks.add(task)
