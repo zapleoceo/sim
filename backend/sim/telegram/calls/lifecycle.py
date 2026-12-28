@@ -232,22 +232,16 @@ class CallLifecycle:
         on_live_failure: Callable[[], Awaitable[None]],
         answer: Callable[[], Awaitable[None]] | None = None,
     ) -> CallStatus:
-        """Open Live before answering an incoming call, after pickup for outgoing calls."""
+        """Open voice Live before answering; a direct video call starts capture first."""
         ctx, notes = await self.with_facts(ring.context, facts)
         max_seconds = int(getattr(ctx, "max_seconds", 0) or self.settings.call_max_seconds)
-        camera = None
-        source = call if isinstance(call, CameraCall) and call.video_requested else None
-        video_port = self.video_live if source is not None else None
-        recall = None if video_port is not None else self.recall_for(ctx)
+        if (answer is not None and self.video_live is not None
+                and isinstance(call, CameraCall) and call.video_requested):
+            return await self.connect_direct_video(
+                ring, call, answer, self.video_live, ctx, notes, max_seconds)
+        recall = self.recall_for(ctx)
         try:
-            if video_port is None or source is None:
-                session = await self.open_live(ctx, max_seconds, recall)
-            else:
-                max_seconds = min(max_seconds, VIDEO_MAX_SECONDS)
-                video = await video_port.open_video(
-                    system=ctx.system, language=ctx.language, max_seconds=max_seconds)
-                session = video
-                camera = CameraRelay(source, video)
+            session = await self.open_live(ctx, max_seconds, recall)
         except Exception as exc:
             await on_live_failure()
             return await self.close(ring, CallStatus.FAILED, error=f"live: {short(exc)}")
@@ -255,30 +249,95 @@ class CallLifecycle:
             try:
                 await answer()
             except CallGone:
-                return await self.close_on_answer_error(
-                    ring, session, camera, CallStatus.MISSED, "the caller hung up first")
+                await self.finish_live(session)
+                return await self.close(ring, CallStatus.MISSED, error="the caller hung up first")
             except Exception as exc:
-                return await self.close_on_answer_error(
-                    ring, session, camera, CallStatus.FAILED, f"answer: {short(exc)}")
-        upgrade = (call if answer is not None and camera is None
+                await self.finish_live(session)
+                return await self.close(ring, CallStatus.FAILED, error=f"answer: {short(exc)}")
+        upgrade = (call if answer is not None
                    and self.settings.telegram_video_calls_enabled and self.video_live is not None
                    and isinstance(call, UpgradableCameraCall) and call.capture_camera else None)
         return await self.talk(ring, call, session, max_seconds, recall, notes,
-                               system=str(getattr(ctx, "system", "") or ""), camera=camera,
+                               system=str(getattr(ctx, "system", "") or ""),
                                upgrade=upgrade)
 
-    async def close_on_answer_error(self, ring: Ring, session: LiveSession,
-                                    camera: CameraRelay | None, status: CallStatus,
-                                    error: str) -> CallStatus:
-        summary = await self.finish_live(session)
-        if camera is None:
-            return await self.close(ring, status, error=error)
+    async def connect_direct_video(
+        self, ring: Ring, call: CameraCall,
+        answer: Callable[[], Awaitable[None]], port: VideoLivePort, ctx: Any,
+        notes: Sequence[dict[str, Any]], max_seconds: int,
+    ) -> CallStatus:
+        """Pick up and configure Telegram's recording sources before negotiating GPT-Live."""
+        try:
+            if call.ended:
+                raise CallGone("the caller hung up first")
+            await answer()
+        except CallGone:
+            return await self.close(ring, CallStatus.MISSED, error="the caller hung up first",
+                                    end_reason="telegram_answer", extra={"video": True})
+        except Exception as exc:
+            await call.hangup()
+            return await self.close(ring, CallStatus.FAILED, error=f"answer: {short(exc)}",
+                                    end_reason="telegram_answer", extra={"video": True})
+
+        connected_at = (self.clock.now(), self.mono())
+        seconds = min(max_seconds, VIDEO_MAX_SECONDS)
+        if call.ended:
+            return await self.close_video_setup(ring, call, connected_at)
+        camera = None
+        start_error = None
+        recall = None
+        try:
+            async with asyncio.timeout(seconds):
+                video = await port.open_video(
+                    system=ctx.system, language=ctx.language, max_seconds=seconds)
+            session = video
+            camera = CameraRelay(call, video)
+        except Exception as exc:
+            start_error = short(exc)
+            remaining = connected_at[1] + seconds - self.mono()
+            if call.ended or remaining <= 0:
+                return await self.close_video_setup(ring, call, connected_at, error=start_error)
+            recall = self.recall_for(ctx)
+            try:
+                async with asyncio.timeout(remaining):
+                    session = await self.open_live(ctx, math.ceil(remaining), recall)
+            except Exception as fallback_exc:
+                return await self.close_video_setup(
+                    ring, call, connected_at, error=start_error,
+                    fallback_error=short(fallback_exc))
+        if call.ended:
+            summary = await self.finish_live(session)
+            return await self.close_video_setup(
+                ring, call, connected_at, camera=camera, receipt=summary, error=start_error)
+        return await self.talk(
+            ring, call, session, seconds, recall, notes, system=ctx.system, camera=camera,
+            connected_at=connected_at, video_start_error=start_error)
+
+    async def close_video_setup(
+        self, ring: Ring, call: CallAudio, connected_at: tuple[datetime, float], *,
+        camera: CameraRelay | None = None, receipt: dict[str, Any] | None = None,
+        error: str | None = None, fallback_error: str | None = None,
+    ) -> CallStatus:
+        ended = call.ended
+        await call.hangup()
+        summary = receipt or {}
+        reason = "hung_up_during_live_setup" if ended else "video_live_setup"
+        outcome = Outcome(reason, error, [])
+        extra = video_diagnostics(camera, outcome, summary) if camera else {"video": True}
+        if error:
+            extra["video_start_error"] = error
+        if fallback_error:
+            extra["voice_fallback_error"] = fallback_error
+        if receipt is not None and camera is None:
+            extra.update(voice_fallback=True, voice_request_id=summary.get("request_id"))
         cost = summary.get("cost_usd")
         return await self.close(
-            ring, status, error=error, end_reason="telegram_answer",
-            model=str(summary.get("model") or "openai/gpt-live-1.2"),
+            ring, CallStatus.ENDED if ended else CallStatus.FAILED,
+            error=fallback_error or error, started_at=connected_at[0],
+            duration_s=max(0.0, self.mono() - connected_at[1]),
+            model=str(summary.get("model") or ("openai/gpt-live-1.2" if camera else "")),
             cost_usd=float(cost) if isinstance(cost, int | float) else None,
-            extra=video_diagnostics(camera, Outcome("telegram_answer", error, []), summary))
+            end_reason=reason, extra=extra)
 
     def recall_for(self, ctx: Any) -> CallRecall | None:
         """The `recall` tool, only for a call that may see his memory (`ctx.facts`)."""
@@ -369,10 +428,12 @@ class CallLifecycle:
                    max_seconds: int, recall: CallRecall | None = None,
                    notes: Sequence[dict[str, Any]] = (), system: str | None = None, *,
                    camera: CameraRelay | None = None,
-                   upgrade: UpgradableCameraCall | None = None) -> CallStatus:
+                   upgrade: UpgradableCameraCall | None = None,
+                   connected_at: tuple[datetime, float] | None = None,
+                   video_start_error: str | None = None) -> CallStatus:
         """`system`: the live model's context as it was opened, with the facts looked up while
         the phone rang — her clone's text model gets the same (Astra #9312)."""
-        started_at, started = self.clock.now(), self.mono()
+        started_at, started = connected_at or (self.clock.now(), self.mono())
         recorder = (CallRecorder() if getattr(ring.context, "record", False)
                     and self.tools is not None and self.storage is not None else None)
         system = system if system is not None else str(getattr(ring.context, "system", "") or "")
@@ -403,8 +464,9 @@ class CallLifecycle:
             if camera is None and self.clones(ring.context):
                 session = CloneVoiceSession(session, self.speech, self.replier, voice=clone,
                                             system=system, gate=self.gate, monotonic=self.mono)
+            remaining = max_seconds if connected_at is None else max(0, deadline - self.mono())
             bridge = AudioBridge(
-                call, session, max_seconds=max_seconds, monotonic=self.mono,
+                call, session, max_seconds=remaining, monotonic=self.mono,
                 speed=float(getattr(ring.context, "speed", 1.0) or 1.0),
                 phone=bool(getattr(ring.context, "phone_sound", False)),
                 nudge=str(getattr(ring.context, "nudge", "") or "") if camera is None else "",
@@ -526,6 +588,8 @@ class CallLifecycle:
                 **({"initial_voice_request_id": voice_summary.get("request_id")}
                    if voice_fallback and previous is not None else {}),
                 **({"voice_fallback_error": voice_fallback_error} if voice_fallback_error else {}),
+                **({"video": True, "video_start_error": video_start_error, "voice_fallback": True,
+                    "voice_request_id": summary.get("request_id")} if video_start_error else {}),
                 **({"unused_video_request_id": unused_summary.get("request_id")}
                    if unused_summary else {}),
             })

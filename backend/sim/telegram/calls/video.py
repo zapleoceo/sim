@@ -8,6 +8,7 @@ from time import monotonic
 from typing import Protocol, runtime_checkable
 
 from sim.ports import VideoLiveSession
+from sim.telegram.calls.backend import CallAudio
 
 FRAME_INTERVAL_S = 0.5
 STALE_AFTER_TICKS = 3
@@ -35,7 +36,7 @@ class CameraFrame:
 
 
 @runtime_checkable
-class CameraCall(Protocol):
+class CameraCall(CallAudio, Protocol):
     video_requested: bool
 
     def take_camera_frame(self) -> CameraFrame | None: ...
@@ -46,9 +47,6 @@ class UpgradableCameraCall(CameraCall, Protocol):
     capture_camera: bool
 
     async def wait_for_camera(self) -> None: ...
-
-    @property
-    def ended(self) -> bool: ...
 
     def has_fresh_camera(self) -> bool: ...
 
@@ -75,7 +73,7 @@ async def encode_jpeg(frame: CameraFrame) -> bytes:
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "1",
         "-filter_threads", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p",
         "-video_size", f"{width}x{height}", "-i", "pipe:0",
-        "-vf", filters + "scale=640:360:force_original_aspect_ratio=decrease",
+        "-vf", filters + "scale=640:360:force_original_aspect_ratio=decrease:force_divisible_by=2",
         "-frames:v", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "pipe:1",
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,

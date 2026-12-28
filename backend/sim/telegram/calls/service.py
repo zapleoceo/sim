@@ -5,8 +5,8 @@
        -> is she free? (her availability after the attention settings, docs/attention.md:
           away — it rings unanswered, missed; busy — she may decline; either way the `call`
           event carries `life_busy` and her phone check decides when she texts back)
-       -> wait a human ring delay -> open the Broker live session (before picking up: when the
-          Broker refuses, nobody picked up) -> answer -> talk (AudioBridge) -> hang up
+       -> wait a human ring delay -> answer and open Broker (voice opens before answering;
+          direct video starts Telegram capture first) -> talk (AudioBridge) -> hang up
        -> Call row + `call` event in one transaction (the passport learns it at night).
 
 Outgoing placement lives in outgoing.py. Both paths share CallLifecycle.
