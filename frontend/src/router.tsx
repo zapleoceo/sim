@@ -69,6 +69,12 @@ const loginRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/auth/login-page'), 'LoginPage'),
 });
 
+const webCallRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/video-call',
+  component: lazyRouteComponent(() => import('@/features/web-call/page'), 'WebCallPage'),
+});
+
 /** Signed-in layout: restores the cookie session once, otherwise sends to /login with returnUrl. */
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -163,6 +169,7 @@ const fallbackRoute = createRoute({
 
 export const routeTree = rootRoute.addChildren([
   loginRoute,
+  webCallRoute,
   appRoute.addChildren([
     indexRoute, chatsRoute, personasRoute, personaRoute, leadsRoute, leadRoute, oldPersonaRoute, oldClientsRoute,
     oldClientRoute, dimaPreviewRoute, fallbackRoute,

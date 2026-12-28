@@ -28,6 +28,7 @@
 | POST | `/chats/{id}/attention-instant` | `{enabled}` — «Отвечать сразу» в этом чате (без проверок телефона, [attention.md](attention.md)) → `ChatRow` |
 | POST | `/chats/{id}/no-refusals` | `{enabled}` — «Без отказов» в этом чате ([writing.md](writing.md)) → `ChatRow` |
 | POST | `/chats/{id}/calls-out` | `{enabled}` — «Звонит сама» в этом чате ([initiative.md](initiative.md)) → `ChatRow` |
+| POST | `/chats/{id}/web-call-invite` | `{}` → `{path, expires_in_s}` (201), одноразовое приглашение для разрешённого чата; 404, если звонок недоступен |
 | GET | `/chats/{id}/contacts` | → `{items: [Contact]}` — запланированные сообщения и звонки, новые сверху ([initiative.md](initiative.md)) |
 | POST | `/chats/{id}/contacts` | `{kind: message|call, topic, due_at}` → `Contact` (201); 400 — время прошло, нет темы, звонки недоступны |
 | POST | `/chats/{id}/contacts/{cid}/cancel` | → `Contact`; 409 — уже начался; её касание (`source = persona`) меняет и `follow_up` чата ([follow-up.md](follow-up.md)) |

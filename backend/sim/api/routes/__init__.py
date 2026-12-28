@@ -20,11 +20,12 @@ from sim.api.routes import (
     media,
     persona,
     stickers,
+    web_calls,
 )
 
 API_ROUTES: list[Any] = [
     *auth.ROUTES, *chats.ROUTES, *persona.ROUTES, *life.ROUTES, *channels.ROUTES,
     *media.ROUTES, *clients.ROUTES, *events.ROUTES, *agents.ROUTES, *diary.ROUTES,
     *hooks.ROUTES, *contacts.ROUTES, *calls.ROUTES, *stickers.ROUTES, *dima_preview.ROUTES,
-    *films.ROUTES,
+    *films.ROUTES, web_calls.invite_web_call,
 ]

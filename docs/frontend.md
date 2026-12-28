@@ -7,6 +7,11 @@ React 19 + Vite + TypeScript, TanStack Router/Query/Table, react-hook-form + zod
 Сборка кладёт файлы в `frontend/dist/sim/browser` — оттуда их отдаёт бэкенд и берёт `deploy`.
 Проверки (`npm run lint`, `typecheck`, `test`, `build`) запускаются только в CI.
 
+Гостевой маршрут `/video-call` использует одноразовое приглашение во фрагменте URL.
+После согласия AudioWorklet захватывает PCM 24 кГц, Web Audio воспроизводит речь
+персонажа. Камера включается отдельной кнопкой, а браузер передаёт JPEG по тому же
+WebSocket. [Контракт и ограничения пилота](video-calls.md).
+
 ## Структура
 
 ```

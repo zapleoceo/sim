@@ -12,7 +12,7 @@ export default defineConfig({
   server: {
     port: 4200,
     proxy: {
-      '/api': { target: backend, changeOrigin: true },
+      '/api': { target: backend, changeOrigin: true, ws: true },
       '/hooks': { target: backend, changeOrigin: true },
     },
   },

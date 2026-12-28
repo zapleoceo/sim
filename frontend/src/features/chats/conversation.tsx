@@ -135,6 +135,9 @@ function ChatHeader({ chat, onBack }: { chat: ChatDetail; onBack?: () => void })
       invalidateChat(queryClient, chat.id);
     },
   });
+  const webCall = useMutation({
+    mutationFn: () => chatsApi.webCallInvite(chat.id),
+  });
   const name = clientName(chat.client);
 
   return (
@@ -162,6 +165,11 @@ function ChatHeader({ chat, onBack }: { chat: ChatDetail; onBack?: () => void })
       <div className="flex flex-wrap items-center gap-2">
         <PassportSheet client={chat.client} />
         <ContactsSheet chatId={chat.id} />
+        {chat.web_calls_enabled && (
+          <Button variant="outline" size="sm" onClick={() => webCall.mutate()} disabled={webCall.isPending}>
+            Ссылка на звонок
+          </Button>
+        )}
         <div className="flex flex-wrap items-center gap-2 max-sm:hidden">
           {chat.needs_operator && (
             <Button variant="outline" size="sm" onClick={() => done.mutate()} disabled={done.isPending}>
@@ -186,6 +194,18 @@ function ChatHeader({ chat, onBack }: { chat: ChatDetail; onBack?: () => void })
         />
         <ChatHeaderMenu chat={chat} onNote={() => setNoteOpen(true)} onDone={() => done.mutate()} doneBusy={done.isPending} />
       </div>
+      {chat.web_calls_enabled && webCall.data && (
+        <label className="w-full text-sm">
+          Одноразовая ссылка на звонок · 5 минут
+          <input
+            className="mt-1 w-full rounded border bg-background px-2 py-1"
+            readOnly
+            value={new URL(webCall.data.path, window.location.origin).href}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        </label>
+      )}
+      {chat.web_calls_enabled && webCall.isError && <p role="alert">Не удалось создать ссылку.</p>}
       <NoteDialog chatId={chat.id} open={noteOpen} onOpenChange={setNoteOpen} />
     </header>
   );

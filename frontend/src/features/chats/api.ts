@@ -44,6 +44,7 @@ export const chatsApi = {
     return api.post<TimelineItem>(`/chats/${id}/messages`, form);
   },
   setAi: (id: number, enabled: boolean) => api.post<ChatRow>(`/chats/${id}/ai`, { enabled }),
+  webCallInvite: (id: number) => api.post<{ path: string }>(`/chats/${id}/web-call-invite`, {}),
   /** A chat header switch: «Отвечать сразу» (docs/attention.md), «Без отказов» (docs/writing.md)
    * or «Звонит сама» (docs/calls.md). */
   setFlag: (id: number, flag: ChatFlag, enabled: boolean) =>

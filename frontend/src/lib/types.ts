@@ -247,7 +247,7 @@ export interface ChatRow {
   last_message: LastMessage | null;
 }
 
-export type ChatDetail = Omit<ChatRow, 'client'> & { client: Client };
+export type ChatDetail = Omit<ChatRow, 'client'> & { client: Client; web_calls_enabled?: boolean };
 
 /** One of the client's chats with a persona (`ChatRow.chats`). */
 export interface PersonChat {

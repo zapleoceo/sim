@@ -46,4 +46,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=4)"]
 
-CMD ["uvicorn", "sim.apps.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--loop", "uvloop"]
+CMD ["uvicorn", "sim.apps.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--loop", "uvloop", "--workers", "1", "--ws", "websockets", "--ws-max-size", "350000", "--ws-max-queue", "8"]

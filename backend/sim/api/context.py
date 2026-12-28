@@ -20,6 +20,7 @@ from sim.channels.whatsapp.receiver import WhatsAppReceiver
 from sim.config import Settings
 from sim.services.deps import Deps
 from sim.services.inbox import Inbox
+from sim.services.web_calls import WebInvites
 
 ADMIN_SCOPE_KEY = "sim_admin"
 NOT_LOGGED_IN = "Нужно войти"
@@ -37,6 +38,7 @@ class ApiContext:
         self.hub = hub
         self.limiter = limiter
         self.logins = logins
+        self.web_invites = WebInvites()
         self.whatsapp = WhatsAppReceiver(deps.sessions, deps.settings.secret_key, Inbox(deps),
                                          deps.clock, deps.tasks)
 

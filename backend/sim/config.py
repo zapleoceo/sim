@@ -109,6 +109,9 @@ class Settings(BaseSettings):
     call_max_seconds: int = 540
     call_ring_min_s: float = 3.0
     call_ring_max_s: float = 7.0
+    web_calls_enabled: bool = False
+    web_call_chat_id: int = Field(default=0, ge=0)
+    web_call_max_seconds: int = Field(default=120, ge=15, le=120)
     # The guard in the owner's own chat (sim/services/owner.py). Off: the owner, 2026-12-12, «в
     # чате со мной выключи проверку»; true brings back the full check, the evidence one included.
     owner_guard: bool = False

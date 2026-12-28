@@ -176,6 +176,7 @@ class FakeDeps:
     image_gen: Any = None
     video_gen: Any = None
     live: Any = None
+    video_live: Any = None
 
     def uniform(self) -> float:
         return 0.5                      # the median of every human-like delay

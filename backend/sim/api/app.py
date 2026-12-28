@@ -12,7 +12,7 @@ from sim.api.context import ApiContext, provide_admin, provide_ctx, provide_db
 from sim.api.errors import EXCEPTION_HANDLERS
 from sim.api.live import EventHub, pg_listener
 from sim.api.ratelimit import LoginRateLimiter
-from sim.api.routes import API_ROUTES, system
+from sim.api.routes import API_ROUTES, system, web_calls
 from sim.channels.instagram.login import InstagramLogins
 from sim.channels.whatsapp.login import WhatsAppLogins
 from sim.services.deps import Deps
@@ -33,7 +33,8 @@ def create_app(deps: Deps, *, logins: TelegramLogins | None = None,
     ctx = ApiContext(deps, hub=hub, limiter=LoginRateLimiter(), logins=channel_logins)
     api = Router(path="/api", route_handlers=API_ROUTES, guards=[require_admin])
     return Litestar(
-        route_handlers=[api, *system.ROUTES, *system.static_routes(settings.static_dir)],
+        route_handlers=[api, web_calls.web_call, *system.ROUTES,
+                        *system.static_routes(settings.static_dir)],
         dependencies={
             "ctx": Provide(provide_ctx),
             "db": Provide(provide_db),

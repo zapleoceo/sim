@@ -150,6 +150,9 @@ Compose сам задаёт `SIM_ENV=prod`, `SIM_DATABASE_URL`, `SIM_MEDIA_DIR`,
 | `SIM_SUPERADMIN_TELEGRAM_IDS` | — | Telegram ID админов через запятую; `sim.seed` их добавляет и включает |
 | `SIM_TG_MIN_SEND_INTERVAL_S` | `1.5` | Минимальная пауза между отправками в Telegram |
 | `SIM_CALLS_ENABLED` | `true` | Звонки (выключатель на весь процесс telegram) |
+| `SIM_WEB_CALLS_ENABLED` | `false` | Гостевые звонки через браузер |
+| `SIM_WEB_CALL_CHAT_ID` | `0` | Один тестовый чат, из которого оператор выдаёт приглашения |
+| `SIM_WEB_CALL_MAX_SECONDS` | `120` | Потолок длительности веб-звонка в секундах (15–120) |
 | `SIM_CALL_MAX_SECONDS` | `540` | Максимальная длина звонка |
 | `SIM_CALL_RING_MIN_S` / `SIM_CALL_RING_MAX_S` | `3` / `7` | Сколько «звонит» перед ответом |
 | `SIM_OWNER_GUARD` | `false` | Охранник в чате самого владельца (`SIM_VERA_OWNERS`): выключен по решению владельца 2026-12-12; `true` — полная проверка, включая проверку по его памяти ([reply.md](reply.md)) |
@@ -184,6 +187,13 @@ Compose сам задаёт `SIM_ENV=prod`, `SIM_DATABASE_URL`, `SIM_MEDIA_DIR`,
 `SIM_SECRET_KEY`.
 
 ## Обычный выкат (CI, push в `main`)
+
+Пилот веб-звонков требует HTTPS, совпадающего `SIM_PUBLIC_URL`, и применения
+секции WebSocket `/api/web-call` из `infra/nginx-sim.conf`. Для временных ссылок
+и ограничения одновременных звонков API работает одним процессом Uvicorn.
+Включать флаг после проверки разрешённого ключа Broker, звонка с синтетическими
+кадрами и проверки прерывания в браузере. Для выключения установить
+`SIM_WEB_CALLS_ENABLED=false` и пересоздать API. [План проверки](video-calls.md).
 
 Job `deploy` запускается только после зелёных `backend` и `frontend`:
 

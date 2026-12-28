@@ -111,6 +111,38 @@ async def test_open_sends_start() -> None:
     await session.finish()
 
 
+async def test_open_video_uses_gpt_live_and_forwards_pcm_jpeg_and_stop() -> None:
+    ready = {"type": "ready", "input_rate_hz": 24000, "output_rate_hz": 24000,
+             "video_input": "jpeg"}
+    receipt = {**DONE, "request_id": 14, "usage_finalized": True}
+    socket = FakeSocket(json.dumps(ready), on_end=[json.dumps(receipt)])
+    session = await live(Connector(socket)).open_video(
+        system="Ты Марина.", language="ru-RU", max_seconds=120)
+    await session.send_audio(b"\x00\x00")
+    await session.send_video(b"jpeg")
+    await session.stop_video()
+    assert await session.finish() == receipt
+    assert json.loads(socket.sent[0]) == {
+        "type": "start", "system": "Ты Марина.", "workflow": "sim-web-call",
+        "model": "gpt-live-1.2", "language": "ru-RU", "max_seconds": 120,
+        "key_tier": "paid", "video": True,
+    }
+    assert socket.sent[1] == b"\x00\x00"
+    assert json.loads(socket.sent[2]) == {"type": "video_frame", "jpeg": "anBlZw=="}
+    assert json.loads(socket.sent[3]) == {"type": "video_stop"}
+    assert socket.closed
+
+
+async def test_open_video_closes_incompatible_session_without_retry() -> None:
+    socket = FakeSocket()
+    connector = Connector(socket)
+    with pytest.raises(PortError, match="incompatible video session"):
+        await live(connector).open_video(system="prompt", language="", max_seconds=30)
+    assert json.loads(socket.sent[-1]) == {"type": "end"}
+    assert len(connector.calls) == 1
+    assert socket.closed
+
+
 async def test_conversation_events_and_summary() -> None:
     socket = FakeSocket(on_end=[json.dumps(DONE)])
     session = await open_session(Connector(socket))
