@@ -215,6 +215,26 @@ async def test_video_request_captures_only_latest_incoming_camera_frame(monkeypa
     class VideoRequest(SimpleNamespace):
         pass
 
+    class RawClient:
+        def __init__(self):
+            self.handlers = []
+
+        def add_event_handler(self, handler, _event):
+            self.handlers.append(handler)
+
+        async def dispatch(self, update):
+            for handler in self.handlers:
+                await handler(update)
+
+    class VideoTgCalls(FakeTgCalls):
+        def __init__(self, client):
+            super().__init__(client)
+            client.add_event_handler(self.phone_update, None)
+
+        async def phone_update(self, update):
+            await self.handler(None, FakeChatUpdate(update.phone_call.admin_id,
+                                                      Status.INCOMING_CALL))
+
     async def on_call(call):
         await call.answer()
         answered.set()
@@ -222,15 +242,15 @@ async def test_video_request_captures_only_latest_incoming_camera_frame(monkeypa
             pass
 
     answered = asyncio.Event()
-    client = SimpleNamespace(add_event_handler=lambda *_: None)
+    client = RawClient()
     video_lib = SimpleNamespace(**vars(LIB))
+    video_lib.PyTgCalls = VideoTgCalls
     video_lib.Device = SimpleNamespace(MICROPHONE="mic", CAMERA="cam")
     video_lib.RecordStream = lambda audio, params, **video: (audio, params, video)
     backend = PyTgCallsBackend(client, lib=video_lib, video_enabled=True)
     monkeypatch.setattr("sim.telegram.calls.pytgcalls_backend.PhoneCallRequested", VideoRequest)
     await backend.start(on_call)
-    await backend.on_phone_call(SimpleNamespace(phone_call=VideoRequest(admin_id=42, video=True)))
-    await backend.on_update(None, FakeChatUpdate(42, Status.INCOMING_CALL))
+    await client.dispatch(SimpleNamespace(phone_call=VideoRequest(admin_id=42, video=True)))
     await asyncio.wait_for(answered.wait(), 1)
 
     assert ("record", 42, (True, (48000, 1), {"camera": True})) in backend.calls.log
