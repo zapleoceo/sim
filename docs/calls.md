@@ -1,5 +1,7 @@
 # Звонки: живой голос персонажа
 
+Проект веб-видеозвонков описан в [video-calls.md](video-calls.md).
+
 Код: `backend/sim/telegram/calls/`. Тесты: `backend/tests/telegram/test_calls.py`,
 `test_call_audio.py`. Контекст звонка — [context.md §5](context.md). Её собственные звонки и
 запланированные менеджером — [initiative.md](initiative.md).

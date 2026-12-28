@@ -1,5 +1,7 @@
 # AI Broker и медиа-инструменты (адаптеры)
 
+Предлагаемый контракт SIM с GPT-Live для [видеозвонков](video-calls.md#контракт-ai-broker).
+
 Код: `backend/sim/adapters/broker/`, `backend/sim/adapters/media_tools.py`.
 Тесты: `backend/tests/adapters/`. Интерфейсы — `backend/sim/ports.py`.
 
