@@ -153,11 +153,7 @@ class BrokerLiveSession:
                 if isinstance(raw, bytes | bytearray):
                     if self._video and (self._finished or self._overflow):
                         continue
-                    if self._video and self._queue.qsize() >= VIDEO_EVENT_BACKLOG:
-                        self._overflow = True
-                        self._queue.put_nowait(LiveEvent("error", text="audio backlog"))
-                        continue
-                    self._queue.put_nowait(LiveEvent("audio", audio=bytes(raw)))
+                    self._enqueue(LiveEvent("audio", audio=bytes(raw)))
                     continue
                 message = parse_message(raw)
                 if message is None:
@@ -169,12 +165,19 @@ class BrokerLiveSession:
                 event = event_of(message)
                 if (event is not None and not (self._video and (self._finished or self._overflow))
                         and (event.kind != "turn_complete" or self.turn_ends)):
-                    self._queue.put_nowait(event)
+                    self._enqueue(event)
         except Exception as exc:    # a dropped socket ends the call; it is not a crash
             log.warning("live session read ended: %s", type(exc).__name__)
             self._queue.put_nowait(LiveEvent("error", text=f"socket: {type(exc).__name__}"))
         finally:
             self._queue.put_nowait(None)
+
+    def _enqueue(self, event: LiveEvent) -> None:
+        if self._video and self._queue.qsize() >= VIDEO_EVENT_BACKLOG:
+            self._overflow = True
+            self._queue.put_nowait(LiveEvent("error", text="media backlog"))
+        else:
+            self._queue.put_nowait(event)
 
     async def send_audio(self, pcm16k: bytes) -> None:
         if self._finished or not pcm16k:
@@ -294,8 +297,9 @@ class BrokerLive:
         session = BrokerLiveSession(ws, first, turn_ends=turn_ends, video=video,
                                     done_timeout_s=(max(self.done_timeout_s, VIDEO_DONE_TIMEOUT_S)
                                                     if video else self.done_timeout_s))
-        if video and (first.get("input_rate_hz"), first.get("output_rate_hz"),
-                      first.get("video_input")) != (24000, 24000, "jpeg"):
+        if video and (first.get("model") not in (VIDEO_MODEL, f"openai/{VIDEO_MODEL}")
+                      or (first.get("input_rate_hz"), first.get("output_rate_hz"),
+                          first.get("video_input")) != (24000, 24000, "jpeg")):
             await session.finish()
             raise PortError("live: incompatible video session")
         return session

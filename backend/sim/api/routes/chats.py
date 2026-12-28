@@ -16,7 +16,6 @@ from sqlalchemy.orm import aliased
 
 from sim.api import views
 from sim.api.context import AdminContext, ApiContext
-from sim.api.routes.web_calls import enabled_for
 from sim.api.queries import (
     chat_row,
     chat_rows,
@@ -42,6 +41,7 @@ from sim.services.ai_switch import plan_wakes, wake
 from sim.services.media_library import add_media
 from sim.services.outbox import enqueue_message
 from sim.services.persona_status import chat_status
+from sim.services.web_calls import web_calls_enabled_for
 
 Json = dict[str, Any]
 Limit = Annotated[int, Parameter(ge=1, le=200)]
@@ -129,7 +129,7 @@ async def get_chat(chat_id: int, db: AsyncSession, ctx: ApiContext) -> Json:
     client = await get_or_404(db, Client, chat.client_id, "Клиент")
     row = (await chat_rows(db, [(chat, client)], ctx.deps.clock.now()))[0]
     return {**row, "client": views.client_view(client),
-            "web_calls_enabled": enabled_for(ctx, chat_id)}
+            "web_calls_enabled": web_calls_enabled_for(ctx.deps, chat_id)}
 
 
 @get("/chats/{chat_id:int}/status")

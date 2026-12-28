@@ -53,6 +53,11 @@ class WebInvites:
         return invite
 
 
+def web_calls_enabled_for(deps: Deps, chat_id: int) -> bool:
+    return (deps.settings.web_calls_enabled and chat_id > 0
+            and deps.settings.web_call_chat_id == chat_id and deps.video_live is not None)
+
+
 async def callable_persona(db: AsyncSession, chat_id: int) -> Persona | None:
     chat = await db.get(Chat, chat_id)
     if chat is None:
@@ -71,7 +76,8 @@ async def call_setup(deps: Deps, invite: Invitation) -> tuple[str, str, str, str
             return None
         context = await ContextBuilder(deps.clock, deps.settings).for_call(db, invite.chat_id)
         name = persona.name
-        asset = await db.get(MediaAsset, persona.avatar_media_id) if persona.avatar_media_id else None
+        asset = (await db.get(MediaAsset, persona.avatar_media_id)
+                 if persona.avatar_media_id else None)
         portrait = await portrait_url(deps, asset, persona.id)
     return context.system, context.language, name, portrait
 

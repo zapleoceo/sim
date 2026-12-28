@@ -25,6 +25,8 @@ export async function openWebCall(
   let capture: AudioWorkletNode | undefined;
   let connection: WebSocket | undefined;
   let cameraTimer: number | undefined;
+  let connectTimer: number | undefined;
+  let endTimer: number | undefined;
   let nextTime = 0;
   let ready = false;
   let closed = false;
@@ -41,6 +43,8 @@ export async function openWebCall(
     closed = true;
     signal.removeEventListener('abort', stop);
     window.clearInterval(cameraTimer);
+    window.clearTimeout(connectTimer);
+    window.clearTimeout(endTimer);
     clearPlayback();
     capture?.disconnect();
     microphone?.getTracks().forEach((track) => track.stop());
@@ -127,13 +131,25 @@ export async function openWebCall(
     const socket = new WebSocket(callSocketUrl(window.location));
     connection = socket;
     socket.binaryType = 'arraybuffer';
+    connectTimer = window.setTimeout(() => report({ type: 'error', code: 'call_failed' }), 30000);
     socket.onopen = () => socket.send(JSON.stringify({ type: 'start', token }));
-    socket.onclose = () => report({ type: 'error', code: 'disconnected' });
+    socket.onclose = () => {
+      if (endTimer === undefined) report({ type: 'error', code: 'disconnected' });
+    };
     socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
       if (closed) return;
       if (typeof data !== 'string') { play(data); return; }
       const event = JSON.parse(data) as Event;
-      if (event.type === 'ready') ready = true;
+      if (event.type === 'ready') {
+        ready = true;
+        window.clearTimeout(connectTimer);
+      }
+      if (event.type === 'ended') {
+        ready = false;
+        endTimer = window.setTimeout(() => report(event),
+          Math.max(0, (nextTime - audio.currentTime) * 1000));
+        return;
+      }
       if (event.type === 'clear') clearPlayback();
       report(event);
     };

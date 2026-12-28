@@ -4,6 +4,13 @@
 (httpOnly, SameSite=Lax). Любой не-GET запрос несёт заголовок `X-CSRF-Token` из ответа
 `/api/auth/me`. Ошибка — `{"error": "текст для человека"}` с кодом 4xx/5xx.
 
+В пилотном чате `GET /api/chats/{id}` возвращает `web_calls_enabled`.
+Гостевой `WS /api/web-call` проверяет Origin и принимает `{type:"start", token}`
+первым сообщением. После `ready` с именем и портретом браузер передаёт бинарный
+PCM 24 кГц, `video_frame` с base64 JPEG, `video_stop` и `end`.
+Ответы — бинарный PCM и управляющие события `clear`, `ended`, `error`.
+Браузер завершает звонок при отвале сессии. [Лимиты и хранение](video-calls.md).
+
 ## Вход
 
 | Метод | Путь | Тело / ответ |

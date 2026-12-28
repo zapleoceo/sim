@@ -16,25 +16,28 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.api.context import ApiContext
 from sim.ports import VideoLiveSession
-from sim.services.web_calls import INVITE_TTL_S, call_setup, callable_persona, record_call
+from sim.services.web_calls import (
+    INVITE_TTL_S,
+    call_setup,
+    callable_persona,
+    record_call,
+    web_calls_enabled_for,
+)
 
 log = logging.getLogger(__name__)
 FRAME_MAX_BYTES = 256 * 1024
 PCM_MAX_BYTES = 3840
+PCM_BYTES_PER_SECOND = 48000
+PCM_BURST_BYTES = PCM_BYTES_PER_SECOND * 2
 VIDEO_INTERVAL = 0.2
 SEND_TIMEOUT = 3
 START_TIMEOUT = 5
 WS_PATH = "/api/web-call"
 
 
-def enabled_for(ctx: ApiContext, chat_id: int) -> bool:
-    return (ctx.settings.web_calls_enabled and chat_id > 0
-            and ctx.settings.web_call_chat_id == chat_id and ctx.deps.video_live is not None)
-
-
 @post("/chats/{chat_id:int}/web-call-invite")
 async def invite_web_call(chat_id: int, db: AsyncSession, ctx: ApiContext) -> dict[str, Any]:
-    if not enabled_for(ctx, chat_id):
+    if not web_calls_enabled_for(ctx.deps, chat_id):
         raise NotFoundException()
     persona = await callable_persona(db, chat_id)
     if persona is None:
@@ -59,6 +62,8 @@ def parse_control(raw: str, limit: int = 128) -> dict[str, Any]:
 
 async def browser_input(socket: WebSocket, live: VideoLiveSession) -> str | None:
     last_video = float("-inf")
+    last_audio = monotonic()
+    audio_budget = float(PCM_BURST_BYTES)
     while True:
         message = await socket.receive()
         if message["type"] == "websocket.disconnect":
@@ -67,6 +72,13 @@ async def browser_input(socket: WebSocket, live: VideoLiveSession) -> str | None
             if (raw := message.get("bytes")) is not None:
                 if not 0 < len(raw) <= PCM_MAX_BYTES or len(raw) % 2:
                     return "invalid_pcm"
+                now = monotonic()
+                audio_budget = min(PCM_BURST_BYTES,
+                                   audio_budget + (now - last_audio) * PCM_BYTES_PER_SECOND)
+                last_audio = now
+                if len(raw) > audio_budget:
+                    return "audio_rate_limit"
+                audio_budget -= len(raw)
                 await live.send_audio(raw)
                 continue
             try:
@@ -129,7 +141,7 @@ async def relay(socket: WebSocket, live: VideoLiveSession, seconds: int) -> str 
 @websocket(WS_PATH)
 async def web_call(socket: WebSocket, ctx: ApiContext) -> None:
     live_port = ctx.deps.video_live
-    if (live_port is None or not enabled_for(ctx, ctx.settings.web_call_chat_id)
+    if (live_port is None or not web_calls_enabled_for(ctx.deps, ctx.settings.web_call_chat_id)
             or not origin_allowed(socket, ctx.settings.public_url)):
         await socket.close(code=1008)
         return

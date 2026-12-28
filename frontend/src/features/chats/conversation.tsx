@@ -365,7 +365,7 @@ export function Conversation({ chatId, onBack, onSelectChat }: {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <ChatHeader chat={chat.data} onBack={onBack} />
+      <ChatHeader key={chat.data.id} chat={chat.data} onBack={onBack} />
       <PersonaStatusStrip chatId={chatId} initial={chat.data.persona_status} />
       <FollowUpStrip chatId={chatId} follow={chat.data.follow_up} />
       <Timeline chatId={chatId} onExplain={setRunId} />

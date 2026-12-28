@@ -112,7 +112,8 @@ async def test_open_sends_start() -> None:
 
 
 async def test_open_video_uses_gpt_live_and_forwards_pcm_jpeg_and_stop() -> None:
-    ready = {"type": "ready", "input_rate_hz": 24000, "output_rate_hz": 24000,
+    ready = {"type": "ready", "model": "openai/gpt-live-1.2",
+             "input_rate_hz": 24000, "output_rate_hz": 24000,
              "video_input": "jpeg"}
     receipt = {**DONE, "request_id": 14, "usage_finalized": True}
     socket = FakeSocket(json.dumps(ready), on_end=[json.dumps(receipt)])
