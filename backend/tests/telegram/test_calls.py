@@ -137,6 +137,72 @@ async def test_video_call_uses_gpt_live_pcm_and_records_receipt(db, sessions, cl
     assert event.data["request_id"] == 42
 
 
+@pytest.mark.parametrize("refuse_video", [False, True])
+async def test_camera_upgrades_current_voice_call_or_keeps_it(db, sessions, clock, refuse_video):
+    class VoiceCaller(FakeIncomingCall):
+        video_requested = False
+        capture_camera = True
+
+        async def wait_for_camera(self) -> None:
+            await camera_on.wait()
+
+        def take_camera_frame(self) -> CameraFrame | None:
+            return None
+
+    world = await seed_world(db)
+    camera_on, opening, ready, hang_up = (asyncio.Event() for _ in range(4))
+    voice = FakeLiveSession([LiveEvent("transcript_in", text="Теперь камера.")], summary={
+        "model": "gemini-live", "cost_usd": 0.02, "request_id": 42,
+    })
+    video = FakeLiveSession([LiveEvent("audio", audio=b"\x01\x00" * 480)], end=True, summary={
+        "model": "openai/gpt-live-1.2", "cost_usd": 0.01, "request_id": 43,
+        "end_reason": "time_limit", "usage_finalized": True,
+    })
+    opened = []
+
+    async def open_video(**kwargs):
+        opened.append(kwargs)
+        opening.set()
+        await ready.wait()
+        if refuse_video:
+            raise PortError("camera lane unavailable")
+        return video
+
+    service, _, _, _ = make_service(sessions, clock, FakeLive(voice))
+    service.video_live = SimpleNamespace(open_video=open_video)
+    call = VoiceCaller(frames=[SILENCE_20MS] * 3, hang_up=hang_up)
+    running = asyncio.create_task(service.handle(world.channel.id, call))
+    try:
+        await asyncio.wait_for(voice.emitted.wait(), 2)
+        assert not opened
+        camera_on.set()
+        await asyncio.wait_for(opening.wait(), 2)
+        assert not voice.finished.is_set() and call.log == ["answer"]
+        assert "Теперь камера." in opened[0]["system"]
+        ready.set()
+        if refuse_video:
+            await asyncio.sleep(0)
+            assert not running.done()
+            hang_up.set()
+        assert await asyncio.wait_for(running, 2) == CallStatus.ENDED
+    finally:
+        if not running.done():
+            running.cancel()
+            await asyncio.gather(running, return_exceptions=True)
+
+    assert call.log == ["answer", "hangup"] and voice.finished.is_set()
+    assert len(opened) == 1
+    [row] = await call_rows(db)
+    [event] = await call_events(db, world)
+    if refuse_video:
+        assert row.model == "gemini-live" and row.cost_usd == 0.02
+        assert "video" not in event.data
+    else:
+        assert row.model == "openai/gpt-live-1.2" and row.cost_usd == pytest.approx(0.03)
+        assert video.finished.is_set() and call.played
+        assert event.data["request_id"] == 43 and event.data["voice_request_id"] == 42
+
+
 async def test_a_call_where_she_said_nothing_asks_for_no_turn(db, sessions, clock):
     world = await seed_world(db)
     session = FakeLiveSession([LiveEvent("transcript_in", text="алло?")])

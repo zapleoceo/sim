@@ -21,6 +21,12 @@ class CameraFrame:
     height: int
     rotation: int = 0
 
+    def valid(self) -> bool:
+        width, height = self.width, self.height
+        if not (0 < width <= 1920 and 0 < height <= 1920):
+            return False
+        return len(self.data) == width * height + 2 * ((width + 1) // 2) * ((height + 1) // 2)
+
 
 @runtime_checkable
 class CameraCall(Protocol):
@@ -29,11 +35,29 @@ class CameraCall(Protocol):
     def take_camera_frame(self) -> CameraFrame | None: ...
 
 
+@runtime_checkable
+class UpgradableCameraCall(CameraCall, Protocol):
+    capture_camera: bool
+
+    async def wait_for_camera(self) -> None: ...
+
+
+@dataclass
+class CameraRelay:
+    source: CameraCall
+    session: VideoLiveSession
+    frames_sent: int = 0
+
+    async def run(self) -> None:
+        await relay_camera(self.source.take_camera_frame, self.session, on_frame=self.count)
+
+    def count(self) -> None:
+        self.frames_sent += 1
+
+
 async def encode_jpeg(frame: CameraFrame) -> bytes:
     width, height = frame.width, frame.height
-    if not (0 < width <= 1920 and 0 < height <= 1920):
-        return b""
-    if len(frame.data) != width * height + 2 * ((width + 1) // 2) * ((height + 1) // 2):
+    if not frame.valid():
         return b""
     filters = ROTATION_FILTERS.get(frame.rotation, "")
     proc = await asyncio.create_subprocess_exec(
@@ -59,6 +83,7 @@ async def relay_camera(
     latest: Callable[[], CameraFrame | None], session: VideoLiveSession, *,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     encode: Callable[[CameraFrame], Awaitable[bytes]] = encode_jpeg,
+    on_frame: Callable[[], None] | None = None,
 ) -> None:
     stale = STALE_AFTER_TICKS
     while True:
@@ -67,6 +92,8 @@ async def relay_camera(
         jpeg = await encode(frame) if frame is not None else b""
         if jpeg:
             await session.send_video(jpeg)
+            if on_frame is not None:
+                on_frame()
             stale = 0
         else:
             stale += 1
