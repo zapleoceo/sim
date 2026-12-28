@@ -78,14 +78,17 @@ def test_no_silence_on_a_request_and_a_question_is_not_a_photo_request() -> None
     assert "Смотри только на ПОСЛЕДНЕЕ сообщение: вопрос («какой фильм смотрел?»" in guard
 
 
-def test_faces_on_a_screen_are_invented_and_the_critic_checks_them() -> None:
+def test_faces_on_a_screen_are_invented_and_the_critic_does_not_identify_them() -> None:
     """Главный, 2026-12-07: a frame looked like the film's real actor — a real person's face is
     never generated."""
     view = media_prompt(stage="image", action="экран", scene=scene(), shot=ShotType.VIEW,
                         gender="male", film="«Остров проклятых» (2010)")
     assert "clearly unlike the film's real actors or any real person" in view
-    assert "7. Лица:" in CRITIC_PROMPT and "похоже на известного актёра" in " ".join(
-        CRITIC_PROMPT.split())
+    critic = " ".join(CRITIC_PROMPT.split())
+    assert ("Лица на экране и у посторонних людей не должны быть похожи "
+            "на известных актёров.") in critic
+    assert "Лицо самого персонажа не оценивай: его фото тебе не дано." in critic
+    assert "Не опознавай людей" in critic
 
 
 def test_where_are_you_is_a_question_not_a_photo_request() -> None:

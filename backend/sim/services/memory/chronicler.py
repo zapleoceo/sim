@@ -73,6 +73,8 @@ def writer_of(persona: Persona, chat_id: int) -> Writer | None:
 
 def chronicler_messages(writer: Writer, payload: dict[str, Any]) -> list[ChatMessage]:
     system = render_prompt(writer.agent.prompt, name=writer.persona_name, gender=writer.gender)
+    system += ("\nfacts — не больше 30 строк, самое полезное первым. "
+               "Важное обязательно назови и в summary: персонаж читает только его.")
     return [ChatMessage(role="system", parts=[ChatPart(text=system)]),
             ChatMessage(role="user", parts=[ChatPart(
                 text=prompt_json(payload))])]

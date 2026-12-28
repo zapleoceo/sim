@@ -62,6 +62,11 @@ def critic_messages(prompt: str, *, asked: str, task: str, frame: tuple[bytes, s
     parts = [ChatPart(text=text), ChatPart(data=frame[0], mime=frame[1])]
     parts += [ChatPart(data=data, mime=mime) for data, mime in rooms]
     system = prompt + INTERIOR_CHECK if interior else prompt
+    system += ("\nЭталонного портрета персонажа среди вложений нет: "
+               "не оценивай сходство или личность персонажа и не отклоняй кадр из-за них. "
+               "Эталоны помещения не являются эталонами лица. "
+               "Лица на экране и у посторонних людей не должны быть похожи на известных актёров. "
+               "Не опознавай людей и не называй имён.")
     if venue:
         system += ("\nСейчас место не квартира: вместо проверки квартиры проверь именно "
                    "указанное заведение или его зону по фотографиям этого места. Не принимай "

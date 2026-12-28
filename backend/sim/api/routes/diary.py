@@ -20,7 +20,7 @@ from sim.api.schemas import ChatDayIn
 from sim.db.models import Chat, ChatDay, ChatWeek, Persona
 from sim.domain.agents import AgentKey, agent_config
 from sim.domain.enums import DaySource
-from sim.domain.memory import clean_facts
+from sim.domain.memory import MAX_OPERATOR_FACTS, clean_facts
 from sim.services.context.window import local_day
 
 Json = dict[str, Any]
@@ -61,7 +61,8 @@ async def update_day(chat_id: int, day: date, data: ChatDayIn, db: AsyncSession)
         row = ChatDay(chat_id=chat.id, day=day, model="")
         db.add(row)
     row.summary = summary
-    row.facts = clean_facts(data.facts)
+    if row.facts != data.facts:
+        row.facts = clean_facts(data.facts, MAX_OPERATOR_FACTS)
     row.source = DaySource.EDITED
     row.error = None
     await db.flush()
