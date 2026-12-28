@@ -269,13 +269,15 @@ class CallLifecycle:
         return CallRecall(lambda query: memory(replace(ask, query=query, spoken=True)))
 
     async def open_live(self, ctx: Any, max_seconds: int,
-                        recall: CallRecall | None) -> LiveSession:
+                        recall: CallRecall | None, *, system: str | None = None,
+                        greeting: str | None = None) -> LiveSession:
         extra: dict[str, Any] = {} if recall is None else {"tools": [RECALL_TOOL]}
         if self.clones(ctx):
             extra["turn_ends"] = True     # her clone needs the live model's turn ends
         return await self.live.open(
-            model=ctx.model, system=ctx.system + (RECALL_RULE if recall else ""),
-            voice=ctx.voice, language=ctx.language, greeting=ctx.greeting,
+            model=ctx.model, system=(ctx.system if system is None else system)
+            + (RECALL_RULE if recall else ""), voice=ctx.voice, language=ctx.language,
+            greeting=ctx.greeting if greeting is None else greeting,
             max_seconds=max_seconds, key_tier=ctx.key_tier, **extra)
 
     def clones(self, ctx: Any) -> bool:
@@ -399,7 +401,7 @@ class CallLifecycle:
                     monotonic=self.mono, recorder=recorder, call_started=started,
                     camera=camera.run, input_rate=VIDEO_LIVE_IN_HZ)
                 outcome = await bridge.run()
-            if (camera is not None and previous is None and not call.ended
+            if (camera is not None and not call.ended
                     and not outcome.frames_out
                     and outcome.reason in {MODEL_DONE, MODEL_ERROR, BRIDGE_ERROR}):
                 summary = await self.finish_live(session)
@@ -409,8 +411,11 @@ class CallLifecycle:
                         and video_failed_before_playback(outcome, summary)):
                     try:
                         recall = self.recall_for(ring.context)
+                        greeting = None if previous is None else ""
                         async with asyncio.timeout(remaining):
-                            voice = await self.open_live(ring.context, math.ceil(remaining), recall)
+                            voice = await self.open_live(
+                                ring.context, math.ceil(remaining), recall, system=system,
+                                greeting=greeting)
                     except Exception as exc:
                         voice_fallback_error = type(exc).__name__
                     else:
@@ -426,7 +431,8 @@ class CallLifecycle:
                             call_started=started, tempo=self.tempo,
                             speed=float(getattr(ring.context, "speed", 1.0) or 1.0),
                             phone=bool(getattr(ring.context, "phone_sound", False)),
-                            she_starts=bool(getattr(ring.context, "greeting", ""))).run()
+                            she_starts=greeting is None
+                            and bool(getattr(ring.context, "greeting", ""))).run()
         except Exception as exc:          # never leave the row open
             outcome = Outcome("bridge_error", short(exc), [])
         finally:
@@ -468,6 +474,8 @@ class CallLifecycle:
                    if previous is not None else {}),
                 **({"voice_fallback": True, "voice_request_id": summary.get("request_id")}
                    if voice_fallback else {}),
+                **({"initial_voice_request_id": voice_summary.get("request_id")}
+                   if voice_fallback and previous is not None else {}),
                 **({"voice_fallback_error": voice_fallback_error} if voice_fallback_error else {}),
             })
         try:
