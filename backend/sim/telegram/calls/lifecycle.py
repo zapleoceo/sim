@@ -357,20 +357,9 @@ class CallLifecycle:
             session = CloneVoiceSession(session, self.speech, self.replier, voice=clone,
                                         system=system,
                                         gate=self.gate, monotonic=self.mono)
-        bridge = AudioBridge(
-            call, session, max_seconds=max_seconds, monotonic=self.mono,
-            speed=float(getattr(ring.context, "speed", 1.0) or 1.0),
-            phone=bool(getattr(ring.context, "phone_sound", False)),
-            nudge=str(getattr(ring.context, "nudge", "") or "") if camera is None else "",
-            she_starts=camera is None and bool(getattr(ring.context, "greeting", "")),
-            tempo=self.tempo if camera is None else None, recorder=recorder, recall=recall,
-            camera=camera.run if camera else None,
-            input_rate=LIVE_IN_HZ if camera is None else VIDEO_LIVE_IN_HZ)
         ready = asyncio.Event() if upgrade is not None else None
         deadline = started + max_seconds
-        switching = (asyncio.create_task(self.open_camera_upgrade(
-            upgrade, ctx=ring.context, system=system, deadline=deadline, bridge=bridge, ready=ready))
-            if upgrade is not None and ready is not None else None)
+        switching: asyncio.Task[tuple[VideoLiveSession, int] | None] | None = None
         previous: Outcome | None = None
         voice_finish: asyncio.Task[dict[str, Any]] | None = None
         unused_summary: dict[str, Any] = {}
@@ -381,6 +370,19 @@ class CallLifecycle:
         voice_fallback = False
         voice_fallback_error: str | None = None
         try:
+            bridge = AudioBridge(
+                call, session, max_seconds=max_seconds, monotonic=self.mono,
+                speed=float(getattr(ring.context, "speed", 1.0) or 1.0),
+                phone=bool(getattr(ring.context, "phone_sound", False)),
+                nudge=str(getattr(ring.context, "nudge", "") or "") if camera is None else "",
+                she_starts=camera is None and bool(getattr(ring.context, "greeting", "")),
+                tempo=self.tempo if camera is None else None, recorder=recorder, recall=recall,
+                camera=camera.run if camera else None,
+                input_rate=LIVE_IN_HZ if camera is None else VIDEO_LIVE_IN_HZ)
+            if upgrade is not None and ready is not None:
+                switching = asyncio.create_task(self.open_camera_upgrade(
+                    upgrade, ctx=ring.context, system=system, deadline=deadline,
+                    bridge=bridge, ready=ready))
             outcome = await bridge.run(ready)
             if outcome.reason == CAMERA_READY and switching is not None and upgrade is not None:
                 prepared = await switching
