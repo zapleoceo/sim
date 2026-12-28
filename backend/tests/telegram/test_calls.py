@@ -137,7 +137,7 @@ async def test_video_call_uses_gpt_live_pcm_and_records_receipt(db, sessions, cl
     assert event.data["request_id"] == 42
 
 
-@pytest.mark.parametrize("video_result", ["ready", "refused", "silent_failure"])
+@pytest.mark.parametrize("video_result", ["ready", "refused", "silent_failure", "stale"])
 async def test_camera_upgrades_current_voice_call_or_recovers(db, sessions, clock, video_result):
     class VoiceCaller(FakeIncomingCall):
         video_requested = False
@@ -145,6 +145,9 @@ async def test_camera_upgrades_current_voice_call_or_recovers(db, sessions, cloc
 
         async def wait_for_camera(self) -> None:
             await camera_on.wait()
+
+        def has_fresh_camera(self) -> bool:
+            return camera_on.is_set()
 
         def take_camera_frame(self) -> CameraFrame | None:
             return None
@@ -188,10 +191,16 @@ async def test_camera_upgrades_current_voice_call_or_recovers(db, sessions, cloc
         await asyncio.wait_for(opening.wait(), 2)
         assert not voice.finished.is_set() and call.log == ["answer"]
         assert "Теперь камера." in opened[0]["system"]
+        if video_result == "stale":
+            camera_on.clear()
         ready.set()
         if video_result == "refused":
             await asyncio.sleep(0)
             assert not running.done()
+            hang_up.set()
+        elif video_result == "stale":
+            await asyncio.wait_for(video.finished.wait(), 2)
+            assert not running.done() and not voice.finished.is_set()
             hang_up.set()
         assert await asyncio.wait_for(running, 2) == CallStatus.ENDED
     finally:
@@ -207,6 +216,10 @@ async def test_camera_upgrades_current_voice_call_or_recovers(db, sessions, cloc
         assert row.model == "gemini-live" and row.cost_usd == 0.02
         assert "video" not in event.data
         assert len(voice_port.opened) == 1
+    elif video_result == "stale":
+        assert row.model == "gemini-live" and row.cost_usd == pytest.approx(0.03)
+        assert "video" not in event.data and event.data["unused_video_request_id"] == 43
+        assert len(voice_port.opened) == 1 and not video.emitted.is_set()
     elif video_failed:
         assert row.model == "gemini-live" and row.cost_usd == pytest.approx(0.07)
         assert video.finished.is_set() and recovery.finished.is_set() and call.played

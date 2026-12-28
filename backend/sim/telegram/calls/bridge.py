@@ -137,7 +137,8 @@ class AudioBridge:
         self.opening = Opening(nudge=nudge, started=self.started, her_turn=she_starts,
                                silence_s=silence_s)
 
-    async def run(self, camera_ready: asyncio.Event | None = None) -> Outcome:
+    async def run(self, camera_ready: asyncio.Event | None = None, *,
+                  can_switch: Callable[[], bool] | None = None) -> Outcome:
         tasks = {
             "uplink": asyncio.ensure_future(self.uplink()),
             "downlink": asyncio.ensure_future(self.downlink()),
@@ -152,8 +153,17 @@ class AudioBridge:
             tasks[CAMERA_READY] = asyncio.create_task(camera_ready.wait())
         reason, error = TIME_LIMIT, None
         try:
-            done, _ = await asyncio.wait(tasks.values(), timeout=self.max_seconds,
-                                         return_when=asyncio.FIRST_COMPLETED)
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + self.max_seconds
+            while True:
+                done, _ = await asyncio.wait(tasks.values(), timeout=max(0, deadline - loop.time()),
+                                             return_when=asyncio.FIRST_COMPLETED)
+                handoff = tasks.get(CAMERA_READY)
+                if handoff not in done or can_switch is None or can_switch():
+                    break
+                done.discard(tasks.pop(CAMERA_READY))
+                if done:
+                    break
             failed = [t for t in done if not t.cancelled() and t.exception() is not None]
             if failed:
                 exc = failed[0].exception()

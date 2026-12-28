@@ -94,6 +94,9 @@ class TelegramCall:
     async def wait_for_camera(self) -> None:
         await self.camera_ready.wait()
 
+    def has_fresh_camera(self) -> bool:
+        return self.camera_frame is not None and self.camera_frame.fresh()
+
     def feed_camera(self, frame: CameraFrame) -> None:
         if frame.valid():
             self.camera_frame = frame
@@ -101,7 +104,7 @@ class TelegramCall:
 
     def take_camera_frame(self) -> CameraFrame | None:
         frame, self.camera_frame = self.camera_frame, None
-        return frame
+        return frame if frame is not None and frame.fresh() else None
 
     @property
     def ended(self) -> bool:
@@ -292,7 +295,8 @@ class PyTgCallsBackend:
             elif (call.capture_camera and update.device == lib.Device.CAMERA and update.frames):
                 frame = update.frames[-1]
                 info = frame.info
-                call.feed_camera(CameraFrame(frame.frame, info.width, info.height, int(info.rotation)))
+                call.feed_camera(CameraFrame(
+                    frame.frame, info.width, info.height, int(info.rotation)))
             return
         if not isinstance(update, lib.ChatUpdate):
             return

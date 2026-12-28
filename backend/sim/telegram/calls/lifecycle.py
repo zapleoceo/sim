@@ -52,6 +52,7 @@ from sim.telegram.calls.backend import CallAudio, CallGone
 from sim.telegram.calls.bridge import (
     BRIDGE_ERROR,
     CAMERA_READY,
+    HUNG_UP,
     LIVE_IN_HZ,
     MODEL_DONE,
     MODEL_ERROR,
@@ -145,10 +146,17 @@ def video_diagnostics(camera: CameraRelay, outcome: Outcome,
     return {
         "video": True, "request_id": summary.get("request_id"),
         "usage_finalized": summary.get("usage_finalized", False),
-        "broker_end_reason": summary.get("end_reason"),
+        "broker_end_reason": video_end_reason(summary),
         "pcm_in_chunks": outcome.pcm_in_chunks, "pcm_out_chunks": outcome.pcm_out_chunks,
         "pcm_played_frames": outcome.frames_out, "jpeg_frames_sent": camera.frames_sent,
     }
+
+
+def video_end_reason(summary: dict[str, Any]) -> str | None:
+    media = summary.get("media")
+    reported = media.get("end_reason") if isinstance(media, dict) else None
+    reason = reported if isinstance(reported, str) else summary.get("end_reason")
+    return reason if isinstance(reason, str) else None
 
 
 def video_failed_before_playback(outcome: Outcome, summary: dict[str, Any]) -> bool:
@@ -156,7 +164,7 @@ def video_failed_before_playback(outcome: Outcome, summary: dict[str, Any]) -> b
         return False
     if outcome.reason in {MODEL_ERROR, BRIDGE_ERROR}:
         return True
-    broker_reason = summary.get("end_reason")
+    broker_reason = video_end_reason(summary)
     return outcome.reason == MODEL_DONE and (not broker_reason or broker_reason in VIDEO_FAILURES)
 
 
@@ -172,6 +180,17 @@ class Ring:
     rang_at: datetime | None = None
     contact_id: int | None = None      # her call: the planned contact it carries out
     topic: str = ""
+
+
+@dataclass
+class CameraUpgrade:
+    session: VideoLiveSession
+    seconds: int
+    settlement: asyncio.Task[dict[str, Any]] | None = None
+
+    def discard(self, finish: Callable[[LiveSession], Awaitable[dict[str, Any]]]) -> None:
+        if self.settlement is None:
+            self.settlement = asyncio.ensure_future(finish(self.session))
 
 
 class CallLifecycle:
@@ -316,9 +335,9 @@ class CallLifecycle:
     async def open_camera_upgrade(
         self, source: UpgradableCameraCall, *, ctx: Any, system: str, deadline: float,
         bridge: AudioBridge, ready: asyncio.Event,
-    ) -> tuple[VideoLiveSession, int] | None:
+    ) -> CameraUpgrade | None:
         await source.wait_for_camera()
-        if self.video_live is None:
+        if self.video_live is None or source.ended or not source.has_fresh_camera():
             return None
         remaining = deadline - self.mono()
         if remaining <= 0:
@@ -339,8 +358,12 @@ class CallLifecycle:
         except Exception as exc:
             log.warning("call camera upgrade unavailable (%s)", type(exc).__name__)
             return None
-        ready.set()
-        return video, seconds
+        candidate = CameraUpgrade(video, seconds)
+        if source.ended or not source.has_fresh_camera():
+            candidate.discard(self.finish_live)
+        else:
+            ready.set()
+        return candidate
 
     async def talk(self, ring: Ring, call: CallAudio, session: LiveSession,
                    max_seconds: int, recall: CallRecall | None = None,
@@ -350,20 +373,16 @@ class CallLifecycle:
         """`system`: the live model's context as it was opened, with the facts looked up while
         the phone rang — her clone's text model gets the same (Astra #9312)."""
         started_at, started = self.clock.now(), self.mono()
-        await self.mark_active(ring.call_id, started_at)
         recorder = (CallRecorder() if getattr(ring.context, "record", False)
                     and self.tools is not None and self.storage is not None else None)
         system = system if system is not None else str(getattr(ring.context, "system", "") or "")
         clone = str(getattr(ring.context, "clone_voice", "") or "")
-        if camera is None and self.clones(ring.context):
-            session = CloneVoiceSession(session, self.speech, self.replier, voice=clone,
-                                        system=system,
-                                        gate=self.gate, monotonic=self.mono)
         ready = asyncio.Event() if upgrade is not None else None
         deadline = started + max_seconds
-        switching: asyncio.Task[tuple[VideoLiveSession, int] | None] | None = None
+        switching: asyncio.Task[CameraUpgrade | None] | None = None
         previous: Outcome | None = None
         voice_finish: asyncio.Task[dict[str, Any]] | None = None
+        video_finish: asyncio.Task[dict[str, Any]] | None = None
         unused_summary: dict[str, Any] = {}
         video_summary: dict[str, Any] | None = None
         video_outcome: Outcome | None = None
@@ -371,7 +390,19 @@ class CallLifecycle:
         active_finished = False
         voice_fallback = False
         voice_fallback_error: str | None = None
+
+        def can_switch() -> bool:
+            if upgrade is not None and not upgrade.ended and upgrade.has_fresh_camera():
+                return True
+            if switching is not None and (candidate := switching.result()) is not None:
+                candidate.discard(self.finish_live)
+            return False
+
         try:
+            await self.mark_active(ring.call_id, started_at)
+            if camera is None and self.clones(ring.context):
+                session = CloneVoiceSession(session, self.speech, self.replier, voice=clone,
+                                            system=system, gate=self.gate, monotonic=self.mono)
             bridge = AudioBridge(
                 call, session, max_seconds=max_seconds, monotonic=self.mono,
                 speed=float(getattr(ring.context, "speed", 1.0) or 1.0),
@@ -385,30 +416,38 @@ class CallLifecycle:
                 switching = asyncio.create_task(self.open_camera_upgrade(
                     upgrade, ctx=ring.context, system=system, deadline=deadline,
                     bridge=bridge, ready=ready))
-            outcome = await bridge.run(ready)
+            outcome = await bridge.run(ready, can_switch=can_switch)
             if outcome.reason == CAMERA_READY and switching is not None and upgrade is not None:
                 prepared = await switching
                 if prepared is None:
                     raise RuntimeError("camera upgrade signalled without a session")
-                video, seconds = prepared
-                switching = None  # the video session now belongs to this call
-                previous = outcome
-                voice_finish = asyncio.create_task(self.finish_live(session))
-                session = video
-                camera = CameraRelay(upgrade, video)
-                bridge = AudioBridge(
-                    call, video, max_seconds=max(0, min(seconds, deadline - self.mono())),
-                    monotonic=self.mono, recorder=recorder, call_started=started,
-                    camera=camera.run, input_rate=VIDEO_LIVE_IN_HZ)
-                outcome = await bridge.run()
+                if call.ended:
+                    outcome = replace(outcome, reason=HUNG_UP)
+                else:
+                    video = prepared.session
+                    switching = None  # the video session now belongs to this call
+                    previous = outcome
+                    voice_finish = asyncio.create_task(self.finish_live(session))
+                    session = video
+                    camera = CameraRelay(upgrade, video)
+                    bridge = AudioBridge(
+                        call, video,
+                        max_seconds=max(0, min(prepared.seconds, deadline - self.mono())),
+                        monotonic=self.mono, recorder=recorder, call_started=started,
+                        camera=camera.run, input_rate=VIDEO_LIVE_IN_HZ)
+                    outcome = await bridge.run()
             if (camera is not None and not call.ended
                     and not outcome.frames_out
                     and outcome.reason in {MODEL_DONE, MODEL_ERROR, BRIDGE_ERROR}):
-                summary = await self.finish_live(session)
-                active_finished = True
+                if outcome.reason == MODEL_DONE:
+                    summary = await self.finish_live(session)
+                    active_finished = True
                 remaining = deadline - self.mono()
                 if (remaining > 0 and not call.ended
                         and video_failed_before_playback(outcome, summary)):
+                    if not active_finished:
+                        video_finish = asyncio.create_task(self.finish_live(session))
+                        active_finished = True
                     try:
                         recall = self.recall_for(ring.context)
                         greeting = None if previous is None else ""
@@ -439,12 +478,19 @@ class CallLifecycle:
             if switching is not None:
                 switching.cancel()
                 [unclaimed] = await asyncio.gather(switching, return_exceptions=True)
-                if isinstance(unclaimed, tuple):
-                    unused_summary = await self.finish_live(unclaimed[0])
+                if isinstance(unclaimed, CameraUpgrade):
+                    unclaimed.discard(self.finish_live)
+                    if unclaimed.settlement is not None:
+                        unused_summary = await unclaimed.settlement
             if not active_finished:
                 summary = await self.finish_live(session)
             await call.hangup()
         voice_summary = await voice_finish if voice_finish is not None else {}
+        if video_finish is not None:
+            if voice_fallback:
+                video_summary = await video_finish
+            else:
+                summary = await video_finish
         duration = max(0.0, self.mono() - started)
         if not outcome.frames_out and (previous is None or not previous.frames_out):
             log.warning("call %s: the caller never heard her (%s)", ring.call_id, outcome.reason)
@@ -457,7 +503,10 @@ class CallLifecycle:
         if video_outcome is not None and video_summary is not None:
             video_lines = with_fallback(video_outcome.transcript, video_summary)
             transcript.extend(line for line in video_lines if line.get("who") != "persona")
-        transcript.extend(with_fallback(outcome.transcript, summary))
+        final_lines = with_fallback(outcome.transcript, summary)
+        if camera is not None and not voice_fallback and not outcome.frames_out:
+            final_lines = [line for line in final_lines if line.get("who") != "persona"]
+        transcript.extend(final_lines)
         she_spoke = any(line.get("who") == "persona" for line in spoken(transcript))
         status = await self.close(
             ring, CallStatus.ENDED, error=outcome.error, started_at=started_at,
@@ -477,6 +526,8 @@ class CallLifecycle:
                 **({"initial_voice_request_id": voice_summary.get("request_id")}
                    if voice_fallback and previous is not None else {}),
                 **({"voice_fallback_error": voice_fallback_error} if voice_fallback_error else {}),
+                **({"unused_video_request_id": unused_summary.get("request_id")}
+                   if unused_summary else {}),
             })
         try:
             # A call that made today too long for the context compresses its morning.
