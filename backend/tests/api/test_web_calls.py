@@ -39,7 +39,9 @@ class GuestSocket:
 async def guest_socket(app: Litestar, origin: str = ORIGIN) -> AsyncIterator[GuestSocket]:
     socket = GuestSocket()
     scope = {"type": "websocket", "scheme": "ws", "path": "/api/web-call", "root_path": "",
-             "headers": [(b"origin", origin.encode())], "query_string": b"", "subprotocols": []}
+             "headers": [(b"origin", origin.encode())], "query_string": b"", "subprotocols": [],
+             "http_version": "1.1", "client": ("127.0.0.1", 1), "server": ("localhost", 8000),
+             "asgi": {"version": "3.0", "spec_version": "2.4"}, "state": {}}
     socket.inbox.put_nowait({"type": "websocket.connect"})
     task = asyncio.create_task(app(scope, socket.inbox.get, socket.outbox.put))
     try:

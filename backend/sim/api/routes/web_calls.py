@@ -116,7 +116,8 @@ async def browser_output(socket: WebSocket, live: VideoLiveSession) -> str | Non
             elif event.kind == "interrupted":
                 await socket.send_json({"type": "clear"})
             elif event.kind == "done":
-                return None
+                return ("broker_error" if event.data.get("end_reason") in
+                        {"upstream_error", "caller_error"} else None)
             elif event.kind == "error":
                 return "broker_error"
     return "broker_disconnected"

@@ -70,7 +70,7 @@ async def callable_persona(db: AsyncSession, chat_id: int) -> Persona | None:
 
 
 async def call_setup(deps: Deps, invite: Invitation) -> tuple[str, str, str, str] | None:
-    async with deps.sessions() as db:
+    async with deps.sessions() as db, db.begin():
         persona = await callable_persona(db, invite.chat_id)
         if persona is None or persona.id != invite.persona_id:
             return None
