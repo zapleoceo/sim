@@ -160,6 +160,30 @@ def make(live: Live, speech: Speech, replier: Replier, *, gate: CloneGate | None
 # ─── a turn spoken by the clone ──────────────────────────────────────────
 
 
+async def test_video_delta_only_stream_starts_a_second_reply(monkeypatch):
+    monkeypatch.setattr(cv, "VIDEO_QUIET_S", 0.01)
+    speech, replier = Speech(), Replier()
+    script = [*her_turn(text="Стол")[:-1], 0.1, *her_turn(text="Книга")[:-1], 0.1]
+    session = CloneVoiceSession(Live(script), speech, replier, voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    events = await run(session)
+    assert [req["text"] for req in speech.asked] == ["Стол", "Книга"]
+    assert [e.audio for e in events if e.kind == "audio"] == CLONE_AUDIO * 2
+    assert kinds(events).count("turn_complete") == 2
+    assert not replier.asked
+
+
+async def test_video_input_discards_unplayed_delta_without_interrupted_event():
+    speech, replier = Speech(), Replier()
+    script = [*her_turn()[:-1], *her_turn(text="Новый ответ")[:-1]]
+    session = CloneVoiceSession(Live(script), speech, replier, voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    events = await run(session)
+    assert [req["text"] for req in speech.asked] == ["Новый ответ"]
+    assert kinds(events).count("interrupted") == 1
+    assert not replier.asked
+
+
 async def test_video_uses_the_complete_live_answer_without_a_second_model():
     speech, replier = Speech(), Replier()
     script = her_turn(text="Вижу ")
