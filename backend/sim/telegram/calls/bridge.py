@@ -261,6 +261,8 @@ class AudioBridge:
             elif event.kind == "tool_cancel" and self.recall is not None:
                 self.recall.cancel(str(event.data.get("id") or ""))
             elif event.kind == "interrupted":
+                if (interrupt := getattr(self.call, "interrupt_avatar", None)) is not None:
+                    interrupt()
                 self._draft = None
                 self._pending.clear()
                 if self.tempo is not None:
