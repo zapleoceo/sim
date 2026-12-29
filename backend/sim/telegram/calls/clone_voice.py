@@ -269,7 +269,8 @@ class CloneVoiceSession:
 
     def _emit(self, event: LiveEvent) -> None:
         if self.use_live_words and event.kind == "audio" and self.state != CLONE:
-            self.audio_until = max(self.mono(), self.audio_until) + len(event.audio) / PCM_BYTES_PER_S
+            duration = len(event.audio) / PCM_BYTES_PER_S
+            self.audio_until = max(self.mono(), self.audio_until) + duration
         self.out.put_nowait(event)
 
     def _clone_still_heard(self) -> bool:

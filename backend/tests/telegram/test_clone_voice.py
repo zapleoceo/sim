@@ -76,11 +76,13 @@ class Speech:
         self.parts, self.error, self.hold = list(parts), error, hold
         self.asked: list[dict[str, Any]] = []
         self.stopped = False
+        self.started = asyncio.Event()
         self.spoken = asyncio.Event()          # every part went out
 
     async def stream(self, *, text: str, voice: str, model: str,
                      key_tier: str = "auto") -> AsyncIterator[bytes]:
         self.asked.append({"text": text, "voice": voice, "model": model})
+        self.started.set()
         if self.error is not None:
             raise self.error
         try:
@@ -168,8 +170,7 @@ async def test_late_video_fragment_waits_for_streaming_clone():
     for event in her_turn(text="Первая"):
         await session._on(event)
     async with asyncio.timeout(2):
-        while not speech.asked:
-            await asyncio.sleep(0)
+        await speech.started.wait()
         await session._on(LiveEvent("transcript_out", text="Вторая"))
         await session._on(LiveEvent("turn_complete"))
         gate.set()
