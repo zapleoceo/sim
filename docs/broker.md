@@ -1,5 +1,9 @@
 # AI Broker и медиа-инструменты (адаптеры)
 
+Видеосессия передаёт событие `turn_complete`. В режиме клона SIM собирает
+фрагменты `transcript_out` до этого события и передаёт их в потоковый TTS
+без повторного запроса к текстовой модели. Камера остаётся у GPT-Live.
+
 Код: `backend/sim/adapters/broker/`, `backend/sim/adapters/media_tools.py`.
 Тесты: `backend/tests/adapters/`. Интерфейсы — `backend/sim/ports.py`.
 

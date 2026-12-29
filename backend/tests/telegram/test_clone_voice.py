@@ -160,6 +160,40 @@ def make(live: Live, speech: Speech, replier: Replier, *, gate: CloneGate | None
 # ─── a turn spoken by the clone ──────────────────────────────────────────
 
 
+async def test_video_uses_the_complete_live_answer_without_a_second_model():
+    speech, replier = Speech(), Replier()
+    script = her_turn(text="Вижу ")
+    script.insert(-1, LiveEvent("transcript_out", text="книгу"))
+    session = CloneVoiceSession(Live(script), speech, replier, voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    events = await run(session)
+    assert not replier.asked
+    assert [req["text"] for req in speech.asked] == ["Вижу книгу"]
+    assert [e.audio for e in events if e.kind == "audio"] == CLONE_AUDIO
+    assert kinds(events).count("turn_complete") == 1
+
+
+async def test_video_missing_words_plays_original_once():
+    speech, replier = Speech(), Replier()
+    session = CloneVoiceSession(Live(her_turn(text="")), speech, replier, voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    events = await run(session)
+    assert not replier.asked and not speech.asked
+    assert [e.audio for e in events if e.kind == "audio"] == [LIVE_AUDIO]
+    assert kinds(events).count("turn_complete") == 1
+
+
+async def test_video_interruption_discards_pending_words():
+    speech, replier = Speech(), Replier()
+    script = [*her_turn()[:-1], LiveEvent("interrupted"), *her_turn(text="Теперь вижу")]
+    session = CloneVoiceSession(Live(script), speech, replier, voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    events = await run(session)
+    assert [req["text"] for req in speech.asked] == ["Теперь вижу"]
+    assert [e.audio for e in events if e.kind == "audio"] == CLONE_AUDIO
+    assert not replier.asked
+
+
 async def test_her_reply_is_written_by_the_text_model_and_spoken_by_the_clone():
     speech, replier = Speech(), Replier()
     events = await run(make(Live(her_turn()), speech, replier))

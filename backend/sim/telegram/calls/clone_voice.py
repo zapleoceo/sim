@@ -135,11 +135,13 @@ class CloneVoiceSession:
 
     def __init__(self, session: LiveSession, speech: SpeechStreamPort,
                  replier: VoiceReplyPort, *, voice: str, system: str,
-                 gate: CloneGate | None = None,
+                 gate: CloneGate | None = None, use_live_words: bool = False,
                  monotonic: Callable[[], float] = time.monotonic) -> None:
         self.session = session
         self.speech = speech
         self.replier = replier
+        self.use_live_words = use_live_words
+        self.words_ready = asyncio.Event()
         self.voice = voice
         self.system = system + REPLY_RULE
         self.gate = gate or SHARED_GATE
@@ -206,6 +208,7 @@ class CloneVoiceSession:
             return
         if kind == "turn_complete":
             self.live_turn_over = True
+            self.words_ready.set()
             if self.state in (PENDING, CLONE):
                 self._maybe_end_clone_turn()    # after her last words
                 return
@@ -242,6 +245,7 @@ class CloneVoiceSession:
     # --- one turn of hers ----------------------------------------------------------------
 
     def _begin_turn(self) -> None:
+        self.words_ready.clear()
         self.live_turn_over = False
         self.clone_done = False
         self.held = []
@@ -251,21 +255,32 @@ class CloneVoiceSession:
         self.state = PENDING
         self.clone_task = asyncio.ensure_future(self._clone_turn())
 
+    async def _words(self) -> str:
+        if not self.use_live_words:
+            return await self.replier.reply(
+                system=self.system, turns=self.dialogue.turns(),
+                model=CALL_REPLY_MODEL, max_tokens=REPLY_MAX_TOKENS)
+        # The camera belongs to Live. Never reconstruct its answer from audio history.
+        await self.words_ready.wait()
+        return "".join(e.text for e in self.held if e.kind == "transcript_out").strip()
+
     async def _clone_turn(self) -> None:
         stream: AsyncIterator[bytes] | None = None
         try:
             try:
                 async with asyncio.timeout(CLONE_DEADLINE_S):
-                    text = await self.replier.reply(
-                        system=self.system, turns=self.dialogue.turns(),
-                        model=CALL_REPLY_MODEL, max_tokens=REPLY_MAX_TOKENS)
+                    text = await self._words()
+                    if not text:
+                        self._live_answers()
+                        return
                     stream = aiter(self.speech.stream(text=text, voice=self.voice,
                                                       model=CALL_TTS_MODEL))
                     first = await anext(stream)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # every failure: the live voice answers
-                self.gate.close_for(block_seconds(exc))
+                if not self.use_live_words or self.words_ready.is_set():
+                    self.gate.close_for(block_seconds(exc))
                 log.info("call clone voice: the live voice answers (%s)", type(exc).__name__)
                 self._live_answers()
                 return
