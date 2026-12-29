@@ -41,8 +41,8 @@ class AvatarOutput:
         self.last_pcm = 0.0
         self.worker: asyncio.Task[None] | None = None
 
-    def start(self) -> None:
-        self.worker = asyncio.create_task(self._pump())
+    def start(self, *, enabled: Callable[[], bool] | None = None) -> None:
+        self.worker = asyncio.create_task(self._pump(enabled))
 
     def stop(self) -> None:
         if self.worker is not None:
@@ -68,10 +68,14 @@ class AvatarOutput:
             self.stop()
             log.warning("avatar disabled: invalid playback frame")
 
-    async def _pump(self) -> None:
+    async def _pump(self, enabled: Callable[[], bool] | None) -> None:
         try:
             while True:
                 start = monotonic()
+                if enabled is not None and not enabled():
+                    self.interrupt()
+                    await asyncio.sleep(1 / FPS)
+                    continue
                 if start - self.last_pcm > REST_AFTER_S:
                     self.interrupt()
                 async with asyncio.timeout(SEND_TIMEOUT_S):

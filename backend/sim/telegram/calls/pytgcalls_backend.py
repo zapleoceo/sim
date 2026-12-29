@@ -31,7 +31,7 @@ from telethon.tl.types import PhoneCallRequested, UpdatePhoneCall
 from sim.ports import Peer
 from sim.telegram.calls.avatar_output import AvatarOutput, camera_stream
 from sim.telegram.calls.backend import CallGone, CallHandler, NoAnswer
-from sim.telegram.calls.video import CameraFrame
+from sim.telegram.calls.video import CAMERA_MAX_AGE_S, CameraFrame
 from sim.telegram.peers import input_peer, peer_from_user
 
 log = logging.getLogger(__name__)
@@ -72,6 +72,12 @@ def load_pytgcalls() -> SimpleNamespace:  # pragma: no cover - needs the native 
 
         lib.Frame = Frame
         lib.VideoParameters = VideoParameters
+    with contextlib.suppress(ImportError):
+        from ntgcalls import StreamMode
+        from pytgcalls.methods.utilities.stream_params import StreamParams
+
+        lib.StreamMode = StreamMode
+        lib.StreamParams = StreamParams
     return lib
 
 
@@ -101,6 +107,10 @@ class TelegramCall:
         self.camera_frame: CameraFrame | None = None
         self.audio_streaming = False
         self.avatar: AvatarOutput | None = None
+        self.avatar_upgrade: asyncio.Task[None] | None = None
+        self.camera_until = 0.0
+        self.remote_camera_on = False
+        self.video_handoff = False
 
     async def wait_for_camera(self) -> None:
         await self.camera_ready.wait()
@@ -109,9 +119,54 @@ class TelegramCall:
         return self.camera_frame is not None and self.camera_frame.fresh()
 
     def feed_camera(self, frame: CameraFrame) -> None:
-        if frame.valid():
+        if not self.ended and frame.valid():
             self.camera_frame = frame
+            self.camera_until = frame.received_at + CAMERA_MAX_AGE_S
             self.camera_ready.set()
+            if self.video_handoff and self.remote_camera_on:
+                self._maybe_attach()
+
+    def _camera_active(self) -> bool:
+        # The relay consumes camera_frame. Keep only its expiry for the outgoing track.
+        return (self.remote_camera_on and self.video_handoff and not self.ended
+                and self.backend.active.get(self.chat_id) is self
+                and self.backend.avatar_enabled and monotonic() <= self.camera_until)
+
+    def upgrade_avatar(self) -> None:
+        """Only the successful incoming voice -> video handoff can request this."""
+        self.video_handoff = True
+        self._maybe_attach()
+
+    def _maybe_attach(self) -> None:
+        if (not self.video_requested and self.capture_camera and self.answered
+                and self.avatar_upgrade is None and self._camera_active()):
+            self.avatar_upgrade = asyncio.create_task(self._attach_camera())
+
+    async def _attach_camera(self) -> None:
+        # play() can dial a missing peer. Only reconfigure an existing capture source.
+        lib, calls = self.backend.lib, self.backend.calls
+        try:
+            async with asyncio.timeout(1):
+                params = lib.AudioParameters(self.rate_hz, 1)
+                stream, output = camera_stream(lib, calls, self.chat_id, params, self.rate_hz)
+                description = await lib.StreamParams.get_stream_params(stream)
+                if (description.microphone is None or description.camera is None
+                        or not self._camera_active()):
+                    return
+                await calls._binding.set_stream_sources(
+                    self.chat_id, lib.StreamMode.CAPTURE, description)
+                if self._camera_active():
+                    self.avatar = output
+                    output.start(enabled=self._camera_active)
+        except Exception as exc:
+            log.warning("avatar upgrade unavailable (%s)", type(exc).__name__)
+
+    def stop_avatar(self) -> None:
+        self.video_handoff = False
+        if self.avatar_upgrade is not None:
+            self.avatar_upgrade.cancel()
+        if self.avatar is not None:
+            self.avatar.stop()
 
     def take_camera_frame(self) -> CameraFrame | None:
         frame, self.camera_frame = self.camera_frame, None
@@ -211,8 +266,7 @@ class TelegramCall:
     def remote_ended(self) -> None:
         if not self.ended:
             self.over.set()
-            if self.avatar is not None:
-                self.avatar.stop()
+            self.stop_avatar()
             self.camera_frame = None
             self.inbox.put_nowait(_ENDED)
 
@@ -286,6 +340,32 @@ class PyTgCallsBackend:
                 self.client.remove_event_handler(self.on_phone_call)
             raise
         self.started = True
+        if self.avatar_enabled:
+            self._watch_remote_camera()
+
+    def _watch_remote_camera(self) -> None:
+        loop = asyncio.get_running_loop()
+
+        def changed(chat_id: int, source: Any) -> None:
+            if getattr(source.device, "name", "").upper() == "CAMERA":
+                active = getattr(source.state, "name", "").upper() == "ACTIVE"
+                with contextlib.suppress(RuntimeError):
+                    loop.call_soon_threadsafe(self._remote_camera, chat_id, active)
+
+        try:
+            self.calls._binding.on_remote_source_change(changed)
+        except Exception as exc:
+            log.warning("avatar camera signal unavailable (%s)", type(exc).__name__)
+
+    def _remote_camera(self, chat_id: int, active: bool) -> None:
+        call = self.active.get(chat_id)
+        if call is not None and not call.ended and not call.video_requested:
+            call.remote_camera_on = active
+            if active:
+                call._maybe_attach()
+            else:
+                call.camera_until = 0.0
+                call.interrupt_avatar()
 
     async def on_phone_call(self, update: UpdatePhoneCall) -> None:
         """py-tgcalls drops the video bit when it synthesizes INCOMING_CALL."""

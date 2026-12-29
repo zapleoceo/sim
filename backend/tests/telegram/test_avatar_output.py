@@ -6,6 +6,7 @@ import pytest
 
 from sim.telegram.calls.avatar_output import FPS, HEIGHT, WIDTH, pattern
 from sim.telegram.calls.pytgcalls_backend import PyTgCallsBackend, TelegramCall
+from sim.telegram.calls.video import CameraFrame
 
 PCM = b"\x00\x80" * 480
 
@@ -108,3 +109,112 @@ async def test_first_video_frame_uses_last_played_pcm_only():
     finally:
         call.remote_ended()
         await asyncio.gather(call.avatar.worker, return_exceptions=True)
+
+
+class Binding:
+    def __init__(self):
+        self.sources = []
+        self.start = asyncio.Event()
+        self.release = asyncio.Event()
+
+    def on_remote_source_change(self, callback):
+        self.callback = callback
+
+    async def set_stream_sources(self, chat_id, mode, description):
+        self.start.set()
+        await self.release.wait()
+        self.sources.append((chat_id, mode, description))
+
+
+async def upgrading(*, enabled=True):
+    call, transport = incoming(enabled=enabled, video=False)
+    call.capture_camera = True
+    call.backend.active[42] = call
+    binding = Binding()
+    transport._binding = binding
+
+    async def describe(stream):
+        return SimpleNamespace(microphone=stream[1], camera=stream[2])
+
+    call.backend.lib.StreamParams = SimpleNamespace(get_stream_params=describe)
+    call.backend.lib.StreamMode = SimpleNamespace(CAPTURE="capture")
+    if enabled:
+        call.backend._watch_remote_camera()
+    await call.answer()
+    return call, transport, binding
+
+
+def signal(binding, state, device="CAMERA"):
+    binding.callback(42, SimpleNamespace(
+        device=SimpleNamespace(name=device), state=SimpleNamespace(name=state)))
+
+
+async def test_handoff_needs_remote_camera_signal_and_preserves_one_microphone():
+    call, transport, binding = await upgrading()
+    call.feed_camera(CameraFrame(bytes(6), 2, 2))
+    call.upgrade_avatar()
+    signal(binding, "ACTIVE", "SCREEN")
+    await asyncio.sleep(0)
+    assert call.avatar_upgrade is None
+    try:
+        async with asyncio.timeout(2):
+            signal(binding, "ACTIVE")
+            await binding.start.wait()
+            await call.play(PCM)
+            call.upgrade_avatar()
+            binding.release.set()
+            await transport.entered.wait()
+            await call.play(PCM)
+        assert len(binding.sources) == 1
+        chat_id, mode, description = binding.sources[0]
+        assert (chat_id, mode, description.microphone) == (42, "capture", (48000, 1))
+        assert description.camera == (WIDTH, HEIGHT, FPS)
+        assert transport.streams == [(1, (48000, 1))]
+        assert [row[0] for row in transport.frames] == ["mic", "camera", "mic"]
+        signal(binding, "PAUSED")
+        await asyncio.sleep(0)
+        assert not call._camera_active()
+    finally:
+        call.remote_ended()
+        if call.avatar:
+            await asyncio.gather(call.avatar.worker, return_exceptions=True)
+
+
+async def test_opt_out_and_stale_camera_do_not_attach():
+    for enabled in (False, True):
+        call, transport, binding = await upgrading(enabled=enabled)
+        call.backend._remote_camera(42, True)
+        call.feed_camera(CameraFrame(bytes(6), 2, 2))
+        assert call.avatar_upgrade is None
+        if enabled:
+            call.camera_until = 0
+        call.upgrade_avatar()
+        assert call.avatar_upgrade is None
+        assert not binding.sources and len(transport.streams) == 1
+        call.remote_ended()
+
+
+async def test_pending_camera_upgrade_cancelled_on_hangup():
+    call, transport, binding = await upgrading()
+    call.backend._remote_camera(42, True)
+    call.feed_camera(CameraFrame(bytes(6), 2, 2))
+    call.upgrade_avatar()
+    async with asyncio.timeout(2):
+        await binding.start.wait()
+        call.remote_ended()
+        await asyncio.gather(call.avatar_upgrade, return_exceptions=True)
+    assert call.avatar is None and not binding.sources
+    assert not transport.frames and len(transport.streams) == 1
+
+
+async def test_missing_native_upgrade_keeps_audio_without_second_play():
+    call, transport, _ = await upgrading()
+    del transport._binding
+    call.backend._remote_camera(42, True)
+    call.feed_camera(CameraFrame(bytes(6), 2, 2))
+    call.upgrade_avatar()
+    await call.avatar_upgrade
+    await call.play(PCM)
+    assert call.avatar is None and transport.frames == [("mic", PCM, None)]
+    assert len(transport.streams) == 1
+    call.remote_ended()
