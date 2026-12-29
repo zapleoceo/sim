@@ -461,8 +461,9 @@ class CallLifecycle:
 
         try:
             await self.mark_active(ring.call_id, started_at)
-            if camera is None and self.clones(ring.context):
+            if self.clones(ring.context):
                 session = CloneVoiceSession(session, self.speech, self.replier, voice=clone,
+                                            use_live_words=camera is not None,
                                             system=system, gate=self.gate, monotonic=self.mono)
             remaining = max_seconds if connected_at is None else max(0, deadline - self.mono())
             bridge = AudioBridge(
@@ -492,8 +493,12 @@ class CallLifecycle:
                     voice_finish = asyncio.create_task(self.finish_live(session))
                     session = video
                     camera = CameraRelay(upgrade, video)
+                    if self.clones(ring.context):
+                        session = CloneVoiceSession(
+                            video, self.speech, self.replier, voice=clone, system=system,
+                            use_live_words=True, gate=self.gate, monotonic=self.mono)
                     bridge = AudioBridge(
-                        call, video,
+                        call, session,
                         max_seconds=max(0, min(prepared.seconds, deadline - self.mono())),
                         monotonic=self.mono, recorder=recorder, call_started=started,
                         camera=camera.run, input_rate=VIDEO_LIVE_IN_HZ)

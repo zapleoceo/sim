@@ -43,6 +43,7 @@ log = logging.getLogger(__name__)
 CALL_REPLY_MODEL = "gemini/gemini-3.5-flash-lite"   # her chat's model family, answers in ~0.5 s
 CALL_TTS_MODEL = "gemini/gemini-3.8-flash-lite-tts"  # first audio ~0.4 s; not the notes' model
 CLONE_DEADLINE_S = 2.2      # her clone starts speaking by then, or the live voice does
+VIDEO_QUIET_S = 0.4        # local playout boundary, not a provider transcript-done event
 RATE_BLOCK_S = 60.0         # a per-minute limit: the live voice for a minute
 QUOTA_BLOCK_S = 1800.0      # the day's quota or a spent budget: the live voice for half an hour
 REPLY_MAX_TOKENS = 200
@@ -135,11 +136,14 @@ class CloneVoiceSession:
 
     def __init__(self, session: LiveSession, speech: SpeechStreamPort,
                  replier: VoiceReplyPort, *, voice: str, system: str,
-                 gate: CloneGate | None = None,
+                 gate: CloneGate | None = None, use_live_words: bool = False,
                  monotonic: Callable[[], float] = time.monotonic) -> None:
         self.session = session
         self.speech = speech
         self.replier = replier
+        self.use_live_words = use_live_words
+        self.words_ready = asyncio.Event()
+        self.quiet_timer: asyncio.TimerHandle | None = None
         self.voice = voice
         self.system = system + REPLY_RULE
         self.gate = gate or SHARED_GATE
@@ -187,13 +191,50 @@ class CloneVoiceSession:
                 await self._on(event)
                 if event.kind in ("done", "error"):
                     return
+            if self.use_live_words and self.quiet_timer is not None:
+                self._end_output()
             await self._clone_finished()       # the live model is done: her last words first
         finally:
+            self._cancel_quiet()
             self.out.put_nowait(None)
+
+    def _cancel_quiet(self) -> None:
+        if self.quiet_timer is not None:
+            self.quiet_timer.cancel()
+            self.quiet_timer = None
+
+    def _end_output(self) -> None:
+        self._cancel_quiet()
+        self.live_turn_over = True
+        self.words_ready.set()
+        if self.state in (PENDING, CLONE):
+            self._maybe_end_clone_turn()
+        elif self.state != IDLE or not self.use_live_words:
+            self.state = IDLE
+            self._emit(LiveEvent("turn_complete"))
 
     async def _on(self, event: LiveEvent) -> None:
         kind = event.kind
         if kind in ("audio", "transcript_out"):
+            if self.use_live_words:
+                self._cancel_quiet()
+                if self.live_turn_over and self.state == PENDING:
+                    # Late fragment before synthesis started playing: keep the entire
+                    # original track instead of speaking a truncated transcript.
+                    held = self.held
+                    await self._stop_clone()
+                    self.live_turn_over = False
+                    self.held = held
+                    self._live_answers()
+                elif self.live_turn_over and self.state == CLONE:
+                    # A provider pause is not a user interruption. Keep the next
+                    # chunk behind the current synthesis without blocking input.
+                    self.held.append(event)
+                    self.quiet_timer = asyncio.get_running_loop().call_later(
+                        VIDEO_QUIET_S, self._end_output)
+                    return
+                self.quiet_timer = asyncio.get_running_loop().call_later(
+                    VIDEO_QUIET_S, self._end_output)
             if self.state == IDLE:
                 self._begin_turn()
             if self.state in (PENDING, CLONE):
@@ -205,31 +246,31 @@ class CloneVoiceSession:
             self._emit(event)
             return
         if kind == "turn_complete":
-            self.live_turn_over = True
-            if self.state in (PENDING, CLONE):
-                self._maybe_end_clone_turn()    # after her last words
-                return
-            self.state = IDLE
-            self._emit(event)
+            self._end_output()
             return
         if kind == "interrupted":
             await self._stop_clone()
             self._emit(event)
             return
         if kind == "transcript_in":
-            if self._clone_still_heard():
+            if self._clone_still_heard() or (self.use_live_words and self.state != IDLE):
                 await self._stop_clone()
                 self._emit(LiveEvent("interrupted"))   # he talks over her trailing words
             self.dialogue.add("user", event.text)
             self._emit(event)
             return
         if kind == "done":
+            if self.use_live_words and self.quiet_timer is not None:
+                self._end_output()
             await self._clone_finished()       # her last words, then the end
         elif kind == "error":
             await self._stop_clone()
         self._emit(event)
 
     def _emit(self, event: LiveEvent) -> None:
+        if self.use_live_words and event.kind == "audio" and self.state != CLONE:
+            duration = len(event.audio) / PCM_BYTES_PER_S
+            self.audio_until = max(self.mono(), self.audio_until) + duration
         self.out.put_nowait(event)
 
     def _clone_still_heard(self) -> bool:
@@ -242,6 +283,7 @@ class CloneVoiceSession:
     # --- one turn of hers ----------------------------------------------------------------
 
     def _begin_turn(self) -> None:
+        self.words_ready.clear()
         self.live_turn_over = False
         self.clone_done = False
         self.held = []
@@ -251,21 +293,32 @@ class CloneVoiceSession:
         self.state = PENDING
         self.clone_task = asyncio.ensure_future(self._clone_turn())
 
+    async def _words(self) -> str:
+        if not self.use_live_words:
+            return await self.replier.reply(
+                system=self.system, turns=self.dialogue.turns(),
+                model=CALL_REPLY_MODEL, max_tokens=REPLY_MAX_TOKENS)
+        # The camera belongs to Live. Never reconstruct its answer from audio history.
+        await self.words_ready.wait()
+        return "".join(e.text for e in self.held if e.kind == "transcript_out").strip()
+
     async def _clone_turn(self) -> None:
         stream: AsyncIterator[bytes] | None = None
         try:
             try:
                 async with asyncio.timeout(CLONE_DEADLINE_S):
-                    text = await self.replier.reply(
-                        system=self.system, turns=self.dialogue.turns(),
-                        model=CALL_REPLY_MODEL, max_tokens=REPLY_MAX_TOKENS)
+                    text = await self._words()
+                    if not text:
+                        self._live_answers()
+                        return
                     stream = aiter(self.speech.stream(text=text, voice=self.voice,
                                                       model=CALL_TTS_MODEL))
                     first = await anext(stream)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # every failure: the live voice answers
-                self.gate.close_for(block_seconds(exc))
+                if not self.use_live_words or self.words_ready.is_set():
+                    self.gate.close_for(block_seconds(exc))
                 log.info("call clone voice: the live voice answers (%s)", type(exc).__name__)
                 self._live_answers()
                 return
@@ -313,15 +366,23 @@ class CloneVoiceSession:
         if self.state == CLONE and self.clone_done and self.live_turn_over:
             self.state = IDLE
             self._emit(LiveEvent("turn_complete"))
+            if self.use_live_words and self.held:
+                queued = self.held
+                self._begin_turn()
+                self.held = queued
+                if self.state == LIVE:
+                    self._live_answers()
+                if self.quiet_timer is None:
+                    self._end_output()
 
     async def _clone_finished(self) -> None:
-        task = self.clone_task
-        if task is not None and not task.done():
+        while (task := self.clone_task) is not None and not task.done():
             with contextlib.suppress(Exception):
                 await asyncio.shield(task)
 
     async def _stop_clone(self) -> None:
         """Nothing she has not said yet is said: the reply, the clone, the held audio."""
+        self._cancel_quiet()
         task, self.clone_task = self.clone_task, None
         self.state = IDLE
         self.held = []

@@ -272,7 +272,7 @@ class BrokerLive:
                               workflow="sim-telegram-video-call",
                               key_tier="paid")
         start["video"] = True
-        return await self._open(start, video=True)
+        return await self._open(start, video=True, turn_ends=True)
 
     async def _open(self, start: dict[str, Any], *, turn_ends: bool = False,
                     video: bool = False) -> BrokerLiveSession:

@@ -76,11 +76,13 @@ class Speech:
         self.parts, self.error, self.hold = list(parts), error, hold
         self.asked: list[dict[str, Any]] = []
         self.stopped = False
+        self.started = asyncio.Event()
         self.spoken = asyncio.Event()          # every part went out
 
     async def stream(self, *, text: str, voice: str, model: str,
                      key_tier: str = "auto") -> AsyncIterator[bytes]:
         self.asked.append({"text": text, "voice": voice, "model": model})
+        self.started.set()
         if self.error is not None:
             raise self.error
         try:
@@ -158,6 +160,93 @@ def make(live: Live, speech: Speech, replier: Replier, *, gate: CloneGate | None
 
 
 # ─── a turn spoken by the clone ──────────────────────────────────────────
+
+
+async def test_late_video_fragment_waits_for_streaming_clone():
+    gate = asyncio.Event()
+    speech = Speech(hold=gate)
+    session = CloneVoiceSession(Live([]), speech, Replier(), voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    for event in her_turn(text="Первая"):
+        await session._on(event)
+    async with asyncio.timeout(2):
+        await speech.started.wait()
+        await session._on(LiveEvent("transcript_out", text="Вторая"))
+        await session._on(LiveEvent("turn_complete"))
+        gate.set()
+        await session._clone_finished()
+    events = [session.out.get_nowait() for _ in range(session.out.qsize())]
+    assert "interrupted" not in kinds(events)
+    assert [req["text"] for req in speech.asked] == ["Первая", "Вторая"]
+    assert [e.audio for e in events if e.kind == "audio"] == CLONE_AUDIO * 2
+
+
+async def test_video_input_clears_original_track_still_playing_after_fallback():
+    script = [*her_turn(text=""), 0.05, LiveEvent("transcript_in", text="Стоп")]
+    session = CloneVoiceSession(Live(script), Speech(), Replier(), voice=CLONE,
+                                system="", gate=CloneGate(Clock()), monotonic=Clock(),
+                                use_live_words=True)
+    events = await run(session)
+    assert kinds(events)[-3:] == ["interrupted", "transcript_in", "done"]
+    assert [e.audio for e in events if e.kind == "audio"] == [LIVE_AUDIO]
+
+
+async def test_video_delta_only_stream_starts_a_second_reply(monkeypatch):
+    monkeypatch.setattr(cv, "VIDEO_QUIET_S", 0.01)
+    speech, replier = Speech(), Replier()
+    script = [*her_turn(text="Стол")[:-1], 0.1, *her_turn(text="Книга")[:-1], 0.1]
+    session = CloneVoiceSession(Live(script), speech, replier, voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    events = await run(session)
+    assert [req["text"] for req in speech.asked] == ["Стол", "Книга"]
+    assert [e.audio for e in events if e.kind == "audio"] == CLONE_AUDIO * 2
+    assert kinds(events).count("turn_complete") == 2
+    assert not replier.asked
+
+
+async def test_video_input_discards_unplayed_delta_without_interrupted_event():
+    speech, replier = Speech(), Replier()
+    script = [*her_turn()[:-1], *her_turn(text="Новый ответ")[:-1]]
+    session = CloneVoiceSession(Live(script), speech, replier, voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    events = await run(session)
+    assert [req["text"] for req in speech.asked] == ["Новый ответ"]
+    assert kinds(events).count("interrupted") == 1
+    assert not replier.asked
+
+
+async def test_video_uses_the_complete_live_answer_without_a_second_model():
+    speech, replier = Speech(), Replier()
+    script = her_turn(text="Вижу ")
+    script.insert(-1, LiveEvent("transcript_out", text="книгу"))
+    session = CloneVoiceSession(Live(script), speech, replier, voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    events = await run(session)
+    assert not replier.asked
+    assert [req["text"] for req in speech.asked] == ["Вижу книгу"]
+    assert [e.audio for e in events if e.kind == "audio"] == CLONE_AUDIO
+    assert kinds(events).count("turn_complete") == 1
+
+
+async def test_video_missing_words_plays_original_once():
+    speech, replier = Speech(), Replier()
+    session = CloneVoiceSession(Live(her_turn(text="")), speech, replier, voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    events = await run(session)
+    assert not replier.asked and not speech.asked
+    assert [e.audio for e in events if e.kind == "audio"] == [LIVE_AUDIO]
+    assert kinds(events).count("turn_complete") == 1
+
+
+async def test_video_interruption_discards_pending_words():
+    speech, replier = Speech(), Replier()
+    script = [*her_turn()[:-1], LiveEvent("interrupted"), *her_turn(text="Теперь вижу")]
+    session = CloneVoiceSession(Live(script), speech, replier, voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    events = await run(session)
+    assert [req["text"] for req in speech.asked] == ["Теперь вижу"]
+    assert [e.audio for e in events if e.kind == "audio"] == CLONE_AUDIO
+    assert not replier.asked
 
 
 async def test_her_reply_is_written_by_the_text_model_and_spoken_by_the_clone():
