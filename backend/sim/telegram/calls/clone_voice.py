@@ -227,9 +227,12 @@ class CloneVoiceSession:
                     self.held = held
                     self._live_answers()
                 elif self.live_turn_over and self.state == CLONE:
-                    # Never mix original audio into a playing clone.
-                    await self._stop_clone()
-                    self._emit(LiveEvent("interrupted"))
+                    # A provider pause is not a user interruption. Keep the next
+                    # chunk behind the current synthesis without blocking input.
+                    self.held.append(event)
+                    self.quiet_timer = asyncio.get_running_loop().call_later(
+                        VIDEO_QUIET_S, self._end_output)
+                    return
                 self.quiet_timer = asyncio.get_running_loop().call_later(
                     VIDEO_QUIET_S, self._end_output)
             if self.state == IDLE:
@@ -265,6 +268,8 @@ class CloneVoiceSession:
         self._emit(event)
 
     def _emit(self, event: LiveEvent) -> None:
+        if self.use_live_words and event.kind == "audio" and self.state != CLONE:
+            self.audio_until = max(self.mono(), self.audio_until) + len(event.audio) / PCM_BYTES_PER_S
         self.out.put_nowait(event)
 
     def _clone_still_heard(self) -> bool:
@@ -360,10 +365,17 @@ class CloneVoiceSession:
         if self.state == CLONE and self.clone_done and self.live_turn_over:
             self.state = IDLE
             self._emit(LiveEvent("turn_complete"))
+            if self.use_live_words and self.held:
+                queued = self.held
+                self._begin_turn()
+                self.held = queued
+                if self.state == LIVE:
+                    self._live_answers()
+                if self.quiet_timer is None:
+                    self._end_output()
 
     async def _clone_finished(self) -> None:
-        task = self.clone_task
-        if task is not None and not task.done():
+        while (task := self.clone_task) is not None and not task.done():
             with contextlib.suppress(Exception):
                 await asyncio.shield(task)
 

@@ -160,6 +160,36 @@ def make(live: Live, speech: Speech, replier: Replier, *, gate: CloneGate | None
 # ─── a turn spoken by the clone ──────────────────────────────────────────
 
 
+async def test_late_video_fragment_waits_for_streaming_clone():
+    gate = asyncio.Event()
+    speech = Speech(hold=gate)
+    session = CloneVoiceSession(Live([]), speech, Replier(), voice=CLONE,
+                                system="", gate=CloneGate(Clock()), use_live_words=True)
+    for event in her_turn(text="Первая"):
+        await session._on(event)
+    async with asyncio.timeout(2):
+        while not speech.asked:
+            await asyncio.sleep(0)
+        await session._on(LiveEvent("transcript_out", text="Вторая"))
+        await session._on(LiveEvent("turn_complete"))
+        gate.set()
+        await session._clone_finished()
+    events = [session.out.get_nowait() for _ in range(session.out.qsize())]
+    assert "interrupted" not in kinds(events)
+    assert [req["text"] for req in speech.asked] == ["Первая", "Вторая"]
+    assert [e.audio for e in events if e.kind == "audio"] == CLONE_AUDIO * 2
+
+
+async def test_video_input_clears_original_track_still_playing_after_fallback():
+    script = [*her_turn(text=""), 0.05, LiveEvent("transcript_in", text="Стоп")]
+    session = CloneVoiceSession(Live(script), Speech(), Replier(), voice=CLONE,
+                                system="", gate=CloneGate(Clock()), monotonic=Clock(),
+                                use_live_words=True)
+    events = await run(session)
+    assert kinds(events)[-3:] == ["interrupted", "transcript_in", "done"]
+    assert [e.audio for e in events if e.kind == "audio"] == [LIVE_AUDIO]
+
+
 async def test_video_delta_only_stream_starts_a_second_reply(monkeypatch):
     monkeypatch.setattr(cv, "VIDEO_QUIET_S", 0.01)
     speech, replier = Speech(), Replier()
