@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from sim.telegram.calls.avatar_output import FPS, HEIGHT, WIDTH, pattern
+from sim.telegram.calls.avatar_portrait import Portrait
 from sim.telegram.calls.pytgcalls_backend import PyTgCallsBackend, TelegramCall
 from sim.telegram.calls.video import CameraFrame
 
@@ -34,7 +35,7 @@ class Transport:
             await self.release.wait()
 
 
-def incoming(*, enabled=False, video=True, supported=True):
+def incoming(*, enabled=False, video=True, supported=True, portrait=False):
     lib = SimpleNamespace(
         PyTgCalls=Transport, ExternalMedia=SimpleNamespace(AUDIO=1, VIDEO=2),
         Device=SimpleNamespace(MICROPHONE="mic", CAMERA="camera"),
@@ -45,7 +46,8 @@ def incoming(*, enabled=False, video=True, supported=True):
     if not supported:
         del lib.Frame
     client = SimpleNamespace(add_event_handler=lambda *args: None)
-    backend = PyTgCallsBackend(client, lib=lib, video_enabled=True, avatar_enabled=enabled)
+    backend = PyTgCallsBackend(client, lib=lib, video_enabled=True, avatar_enabled=enabled,
+                               portrait_enabled=portrait)
     return TelegramCall(backend, 42, video_requested=video), backend.calls
 
 
@@ -218,3 +220,26 @@ async def test_missing_native_upgrade_keeps_audio_without_second_play():
     assert call.avatar is None and transport.frames == [("mic", PCM, None)]
     assert len(transport.streams) == 1
     call.remote_ended()
+
+
+async def test_approved_poses_follow_same_pcm_and_never_leak_to_another_call():
+    call, transport = incoming(portrait=True)
+    poses = Portrait(pattern(1), pattern(3), pattern(7))
+    call.bind_portrait(poses)
+    await call.accept()
+    try:
+        for _ in range(4):
+            await call.play(PCM)
+        async with asyncio.timeout(2):
+            await transport.entered.wait()
+        assert transport.frames[:4] == [("mic", PCM, None)] * 4
+        assert transport.frames[4][:2] == ("camera", poses.wide)
+        call.interrupt_avatar()
+        assert call.avatar.render(call.avatar.level) == poses.closed
+        other = TelegramCall(call.backend, 43, video_requested=True)
+        await other.accept()
+        assert other.avatar is None and transport.streams[-1] == (1, (48000, 1))
+        other.remote_ended()
+    finally:
+        call.remote_ended()
+        await asyncio.gather(call.avatar.worker, return_exceptions=True)

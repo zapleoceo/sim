@@ -53,7 +53,9 @@ def build_runtime(deps: Any) -> tuple[ChannelRuntime, CallService]:
         attacher = (
             CallsAttacher(service, partial(
                 default_backend, video_enabled=True,
-                avatar_enabled=getattr(deps.settings, "telegram_avatar_test_pattern", False)))
+                avatar_enabled=getattr(deps.settings, "telegram_avatar_test_pattern", False),
+                portrait_enabled=getattr(deps.settings, "telegram_avatar_fictional_enabled",
+                                         False)))
             if video_live is not None and deps.settings.telegram_video_calls_enabled
             else CallsAttacher(service)
         )

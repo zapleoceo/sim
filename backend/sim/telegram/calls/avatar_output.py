@@ -1,4 +1,4 @@
-"""Opt-in Telegram camera test pattern. No portraits, audio source or media storage."""
+"""Opt-in Telegram I420 output from preloaded poses or a neutral meter."""
 from __future__ import annotations
 
 import asyncio
@@ -34,8 +34,10 @@ def pattern(level: int) -> bytes:
 class AvatarOutput:
     """Keep only the latest pose. The microphone never waits for the camera."""
 
-    def __init__(self, rate: int, send: Callable[[bytes], Awaitable[None]]) -> None:
+    def __init__(self, rate: int, send: Callable[[bytes], Awaitable[None]],
+                 render: Callable[[int], bytes] = pattern) -> None:
         self.clock = AvatarClock(rate)
+        self.render = render
         self.send = send
         self.level = 0
         self.last_pcm = 0.0
@@ -79,14 +81,14 @@ class AvatarOutput:
                 if start - self.last_pcm > REST_AFTER_S:
                     self.interrupt()
                 async with asyncio.timeout(SEND_TIMEOUT_S):
-                    await self.send(pattern(self.level))
+                    await self.send(self.render(self.level))
                 await asyncio.sleep(max(0, 1 / FPS - (monotonic() - start)))
         except Exception as exc:
             log.warning("avatar disabled: camera send failed (%s)", type(exc).__name__)
 
 
-def camera_stream(lib: Any, calls: Any, chat_id: int, params: Any,
-                  rate: int) -> tuple[Any, AvatarOutput]:
+def camera_stream(lib: Any, calls: Any, chat_id: int, params: Any, rate: int,
+                  render: Callable[[int], bytes] = pattern) -> tuple[Any, AvatarOutput]:
     """Prepare both devices before answering. Never call play again to recover."""
     stream = lib.MediaStream(lib.ExternalMedia.AUDIO | lib.ExternalMedia.VIDEO,
                              params, lib.VideoParameters(WIDTH, HEIGHT, FPS))
@@ -97,4 +99,4 @@ def camera_stream(lib: Any, calls: Any, chat_id: int, params: Any,
         info = frame_info(capture_time=time_ns() // 1_000_000, width=WIDTH, height=HEIGHT)
         await calls.send_frame(chat_id, device, frame, info)
 
-    return stream, AvatarOutput(rate, send)
+    return stream, AvatarOutput(rate, send, render)

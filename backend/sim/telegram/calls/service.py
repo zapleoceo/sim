@@ -31,6 +31,7 @@ from sim.services.attention.schedule import check_after_notice, queue_check
 from sim.services.attention.timing import Availability, availability
 from sim.services.life.store import load_life
 from sim.services.turn_state import LIFE_ACTIVITY_KEY, LIFE_REFUSED_KEY
+from sim.telegram.calls.avatar_portrait import approved_portrait
 from sim.telegram.calls.backend import CallBackend, IncomingCall
 from sim.telegram.calls.lifecycle import (
     ACTORS,
@@ -133,6 +134,11 @@ class CallService(CallLifecycle):
             if ring.life_busy:
                 await self.write_later(ring)
             return ring.status
+        bind = getattr(call, "bind_portrait", None)
+        if bind is not None and not getattr(ring.context, "clone_voice", ""):
+            portrait = await approved_portrait(self.settings, ring.persona_id, ring.chat_id)
+            if portrait is not None:
+                bind(portrait)
         facts = self.look_up(ring.context)
         low, high = sorted((self.settings.call_ring_min_s, self.settings.call_ring_max_s))
         await self.sleep(max(0.0, self.uniform(low, high)))
@@ -191,7 +197,8 @@ class CallService(CallLifecycle):
                     reason = f"context: {short(exc)}"
                     status = CallStatus.FAILED
                 else:
-                    return Ring(row.id, chat.id, CallStatus.RINGING, context)
+                    return Ring(row.id, chat.id, CallStatus.RINGING, context,
+                                persona_id=chat.persona_id)
             else:
                 status = CallStatus.DECLINED
             await self.record(session, row, status, error=reason, ended_at=self.clock.now())

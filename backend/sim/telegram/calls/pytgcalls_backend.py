@@ -29,7 +29,8 @@ from telethon import events
 from telethon.tl.types import PhoneCallRequested, UpdatePhoneCall
 
 from sim.ports import Peer
-from sim.telegram.calls.avatar_output import AvatarOutput, camera_stream
+from sim.telegram.calls.avatar_output import AvatarOutput, camera_stream, pattern
+from sim.telegram.calls.avatar_portrait import Portrait
 from sim.telegram.calls.backend import CallGone, CallHandler, NoAnswer
 from sim.telegram.calls.video import CAMERA_MAX_AGE_S, CameraFrame
 from sim.telegram.peers import input_peer, peer_from_user
@@ -107,10 +108,20 @@ class TelegramCall:
         self.camera_frame: CameraFrame | None = None
         self.audio_streaming = False
         self.avatar: AvatarOutput | None = None
+        self.portrait: Portrait | None = None
         self.avatar_upgrade: asyncio.Task[None] | None = None
         self.camera_until = 0.0
         self.remote_camera_on = False
         self.video_handoff = False
+
+    def bind_portrait(self, portrait: Portrait) -> None:
+        if (self.backend.portrait_enabled and self.capture_camera and not self.ended
+                and not self.answered and self.portrait is None):
+            self.portrait = portrait
+
+    @property
+    def avatar_enabled(self) -> bool:
+        return self.backend.avatar_enabled or self.portrait is not None
 
     async def wait_for_camera(self) -> None:
         await self.camera_ready.wait()
@@ -130,7 +141,7 @@ class TelegramCall:
         # The relay consumes camera_frame. Keep only its expiry for the outgoing track.
         return (self.remote_camera_on and self.video_handoff and not self.ended
                 and self.backend.active.get(self.chat_id) is self
-                and self.backend.avatar_enabled and monotonic() <= self.camera_until)
+                and self.avatar_enabled and monotonic() <= self.camera_until)
 
     def upgrade_avatar(self) -> None:
         """Only the successful incoming voice -> video handoff can request this."""
@@ -148,7 +159,8 @@ class TelegramCall:
         try:
             async with asyncio.timeout(1):
                 params = lib.AudioParameters(self.rate_hz, 1)
-                stream, output = camera_stream(lib, calls, self.chat_id, params, self.rate_hz)
+                stream, output = camera_stream(
+                    lib, calls, self.chat_id, params, self.rate_hz, self.portrait or pattern)
                 description = await lib.StreamParams.get_stream_params(stream)
                 if (description.microphone is None or description.camera is None
                         or not self._camera_active()):
@@ -217,10 +229,10 @@ class TelegramCall:
         lib, calls = self.backend.lib, self.backend.calls
         params = lib.AudioParameters(self.rate_hz, 1)
         stream = lib.MediaStream(lib.ExternalMedia.AUDIO, params)
-        if self.video_requested and self.backend.avatar_enabled:
+        if self.video_requested and self.avatar_enabled:
             try:
                 stream, self.avatar = camera_stream(
-                    lib, calls, self.chat_id, params, self.rate_hz)
+                    lib, calls, self.chat_id, params, self.rate_hz, self.portrait or pattern)
             except Exception as exc:
                 log.warning("call avatar unavailable (%s)", type(exc).__name__)
         await calls.play(self.chat_id, stream,
@@ -305,7 +317,8 @@ class PyTgCallsBackend:
 
     def __init__(self, client: Any, *, lib: SimpleNamespace | None = None,
                  rate_hz: int = CALL_RATE_HZ, answer_timeout_s: int = ANSWER_TIMEOUT_S,
-                 video_enabled: bool = False, avatar_enabled: bool = False) -> None:
+                 video_enabled: bool = False, avatar_enabled: bool = False,
+                 portrait_enabled: bool = False) -> None:
         self.client = client
         self.lib = lib or load_pytgcalls()
         self.rate_hz = rate_hz
@@ -316,6 +329,7 @@ class PyTgCallsBackend:
         self.started = False
         self.video_enabled = video_enabled
         self.avatar_enabled = video_enabled and avatar_enabled
+        self.portrait_enabled = video_enabled and portrait_enabled and not avatar_enabled
         self.video_requests: dict[int, float] = {}
         if self.video_enabled:
             # PyTgCalls installs its own raw handler in the constructor. Telethon
@@ -340,7 +354,7 @@ class PyTgCallsBackend:
                 self.client.remove_event_handler(self.on_phone_call)
             raise
         self.started = True
-        if self.avatar_enabled:
+        if self.avatar_enabled or self.portrait_enabled:
             self._watch_remote_camera()
 
     def _watch_remote_camera(self) -> None:
