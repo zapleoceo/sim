@@ -107,6 +107,11 @@ class Settings(BaseSettings):
 
     calls_enabled: bool = True
     telegram_video_calls_enabled: bool = True
+    telegram_avatar_test_pattern: bool = False
+    telegram_avatar_fictional_enabled: bool = False
+    telegram_avatar_persona_id: int = 0
+    telegram_avatar_chat_id: int = 0
+    telegram_avatar_sha256: str = ""
     call_max_seconds: int = 540
     call_ring_min_s: float = 3.0
     call_ring_max_s: float = 7.0

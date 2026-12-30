@@ -493,6 +493,8 @@ class CallLifecycle:
                     voice_finish = asyncio.create_task(self.finish_live(session))
                     session = video
                     camera = CameraRelay(upgrade, video)
+                    if (attach := getattr(upgrade, "upgrade_avatar", None)) is not None:
+                        attach()
                     if self.clones(ring.context):
                         session = CloneVoiceSession(
                             video, self.speech, self.replier, voice=clone, system=system,
@@ -512,6 +514,8 @@ class CallLifecycle:
                 remaining = deadline - self.mono()
                 if (remaining > 0 and not call.ended
                         and video_failed_before_playback(outcome, summary)):
+                    if (stop := getattr(call, "stop_avatar", None)) is not None:
+                        stop()
                     if not active_finished:
                         video_finish = asyncio.create_task(self.finish_live(session))
                         active_finished = True
