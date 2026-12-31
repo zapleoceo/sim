@@ -26,18 +26,22 @@ async def seed_pair(db: AsyncSession) -> tuple[int, int]:
         db.add(persona)
         await db.flush()
         client = Client(persona_id=persona.id, name="not proof", notes="private notes",
-                        passport={"text": "private passport", "name": "Student", "timezone": "Asia/Ho_Chi_Minh",
+                        passport={"text": "private passport", "name": "Student",
+                                  "timezone": "Asia/Ho_Chi_Minh",
                                   "locked_fields": ["name", "timezone"], "stage": "hot"})
         db.add(client)
         await db.flush()
-        db.add(ClientIdentity(client_id=client.id, persona_id=persona.id, channel_kind=ChannelKind.TELEGRAM_USER,
+        db.add(ClientIdentity(client_id=client.id, persona_id=persona.id,
+                              channel_kind=ChannelKind.TELEGRAM_USER,
                               external_id=BODY["subject"], access_hash="private hash"))
         clients.append(client.id)
     await db.commit()
     return clients[0], clients[1]
 
 
-async def test_default_off_and_even_admin_needs_dedicated_key(api: ApiClient, settings: Settings) -> None:
+async def test_default_off_and_even_admin_needs_dedicated_key(
+    api: ApiClient, settings: Settings,
+) -> None:
     assert (await api.post(PATH, json=BODY, headers=HEADERS)).status_code == 404
     settings.academy_passport_key = SecretStr(KEY)
     assert (await api.post(PATH, json=BODY)).status_code == 403
@@ -99,7 +103,8 @@ async def test_owner_unknown_and_invalid_identity_handling(
     assert not (await db.scalars(select(CustomerIdentity))).all()
     assert (await client.post(PATH, json={"provider": "google", "subject": BODY["subject"]},
                               headers=HEADERS)).status_code == 400
-    assert (await client.post(PATH, json={**BODY, "name": "not proof"}, headers=HEADERS)).status_code == 400
+    assert (await client.post(PATH, json={**BODY, "name": "not proof"},
+                              headers=HEADERS)).status_code == 400
     unknown = await client.post(PATH, json={**BODY, "subject": "987654"}, headers=HEADERS)
     assert unknown.status_code == 200
     assert unknown.json()["known_to_sim"] is False and unknown.json()["profile"] == {}

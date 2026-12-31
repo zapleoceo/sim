@@ -25,14 +25,16 @@ SUBJECT = re.compile(r"[1-9][0-9]{0,18}")
 def enabled_key(settings: Settings) -> str | None:
     key = settings.academy_passport_key.get_secret_value()
     if len(key) < 32 or key in (settings.broker_project_key, settings.secret_key,
-                                settings.tg_login_bot_token, settings.cisbi_api_key.get_secret_value()):
+                                settings.tg_login_bot_token,
+                                settings.cisbi_api_key.get_secret_value()):
         return None
     return key
 
 
 def subject_allowed(settings: Settings, subject: str) -> bool:
     return bool(SUBJECT.fullmatch(subject) and subject not in
-                {str(item) for item in settings.superadmin_ids} and subject not in settings.vera_owners.values())
+                {str(item) for item in settings.superadmin_ids}
+                and subject not in settings.vera_owners.values())
 
 
 @dataclass(frozen=True)
@@ -49,7 +51,8 @@ def projection(passports: list[Passport]) -> dict[str, str]:
         values = {str(getattr(passport, field)) for passport in passports
                   if field in passport.locked_fields and getattr(passport, field)}
         # Conflicting un-locked observations also veto the field.
-        all_values = {str(getattr(passport, field)) for passport in passports if getattr(passport, field)}
+        all_values = {str(getattr(passport, field)) for passport in passports
+                      if getattr(passport, field)}
         if len(values) == 1 and len(all_values) == 1:
             value = next(iter(values))
             if field != "timezone" or valid_timezone(value):
@@ -60,12 +63,15 @@ def projection(passports: list[Passport]) -> dict[str, str]:
 async def candidate_profile(db: AsyncSession, subject: str) -> tuple[bool, dict[str, str]] | None:
     # Client identities are already verified by each Telegram connector. Exact match only.
     rows = (await db.execute(
-        select(Client, Persona).select_from(Client).join(ClientIdentity, ClientIdentity.client_id == Client.id)
+        select(Client, Persona).select_from(Client)
+        .join(ClientIdentity, ClientIdentity.client_id == Client.id)
         .join(Persona, Persona.id == Client.persona_id)
         .where(ClientIdentity.channel_kind == ChannelKind.TELEGRAM_USER,
-               ClientIdentity.external_id == subject, ClientIdentity.persona_id == Client.persona_id)
+               ClientIdentity.external_id == subject,
+               ClientIdentity.persona_id == Client.persona_id)
     )).all()
-    if any(not client.ai_enabled or not persona.ai_enabled or not persona.is_active for client, persona in rows):
+    if any(not client.ai_enabled or not persona.ai_enabled or not persona.is_active
+           for client, persona in rows):
         return None
     ids = [client.id for client, _persona in rows]
     if ids:
@@ -96,13 +102,16 @@ async def resolve_telegram_customer(db: AsyncSession, subject: str) -> SharedCus
     return SharedCustomer(canonical, known, profile)
 
 
-async def shared_profile_for_client(db: AsyncSession, settings: Settings, client_id: int) -> dict[str, str]:
+async def shared_profile_for_client(
+    db: AsyncSession, settings: Settings, client_id: int,
+) -> dict[str, str]:
     # Default-off, and an ordinary SIM message cannot create a cross-service identity. Only a
     # prior trusted proof establishes the mapping; the current chat must match that exact ID.
     if enabled_key(settings) is None:
         return {}
     subjects = (await db.scalars(select(ClientIdentity.external_id).where(
-        ClientIdentity.client_id == client_id, ClientIdentity.channel_kind == ChannelKind.TELEGRAM_USER,
+        ClientIdentity.client_id == client_id,
+        ClientIdentity.channel_kind == ChannelKind.TELEGRAM_USER,
     ))).all()
     if len(subjects) != 1 or not subject_allowed(settings, subjects[0]):
         return {}

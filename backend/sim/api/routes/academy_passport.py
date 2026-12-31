@@ -12,14 +12,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.api.auth import PUBLIC
 from sim.api.context import ApiContext
 from sim.api.errors import error_response
-from sim.services.shared_customer import SUBJECT, enabled_key, resolve_telegram_customer, subject_allowed
+from sim.services.shared_customer import (
+    SUBJECT,
+    enabled_key,
+    resolve_telegram_customer,
+    subject_allowed,
+)
 
 KEY_HEADER = "X-Academy-Passport-Key"
 NO_STORE = {"Cache-Control": "no-store"}
 
 
 @post("/integrations/academy/passport", opt={PUBLIC: True}, status_code=200)
-async def passport_bridge(request: Request[Any, Any, Any], ctx: ApiContext, db: AsyncSession) -> Response[Any]:
+async def passport_bridge(
+    request: Request[Any, Any, Any], ctx: ApiContext, db: AsyncSession,
+) -> Response[Any]:
     key = enabled_key(ctx.settings)
     # Never reuse a more privileged secret; a dashboard admin session is insufficient.
     if key is None:
@@ -31,7 +38,8 @@ async def passport_bridge(request: Request[Any, Any, Any], ctx: ApiContext, db: 
         data = json.loads(raw) if len(raw) <= 512 else None
     except (ValueError, UnicodeError):
         data = None
-    if (not isinstance(data, dict) or data.keys() != {"provider", "subject"} or data["provider"] != "telegram"
+    if (not isinstance(data, dict) or data.keys() != {"provider", "subject"}
+            or data["provider"] != "telegram"
             or not isinstance(subject := data["subject"], str) or not SUBJECT.fullmatch(subject)):
         return error_response(400, "Нужен проверенный Telegram ID", NO_STORE)
 
