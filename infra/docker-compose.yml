@@ -14,7 +14,9 @@ name: sim
 # Memory: the host has 7.7 GB shared with other apps; these limits sum to about 2.3 GB.
 
 x-app: &app
-  image: sim-backend:latest
+  # CI replaces this placeholder with the verified digest before publishing the stack.
+  image: sim-backend:release-image-missing
+  pull_policy: never
   env_file: [.env]
   environment:
     SIM_ENV: prod
@@ -56,7 +58,6 @@ services:
   # Schema (both Alembic branches: SIM and Procrastinate) and seed, before any process starts.
   migrate:
     <<: *app
-    build: ../backend
     container_name: sim-migrate
     command: ["sh", "-c", "alembic upgrade heads && python -m sim.seed"]
     depends_on:

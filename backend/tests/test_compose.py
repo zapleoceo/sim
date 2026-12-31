@@ -32,3 +32,12 @@ def test_no_required_variable_in_the_whatsapp_services() -> None:
     text = COMPOSE.read_text(encoding="utf-8")
     whatsapp = text[text.index("evolution-init:"):text.index("\nvolumes:")]
     assert not re.search(r"\$\{[A-Z_]+:\?", whatsapp)
+
+
+
+def test_sim_services_share_one_release_image_without_build_or_pull() -> None:
+    found = services()
+    for name in ("migrate", "api", "worker", "telegram"):
+        assert found[name]["image"] == "sim-backend:release-image-missing"
+        assert found[name]["pull_policy"] == "never"
+        assert "build" not in found[name]
