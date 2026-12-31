@@ -53,6 +53,7 @@ from sim.domain.initiative import (
 from sim.events import append_event
 from sim.services.context.facts import to_local
 from sim.services.queue import after_commit
+from sim.services.reachability import LOST_WHY, lost_chat
 
 log = logging.getLogger(__name__)
 
@@ -153,6 +154,8 @@ async def plan_contact(session: AsyncSession, chat: Chat, *, kind: ContactKind, 
     text = clean_topic(topic)
     if source == ContactSource.MANAGER and due_at < now - PAST_GRACE:
         raise InitiativeError("Это время уже прошло")
+    if await lost_chat(session, chat.id):
+        raise InitiativeError(f"Написать нельзя: {LOST_WHY}")
     if kind == ContactKind.CALL:
         persona = await session.get(Persona, chat.persona_id)
         if persona is None:

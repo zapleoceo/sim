@@ -100,6 +100,12 @@ async def download_attachment(message: Any, max_bytes: int = MAX_DOWNLOAD_BYTES,
     )
 
 
+def is_service(message: Any) -> bool:
+    """«X joined Telegram», a missed call, a changed theme: nobody wrote this, so it is no client.
+    `events.NewMessage` never carries these, `iter_messages` does."""
+    return getattr(message, "action", None) is not None
+
+
 def sent_at(message: Any) -> datetime:
     date = getattr(message, "date", None)
     if not isinstance(date, datetime):
@@ -170,7 +176,7 @@ class Receiver:
                 peer = peer_from_user(entity)
                 messages = [m async for m in client.iter_messages(
                     entity, limit=min(unread, CATCH_UP_PER_DIALOG))
-                    if not getattr(m, "out", False)]
+                    if not getattr(m, "out", False) and not is_service(m)]
                 lock = self.locks.setdefault((channel_id, int(dialog.id)), asyncio.Lock())
                 async with lock:
                     known = await self.inbox.known(

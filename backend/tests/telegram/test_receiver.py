@@ -253,6 +253,15 @@ async def test_a_sweep_takes_only_the_new_messages_of_a_dialog():
     assert [m.external_id for m in inbox.ingested] == ["91", "92"]
 
 
+async def test_a_service_notice_is_not_a_message_of_a_client():
+    """«Ольга теперь в Telegram» made a client out of a person who never wrote."""
+    joined = FakeTgMessage(927)
+    joined.action = object()
+    inbox = FakeInbox()
+    assert await Receiver(inbox).catch_up(CHANNEL, Dialogs([(FakeUser(), 1, [joined])])) == 0
+    assert inbox.ingested == []
+
+
 async def test_catch_up_never_raises():
     class Broken:
         async def iter_dialogs(self, limit: int):

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sim.clock import FixedClock
 from sim.db.models import Call, Chat, ChatEvent, Persona, PlannedContact
 from sim.domain.enums import (
+    Author,
     CallDirection,
     CallStatus,
     ChannelKind,
@@ -22,6 +23,7 @@ from sim.domain.enums import (
     ContactStatus,
     Direction,
     EventKind,
+    MessageKind,
 )
 from sim.domain.initiative import MAX_TOPIC, STALE_START
 from sim.services.deps import Deps, reset_deps, set_deps
@@ -39,6 +41,7 @@ from sim.services.initiative import (
     start_due,
     write_first,
 )
+from sim.services.outbox import enqueue_message, mark_failed
 from sim.services.turn_state import answered_until, unanswered, waiting_counts
 from sim.tasks import agent
 from tests.services.conftest import Fakes
@@ -347,3 +350,29 @@ async def test_three_calls_a_day_at_most(db: AsyncSession, clock: FixedClock) ->
                     created_at=now - timedelta(hours=hours)))
     await db.flush()
     assert await block(db, chat, now) == "сегодня твоих звонков ему уже достаточно"
+
+
+@pytest.mark.parametrize("error", ["InputUserDeactivatedError: The specified user was deleted",
+                                   "UserIsBlockedError: User is blocked"])
+async def test_nobody_writes_to_a_lost_account(db: AsyncSession, clock: FixedClock,
+                                               error: str) -> None:
+    chat = await make_chat(db, await make_persona(db))
+    planned = await plan(db, chat, clock)
+    message = await enqueue_message(db, chat_id=chat.id, author=Author.PERSONA,
+                                    kind=MessageKind.TEXT, text="привет")
+    await mark_failed(db, message, error)
+    assert planned.status == ContactStatus.CANCELLED
+    assert chat.follow_up["write"] is False
+    with pytest.raises(InitiativeError, match="Написать нельзя"):
+        await plan(db, chat, clock)
+    await add_message(db, chat, "я вернулся", at=clock.now())
+    assert (await plan(db, chat, clock)).status == ContactStatus.PLANNED
+
+
+async def test_another_failed_send_changes_no_plan(db: AsyncSession, clock: FixedClock) -> None:
+    chat = await make_chat(db, await make_persona(db))
+    planned = await plan(db, chat, clock)
+    message = await enqueue_message(db, chat_id=chat.id, author=Author.PERSONA,
+                                    kind=MessageKind.TEXT, text="привет")
+    await mark_failed(db, message, "ImageProcessFailedError: Failure while processing image")
+    assert planned.status == ContactStatus.PLANNED
