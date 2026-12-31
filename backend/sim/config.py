@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     session_ttl_h: int = 72
     cookie_secure: bool = True
 
+    # Academy may request one narrowly scoped passport projection after a verified Telegram login.
+    # Empty disables this independent service route; do not use an admin or Broker credential.
+    academy_passport_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
+
     # CISBI partner registration is disabled unless both key and exact Marina ID are supplied.
     cisbi_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
     cisbi_marina_persona_id: int = Field(default=0, ge=0)

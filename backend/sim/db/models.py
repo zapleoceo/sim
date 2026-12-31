@@ -311,6 +311,17 @@ class ClientIdentity(Base):
     client: Mapped[Client] = relationship(back_populates="identities")
 
 
+class CustomerIdentity(Base):
+    """Canonical, opaque ID for a verified cross-service identity, not a persona client merge."""
+
+    __tablename__ = "customer_identity"
+    __table_args__ = (UniqueConstraint("provider", "subject"),)
+
+    provider: Mapped[str] = mapped_column(String(16))
+    subject: Mapped[str] = mapped_column(String(64))
+    customer_id: Mapped[str] = mapped_column(String(36), unique=True)
+
+
 class ClientDistinct(Base):
     """Two clients the operator marked «это разные люди»: the «возможно, один человек» hint
     never offers this pair again (docs/leads.md). Stored once per pair, `client_id <

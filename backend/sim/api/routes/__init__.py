@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from sim.api.routes import (
+    academy_passport,
     agents,
     auth,
     calls,
@@ -26,5 +27,5 @@ API_ROUTES: list[Any] = [
     *auth.ROUTES, *chats.ROUTES, *persona.ROUTES, *life.ROUTES, *channels.ROUTES,
     *media.ROUTES, *clients.ROUTES, *events.ROUTES, *agents.ROUTES, *diary.ROUTES,
     *hooks.ROUTES, *contacts.ROUTES, *calls.ROUTES, *stickers.ROUTES, *dima_preview.ROUTES,
-    *films.ROUTES,
+    *films.ROUTES, *academy_passport.ROUTES,
 ]
