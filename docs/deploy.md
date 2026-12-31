@@ -6,8 +6,8 @@
 
 ## Сервисы
 
-Один образ `sim-backend:latest` (`backend/Dockerfile`: Python 3.12, uv, ffmpeg, пользователь
-`sim` uid 10001), разные команды:
+Один образ `ghcr.io/zapleoceo/sim-backend@sha256:…` (`backend/Dockerfile`: Python 3.12, uv,
+ffmpeg, пользователь `sim` uid 10001), разные команды:
 
 | Сервис | Контейнер | Команда | Память | Что делает |
 |---|---|---|---|---|
@@ -199,25 +199,33 @@ Compose сам задаёт `SIM_ENV=prod`, `SIM_DATABASE_URL`, `SIM_MEDIA_DIR`,
 
 ## Обычный выкат (CI, push в `main`)
 
-Job `deploy` запускается только после зелёных `backend` и `frontend`:
+После зелёных `backend` и `frontend` job `image` собирает backend того же коммита для Linux
+amd64 и arm64, публикует образ в GHCR и передаёт его digest job `deploy`. Права записи в GHCR
+есть только у job `image`, у `deploy` есть права чтения.
 
 Перед подключением к серверу `deploy` скачивает готовую админку из `frontend` того же
 запуска GitHub Actions. Сверяются SHA коммита, дерево Git, список файлов, размер и SHA-256
 каждого файла. Артефакт хранится в GitHub Actions один день. Если он истёк, перезапустить
 весь workflow, чтобы `frontend` подготовил артефакт заново.
 
-1. `/usr/local/bin/sim-backup.sh` — свежий бэкап базы (ротируется на сервере).
-2. Синхронизация закоммиченного дерева и собранной админки в `/var/www/sim`
+1. Сервер скачивает образ по digest и сверяет его метку Git SHA до обновления файлов
+   и остановки процессов. Для чтения GHCR используется токен job во временном Docker config.
+2. `/usr/local/bin/sim-backup.sh` — свежий бэкап базы (ротируется на сервере).
+3. Синхронизация дерева, админки и Compose с закреплённым digest в `/var/www/sim`
    (`infra/.env` и `broker-project.json` сохраняются).
-3. `docker compose stop worker telegram` — старые процессы не работают во время миграций.
-4. `docker compose build && docker compose up -d --remove-orphans`: сначала `migrate`
-   (миграции и seed), только после его успеха — api, worker, telegram; api пересоздаётся.
-5. Smoke: `curl 127.0.0.1:8010/readyz`, api/worker/telegram в состоянии `running`, на месте
-   `index.html` админки, вывод `alembic_version` и `REVISION`.
+4. `docker compose stop worker telegram` — старые процессы не работают во время миграций.
+5. `docker compose up -d --no-build --remove-orphans`: сначала `migrate` (миграции и seed),
+   после его успеха — api, worker, telegram; api пересоздаётся.
+6. Smoke проверяет `/readyz`, состояние api/worker/telegram, образ всех четырёх контейнеров,
+   файл `index.html` админки, `alembic_version` и `REVISION`.
+
+В исходном Compose `sim-backend:release-image-missing` — заглушка для CI. На рабочем сервере
+Compose содержит конкретный digest и использует уже скачанный образ. PR revert прикладного
+изменения проходит те же проверки и бэкап. Схема базы автоматически назад не откатывается.
 
 ### Оборванные задачи
 
-Шаг 3 останавливает воркер и процесс telegram посреди работы: задача, что шла в этот момент,
+Шаг 4 останавливает воркер и процесс telegram посреди работы: задача, что шла в этот момент,
 навсегда остаётся `doing`. Незавершённая проверка телефона не даёт персонажу снова заглянуть в
 телефон, а задача с `lock` (паспорт чата, отправка `send:<chat>`) держит все следующие с тем же
 замком (2026-11-21 Марина молчала 12 минут после выката; убитая отправка держала бы все
@@ -359,7 +367,7 @@ docker image rm evoapicloud/evolution-api:v2.3.7 || true
    TLS/аудита, если они там есть), заменить, `nginx -t && systemctl reload nginx`.
 4. `cd /var/www/sim/infra && docker compose up -d postgres` — пустая база на новом томе, чтобы
    первый CI-деплой смог сделать бэкап.
-5. Мержим PR v2 в `main` → CI: бэкап (пустой базы), сборка, миграции, seed, api, worker,
+5. Мержим PR v2 в `main` → CI: образ, бэкап (пустой базы), миграции, seed, api, worker,
    telegram, smoke. Дождаться зелёного `deploy`.
 
 До импорта telegram не подключается: каналов в базе ещё нет.

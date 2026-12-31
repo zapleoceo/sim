@@ -149,15 +149,57 @@ jobs:
           ${{ github.event.pull_request.base.sha }}
           ${{ github.event.pull_request.head.sha }}
 
-  # Production deploy: only for pushes to main after backend and frontend pass.
-  # Gates: fresh DB backup, old worker and telegram stopped before migrations, migrations
-  # (the `migrate` service) before the new processes start, readiness smoke.
-  deploy:
-    name: Deploy production
+  image:
+    name: Publish backend image
     needs: [backend, frontend]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and publish the tested revision
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/zapleoceo/sim-backend:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=sim-backend
+          cache-to: type=gha,scope=sim-backend,mode=max
+
+  # Production deploy: only for pushes to main after backend, frontend and image pass.
+  # Gates: fresh DB backup, old worker and telegram stopped before migrations, migrations
+  # (the `migrate` service) before the new processes start, readiness smoke.
+  deploy:
+    name: Deploy production
+    needs: [backend, frontend, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
     concurrency:
       group: sim-production-deploy
       cancel-in-progress: false
@@ -178,6 +220,20 @@ jobs:
           EXPECTED_SOURCE_SHA: ${{ github.sha }}
           BROWSER_ARTIFACT_PATH: ${{ steps.browser.outputs.download-path }}
         run: python3 infra/build_release_artifact.py --verify-browser "$BROWSER_ARTIFACT_PATH"
+      - name: Pin the release Compose file to the CI image digest
+        env:
+          IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+        shell: bash
+        run: |
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          image="ghcr.io/zapleoceo/sim-backend@$IMAGE_DIGEST"
+          placeholder='  image: sim-backend:release-image-missing'
+          test "$(grep -Fxc "$placeholder" infra/docker-compose.yml)" = 1
+          mkdir -p "$RUNNER_TEMP/sim-release/infra"
+          sed "s|^$placeholder$|  image: $image|" infra/docker-compose.yml > "$RUNNER_TEMP/sim-release/infra/docker-compose.yml"
+          grep -Fx "  image: $image" "$RUNNER_TEMP/sim-release/infra/docker-compose.yml"
+          printf 'SIM_BACKEND_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
       - name: Prepare SSH
         env:
           SSH_KEY: ${{ secrets.SIM_DEPLOY_SSH_KEY }}
@@ -187,6 +243,25 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Pull and verify the CI image before changing production
+        env:
+          HOST: ${{ secrets.SIM_DEPLOY_HOST }}
+          PORT: ${{ secrets.SIM_DEPLOY_PORT }}
+          GHCR_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          [[ "$GITHUB_ACTOR" =~ ^[a-zA-Z0-9-]+(\[bot\])?$ ]]
+          printf '%s\n' "$GHCR_TOKEN" | ssh -p "$PORT" -i ~/.ssh/id_ed25519 "root@$HOST" "
+            set -eu
+            DOCKER_CONFIG=\$(mktemp -d)
+            export DOCKER_CONFIG
+            trap 'rm -rf -- \"\$DOCKER_CONFIG\"' EXIT
+            printf '%s\n' '{\"auths\":{\"ghcr.io\":{}}}' > \"\$DOCKER_CONFIG/config.json\"
+            docker login ghcr.io --username '$GITHUB_ACTOR' --password-stdin
+            docker pull '$SIM_BACKEND_IMAGE'
+            revision=\$(docker image inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' '$SIM_BACKEND_IMAGE')
+            test \"\$revision\" = '$GITHUB_SHA'
+          "
       - name: Backup database before deploy
         env:
           HOST: ${{ secrets.SIM_DEPLOY_HOST }}
@@ -197,10 +272,12 @@ jobs:
           HOST: ${{ secrets.SIM_DEPLOY_HOST }}
           PORT: ${{ secrets.SIM_DEPLOY_PORT }}
           BROWSER_ARTIFACT_PATH: ${{ steps.browser.outputs.download-path }}
+        shell: bash
         run: |
           SSH="ssh -p $PORT -i $HOME/.ssh/id_ed25519 root@$HOST"
           $SSH 'mkdir -p /var/www/sim && cd /var/www/sim && find . -mindepth 1 -maxdepth 1 ! -name infra ! -name broker-project.json -exec rm -rf {} + && find infra -mindepth 1 ! -name .env -delete 2>/dev/null || true'
           git archive --format=tar HEAD | $SSH 'tar -x -C /var/www/sim'
+          tar -C "$RUNNER_TEMP/sim-release" -cf - infra/docker-compose.yml | $SSH 'tar -x -C /var/www/sim'
           tar -C "$BROWSER_ARTIFACT_PATH" -cf - frontend/dist/sim/browser | $SSH 'tar -x -C /var/www/sim'
           $SSH "echo ${GITHUB_SHA} > /var/www/sim/REVISION"
       - name: Stop old worker and telegram before migrations
@@ -208,11 +285,11 @@ jobs:
           HOST: ${{ secrets.SIM_DEPLOY_HOST }}
           PORT: ${{ secrets.SIM_DEPLOY_PORT }}
         run: ssh -p "$PORT" -i ~/.ssh/id_ed25519 "root@$HOST" 'cd /var/www/sim/infra && docker compose stop worker telegram'
-      - name: Build and start stack (migrations run first)
+      - name: Start the pinned image (migrations run first)
         env:
           HOST: ${{ secrets.SIM_DEPLOY_HOST }}
           PORT: ${{ secrets.SIM_DEPLOY_PORT }}
-        run: ssh -p "$PORT" -i ~/.ssh/id_ed25519 "root@$HOST" 'cd /var/www/sim/infra && docker compose build && docker compose up -d --remove-orphans && docker compose up -d --no-deps --force-recreate api && docker compose ps'
+        run: ssh -p "$PORT" -i ~/.ssh/id_ed25519 "root@$HOST" 'cd /var/www/sim/infra && docker compose up -d --no-build --remove-orphans && docker compose up -d --no-build --no-deps --force-recreate api && docker compose ps'
       - name: Readiness smoke
         env:
           HOST: ${{ secrets.SIM_DEPLOY_HOST }}
@@ -223,6 +300,11 @@ jobs:
           $SSH 'for i in $(seq 1 30); do curl -fsS --max-time 5 http://127.0.0.1:8010/readyz && exit 0; sleep 2; done; exit 1'
           # worker and telegram must be running (they serve no HTTP).
           $SSH 'cd /var/www/sim/infra && sleep 5 && running="$(docker compose ps --status running --services)" && for s in api worker telegram; do echo "$running" | grep -qx "$s" || { echo "$s is not running"; docker compose logs --tail 50 "$s"; exit 1; }; done'
+          # Every SIM process, including migrate, used the verified image.
+          $SSH "expected=\$(docker image inspect --format '{{.Id}}' '$SIM_BACKEND_IMAGE') &&
+                for service in api worker telegram migrate; do
+                  test \"\$(docker inspect --format '{{.Image}}' \"sim-\$service\")\" = \"\$expected\" || exit 1
+                done"
           # The admin bundle nginx serves is in place.
           $SSH 'grep -q "id=\"root\"" /var/www/sim/frontend/dist/sim/browser/index.html'
           $SSH 'docker exec sim-postgres psql -U sim -d sim -tAc "select version_num from alembic_version order by 1"; cat /var/www/sim/REVISION'
