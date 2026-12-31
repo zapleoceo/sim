@@ -3,13 +3,14 @@
 `mark_sent` / `mark_failed`, which also write the chat event (docs/context.md)."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sim.db.models import Chat, Message
 from sim.domain.enums import Author, Direction, EventKind, MessageKind, MessageStatus
 from sim.events import append_event
+from sim.services.reachability import is_lost, stop_writing
 
 FAILED_TEXT_PREVIEW = 300
 
@@ -61,3 +62,5 @@ async def mark_failed(session: AsyncSession, message: Message, error: str) -> No
         data={"kind": str(message.kind), "text": message.text[:FAILED_TEXT_PREVIEW],
               "error": error[:FAILED_TEXT_PREVIEW]},
     )
+    if is_lost(error):
+        await stop_writing(session, message.chat_id, datetime.now(UTC))
