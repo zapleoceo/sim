@@ -47,7 +47,8 @@ client_per_persona = load("migration_0015",
 reaction_kind = load("migration_0020",
                      BACKEND / "migrations" / "versions" / "0020_reaction_kind.py")
 films = load("migration_0021", BACKEND / "migrations" / "versions" / "0021_persona_film.py")
-customer_identity = load("migration_0024", BACKEND / "migrations" / "versions" / "0024_customer_identity.py")
+customer_identity = load("migration_0024",
+                         BACKEND / "migrations" / "versions" / "0024_customer_identity.py")
 ENUM_CHECKS = {**initial.ENUM_CHECKS, **video_note.ENUM_CHECKS, **life.ENUM_CHECKS,
                **leads.ENUM_CHECKS, **agents.ENUM_CHECKS, **attention.ENUM_CHECKS,
                **day_memory.ENUM_CHECKS, **channels.ENUM_CHECKS, **initiative.ENUM_CHECKS,
