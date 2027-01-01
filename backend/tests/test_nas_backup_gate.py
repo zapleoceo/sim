@@ -32,7 +32,8 @@ mkdir -p "$path"
 status=not_required; [ "$project" != sim ] || status=verified
 [ "$bad" != archive ] || status=pending_acl
 marked=$sha; [ "$bad" != marker ] || marked=$(printf '%064d' 2)
-printf 'project=%s\\nsha256=%s\\narchive_status=%s\\n' "$project" "$marked" "$status" > "$path/COMPLETE"
+receipt="$path/COMPLETE"
+printf 'project=%s\\nsha256=%s\\narchive_status=%s\\n' "$project" "$marked" "$status" > "$receipt"
 listed=$sha; [ "$bad" != sums ] || listed=$(printf '%064d' 3)
 printf '%s  %s.dump\\n' "$listed" "$project" > "$path/SHA256SUMS"
 [ "$bad" != path ] || path="/var/backups/$project/contabo-20270101T000000Z-abc123"
@@ -50,7 +51,7 @@ def run_gate(tmp_path: Path, **env: str) -> tuple[subprocess.CompletedProcess[st
     log = tmp_path / "log"
     with GATE.open() as script:  # as in the workflow: the script arrives through stdin
         result = subprocess.run(
-            ["bash", "-s"],
+            ["/bin/bash", "-s"],
             stdin=script,
             capture_output=True,
             text=True,
