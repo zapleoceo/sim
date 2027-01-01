@@ -262,11 +262,11 @@ jobs:
             revision=\$(docker image inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' '$SIM_BACKEND_IMAGE')
             test \"\$revision\" = '$GITHUB_SHA'
           "
-      - name: Backup database before deploy
+      - name: Backup databases directly to NAS before deploy
         env:
           HOST: ${{ secrets.SIM_DEPLOY_HOST }}
           PORT: ${{ secrets.SIM_DEPLOY_PORT }}
-        run: ssh -p "$PORT" -i ~/.ssh/id_ed25519 "root@$HOST" '/usr/local/bin/sim-backup.sh'
+        run: ssh -p "$PORT" -i ~/.ssh/id_ed25519 "root@$HOST" 'bash -s' < infra/nas_backup_gate.sh
       - name: Sync committed tree and built admin
         env:
           HOST: ${{ secrets.SIM_DEPLOY_HOST }}
